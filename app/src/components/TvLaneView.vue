@@ -208,9 +208,9 @@
   letter-spacing: 0.06em;
 }
 
-.tv-lane { font-size: clamp(24px, 4vw, 96px); }
+.tv-lane { font-size: clamp(20px, min(4vw, 6.5vh), 96px); }
 .tv-group {
-  font-size: clamp(18px, 2.6vw, 64px);
+  font-size: clamp(16px, min(2.6vw, 4.5vh), 64px);
   opacity: 0.9;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -222,6 +222,7 @@
   display: grid;
   grid-template-columns: 1fr 1fr;
   min-height: 0;
+  overflow: hidden;
 }
 
 .tv-side {
@@ -229,8 +230,9 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 1.5vh;
-  padding: 2vh 2vw;
+  gap: 1vh;
+  padding: 1.5vh 2vw;
+  min-height: 0;
   min-width: 0;
 }
 
@@ -238,7 +240,7 @@
 
 .tv-name {
   max-width: 100%;
-  font-size: clamp(28px, 5.5vw, 140px);
+  font-size: clamp(22px, min(5.5vw, 7vh), 140px);
   font-weight: 800;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -246,7 +248,7 @@
 }
 
 .tv-total {
-  font-size: clamp(72px, 17vw, 420px);
+  font-size: clamp(48px, min(17vw, 19vh), 420px);
   font-weight: 900;
   line-height: 1;
   font-variant-numeric: tabular-nums;
@@ -257,7 +259,7 @@
 .tv-throw {
   min-width: 1.4em;
   text-align: center;
-  font-size: clamp(24px, 4.5vw, 110px);
+  font-size: clamp(18px, min(4.5vw, 5.5vh), 110px);
   font-weight: 800;
   font-variant-numeric: tabular-nums;
   color: #fbbf24;
@@ -267,7 +269,7 @@
 .tv-throw.drop { color: #f87171; }
 
 .tv-wins {
-  font-size: clamp(20px, 3vw, 72px);
+  font-size: clamp(16px, min(3vw, 4vh), 72px);
   font-weight: 700;
   color: #34d399;
 }
@@ -284,9 +286,10 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 1.2vh;
-  padding: 1vh 2vw 2vh;
-  font-size: clamp(18px, 2.6vw, 64px);
+  flex: none;
+  gap: 0.8vh;
+  padding: 0.5vh 2vw 1.5vh;
+  font-size: clamp(16px, min(2.6vw, 3.8vh), 64px);
   font-weight: 700;
 }
 
@@ -297,12 +300,12 @@
 .tv-rounds {
   max-width: 100%;
   border-collapse: collapse;
-  font-size: clamp(16px, 2.2vw, 54px);
+  font-size: clamp(14px, min(2.2vw, 3vh), 54px);
   font-variant-numeric: tabular-nums;
 }
 
 .tv-rounds .round-head {
-  padding: 0.35em 1.2em;
+  padding: 0.25em 1.2em;
   text-align: center;
   font-weight: 700;
   color: #a78bfa;
@@ -315,7 +318,7 @@
 
 .tv-rounds .player-head {
   max-width: 30vw;
-  padding: 0.35em 0.8em;
+  padding: 0.25em 0.8em;
   text-align: left;
   font-weight: 700;
   text-transform: uppercase;
@@ -327,7 +330,7 @@
 }
 
 .tv-rounds td {
-  padding: 0.35em 1.2em;
+  padding: 0.25em 1.2em;
   text-align: center;
   font-weight: 700;
   color: #cbd5e1;
@@ -346,9 +349,9 @@
   gap: 2vh;
 }
 
-.tv-idle-lane { font-size: clamp(40px, 10vw, 260px); font-weight: 900; }
+.tv-idle-lane { font-size: clamp(36px, min(10vw, 16vh), 260px); font-weight: 900; }
 .tv-idle-note {
-  font-size: clamp(24px, 4vw, 100px);
+  font-size: clamp(20px, min(4vw, 6vh), 100px);
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.1em;
@@ -359,13 +362,13 @@
 .tv-next {
   flex: none;
   box-sizing: border-box;
-  height: clamp(56px, 12vh, 200px);
+  height: clamp(48px, 10vh, 200px);
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 2vw;
   padding: 0 3vw;
-  font-size: clamp(18px, 2.6vw, 64px);
+  font-size: clamp(16px, min(2.6vw, 3.8vh), 64px);
   line-height: 1;
   font-weight: 700;
   background: #0f172a;
