@@ -17,8 +17,7 @@
 
   const waiting = computed(() => board.value?.waiting ?? [])
 
-  // Waiting list: searchable, and at most WAITING_LIMIT shown
-  const WAITING_LIMIT = 10
+  // Waiting list: searchable; it scrolls past five groups
   const search = ref('')
   function matchesSearch(group: LaneGroup) {
     const q = search.value.trim().toLowerCase()
@@ -39,13 +38,19 @@
     }
     return extra
   })
-  // Waiting groups first, then groups that need another color; searched, then capped
-  const waitingRows = computed(() => [
-    ...waiting.value.map(group => ({ group, more: false })),
-    ...needsMore.value.map(group => ({ group, more: true })),
-  ].filter(row => matchesSearch(row.group)))
-  const shownWaiting = computed(() => waitingRows.value.slice(0, WAITING_LIMIT))
-  const hiddenWaiting = computed(() => Math.max(waitingRows.value.length - WAITING_LIMIT, 0))
+  // Waiting groups first, then groups that need another color. The selected
+  // group stays listed after it gets a color, until another one is picked.
+  const waitingRows = computed(() => {
+    const rows = [
+      ...waiting.value.map(group => ({ group, more: false })),
+      ...needsMore.value.map(group => ({ group, more: true })),
+    ]
+    const pinned = selected.value
+    if (pinned && !rows.some(row => row.group.event_id === pinned.event_id)) {
+      rows.unshift({ group: pinned, more: (pinned.arena_ids?.length ?? 0) > 0 })
+    }
+    return rows.filter(row => matchesSearch(row.group))
+  })
 
   // Tapping a color that a group is on asks what to do, instead of taking it off
   const arenaMenu = ref<ArenaCard | null>(null)
@@ -93,7 +98,7 @@
     const have = group.arena_ids?.length ?? 0
     const need = group.suggested_arena_count ?? 1
     if (have >= need) return `${have} arena${have === 1 ? '' : 's'}`
-    return `needs ${need} arena${need === 1 ? '' : 's'}${have ? `, has ${have}` : ''}`
+    return `Suggestion: needs ${need} arena${need === 1 ? '' : 's'}${have ? `, has ${have}` : ''}`
   }
 
   function sessionTime(group: LaneGroup) {
@@ -194,7 +199,7 @@
         <div v-else class="lanes-layout">
           <section class="waiting-col">
             <h3 class="section-title">Waiting</h3>
-            <p v-if="waiting.length === 0 && needsMore.length === 0" class="state-msg">Every group has a color.</p>
+            <p v-if="!search && !waitingRows.length" class="state-msg">Every group has a color.</p>
             <input
               v-model="search"
               class="modal-input waiting-search"
@@ -204,7 +209,7 @@
             />
             <ul class="waiting-list">
               <li
-                v-for="row in shownWaiting"
+                v-for="row in waitingRows"
                 :key="`${row.more ? 'more' : 'wait'}-${row.group.event_id}`"
                 class="waiting-item"
                 :class="{ selected: selectedId === row.group.event_id }"
@@ -223,8 +228,7 @@
                 <span class="waiting-need">{{ needsLabel(row.group) }}</span>
               </li>
             </ul>
-            <p v-if="hiddenWaiting" class="state-msg more-waiting">{{ hiddenWaiting }} more · search to find them</p>
-            <p v-else-if="search && !waitingRows.length" class="state-msg">No groups match.</p>
+            <p v-if="search && !waitingRows.length" class="state-msg">No groups match.</p>
             <p v-if="selected" class="selected-hint">
               {{ groupTitle(selected) }} selected — tap a color to assign.
               <button class="text-btn" @click="openGroup(selected)">Open group</button>
@@ -232,10 +236,13 @@
           </section>
 
           <section class="floor">
-            <button
+            <div
               v-for="arena in arenas"
               :key="arena.arena_id"
               class="arena-card"
+              role="button"
+              :tabindex="busy ? -1 : 0"
+              :aria-disabled="busy"
               :class="{
                 open: !arena.group,
                 occupied: !!arena.group,
@@ -244,24 +251,29 @@
                 black: arena.arena_id === 'black',
               }"
               :style="{ '--arena': arena.color, '--arena-text': arena.text_color }"
-              :disabled="busy"
-              @click="tapArena(arena)"
+              @click="!busy && tapArena(arena)"
+              @keydown.enter.prevent="!busy && tapArena(arena)"
+              @keydown.space.prevent="!busy && tapArena(arena)"
             >
               <span class="arena-name">{{ arena.name }}</span>
               <span class="lane-row">
                 <span v-for="lane in arena.lanes" :key="lane.lane_id" class="lane-pill">{{ lane.label }}</span>
               </span>
-              <span v-if="arena.group" class="arena-group">
-                {{ groupTitle(arena.group) }}
-                <span v-if="eventTypeOf(arena.group) === 'tournament'" class="type-badge tournament">Tournament</span>
+              <!-- The group on this color, as its own card -->
+              <span v-if="arena.group" class="group-card">
+                <span class="arena-group">
+                  {{ groupTitle(arena.group) }}
+                  <span v-if="eventTypeOf(arena.group) === 'tournament'" class="type-badge tournament">Tournament</span>
+                </span>
                 <span class="arena-group-meta">{{ arena.group.players.length }} players</span>
+                <button class="text-btn group-link" type="button" @click.stop="openGroup(arena.group)">Open event →</button>
               </span>
               <span v-else class="arena-open">Open</span>
               <span v-if="isSuggested(arena, selected) && !arena.group" class="suggest-tag">Checkfront hint</span>
               <span v-else-if="arena.group && (arena.group.arena_ids?.length ?? 0) < (arena.group.suggested_arena_count ?? 1)" class="suggest-tag">
                 {{ needsLabel(arena.group) }}
               </span>
-            </button>
+            </div>
           </section>
         </div>
       </div>
@@ -283,7 +295,6 @@
 
 <style scoped>
 .waiting-search { margin-bottom: 8px; }
-.more-waiting { padding: 6px 0 0; font-size: 0.8rem; }
 
 .arena-menu-overlay { z-index: 1100; }
 
@@ -350,6 +361,8 @@
   display: grid;
   grid-template-columns: minmax(220px, 280px) 1fr;
   gap: 20px;
+  /* The waiting list's length doesn't stretch the arena cards */
+  align-items: start;
 }
 
 .section-title {
@@ -362,6 +375,10 @@
 }
 
 .waiting-list {
+  /* About five groups, then it scrolls */
+  max-height: 380px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   list-style: none;
   margin: 0;
   padding: 0;
@@ -391,6 +408,29 @@
 .arena-group {
   font-weight: bold;
   color: var(--color-text);
+}
+
+.group-card {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  padding: 8px 10px;
+  background: #1e2230;
+  border: 1px solid var(--arena);
+  border-radius: var(--radius-md);
+}
+
+.group-card .arena-group {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.group-link {
+  align-self: flex-start;
+  margin: 2px 0 0;
+  min-height: 32px;
 }
 
 .waiting-meta,
@@ -432,7 +472,9 @@
   flex-direction: column;
   align-items: flex-start;
   gap: 8px;
-  min-height: 140px;
+  /* Every arena card the same size */
+  height: 190px;
+  overflow: hidden;
   padding: 14px;
   border-radius: var(--radius-lg);
   border: 2px solid var(--arena);
@@ -443,7 +485,7 @@
   font: inherit;
 }
 
-.arena-card:disabled {
+.arena-card[aria-disabled="true"] {
   opacity: 0.6;
   cursor: wait;
 }

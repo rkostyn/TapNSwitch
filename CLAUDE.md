@@ -40,8 +40,12 @@ As a user I want a TV scoreboard that shows only the match (names on the correct
   - The scoring iPad publishes to the lane its match was dealt onto; there is no lane picker on the scoreboard.
 As a user I want the ability to add player to an event. 
 As a user I want to put a new event on one or more lanes (colors) while creating it; colors already in use show who has them.
-The new event form has Advanced options: tie breakers on/off, rounds per match, and (tournaments) Swiss rounds.
-  - Tie breakers off: a drawn group match finishes as a draw (half a win each). Bracket matches always use a tie breaker.
+The new event form has Advanced options:
+  - Out of reach (off by default): a round ends early when the trailing thrower can no longer catch up.
+  - Tie breaker (on by default): a match level on rounds goes to big axe. Off: the higher total score wins; level totals are a tie (a bracket match still goes to big axe).
+  - Play all rounds (on by default): off, a match ends once someone has won most rounds.
+  - Quarterfinal & final rounds: rounds per match for the quarterfinals, semifinals and final, if different.
+  - Rounds per match, and (tournaments) Swiss rounds.
 As a user I want to mark throwers as “late”, delaying the games until later.
 As a user I want to edit a thrower from an “Edit” button, even mid-event:
   - Change their name, mark them late, have them leave early, or remove them completely
@@ -82,6 +86,9 @@ If a match selected is already selected by a different coach/ipad, a notice shou
     - Any match in progress is assumed to be locked.  There is no need to tell what client_id has the lock. 
     - It is helpful to know if the device you are on has the lock.  ( I just don't need to know the UUID ).
 If a user is playing an event match, when the match is complete show the events page instead of a new match.
+The event name in the header links back to the event. A refresh returns to the event or match that was on screen.
+Finished matches show in green; opening one asks before editing it. A Swiss event lists only the round in play (earlier rounds are folded away).
+The bracket shows each match's lane, "Completed" for finished matches, the last 5 characters of a locking device's id, and "Final Match" for the last column.
 When an iPad picks its next match, favor the matches on its lane (the lane it last scored on).
   - Matches on other lanes of the event stay one tap away under "More matches".
 As a user, I have a button to close an event. 
@@ -94,7 +101,8 @@ Baltimore floor (keep this simple):
   - Group size hints how many arenas they need: 1–6 → 1, 7–10 → 2, 11–20 → 3
   - If Checkfront's item name mentions a color, that color is suggested
   - Closing an event frees its colors so the next group can use them
-  - The Lanes waiting list is searchable and shows at most 10 groups.
+  - The Lanes waiting list is searchable and scrolls after 5 groups; the selected group stays in it until another is picked. Arena cards keep one size.
+  - A group on a color shows as a card inside that color, with a link to open the event.
   - Tapping a color with a group on it asks: open the event, add another color, or remove it from this color.
 
 For tournament events the default match style is Swiss (see Tournament below).
@@ -130,4 +138,5 @@ As a coach I want to score those tournament matches on the assigned lanes.
 As a coach I want the floor view to show which bracket match is on which color.
 As a coach I want a deep link per tournament showing who is on deck on each lane, plus standings (`/#/board/{event id}`).
   - Anyone can open the board link (e.g. on their phone); it is the event id and needs no sign in.
+  - Once the bracket is generated, it replaces the standings on the board.
   - Bracket matches are dealt onto the event's lanes like the swiss stage.
