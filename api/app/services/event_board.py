@@ -49,14 +49,12 @@ async def event_board(mongo_client: MongoClient, redis_client: RedisClient, even
             "on_deck": describe(event, on_deck, floor),
         })
 
-    if event.standings_generated_at and event.swiss_standings is not None:
-        standings = [s.model_dump() for s in event.swiss_standings]
-        final = True
-    else:
-        swiss = [m for m in matches if m.match_type == "swiss"]
-        throws = await ThrowRepository(mongo_client).get_throws_by_criteria(ThrowsGet(event_id=event_id)) if swiss else []
-        standings = compute_swiss_standings(event.player_ids("active", "left"), swiss, throws, names)
-        final = False
+    # Always worked out from the results as they stand, so the board is never
+    # behind a saved copy; "final" once a coach has generated the scores
+    swiss = [m for m in matches if m.match_type == "swiss"]
+    throws = await ThrowRepository(mongo_client).get_throws_by_criteria(ThrowsGet(event_id=event_id)) if swiss else []
+    standings = compute_swiss_standings(event.player_ids("active", "left"), swiss, throws, names)
+    final = event.standings_generated_at is not None
     for row in standings:
         row["name"] = names.get(row["player"], row["player"])
 

@@ -76,14 +76,15 @@ export function apiErrorMessage(e: unknown, fallback: string): string {
 
 export interface SwissStanding {
   player: string
-  /** Match wins (a bye counts as one, a level match as half): the first ranking */
-  match_wins: number
+  /** Match wins (a bye counts as one, a level match as half): the first ranking.
+   *  Null on standings saved before match records existed. */
+  match_wins: number | null
   points: number
   rounds_won: number
   highest_round: number
   matches_played: number
-  /** Strength of bracket: opponents' match wins added up (the last tiebreak) */
-  strength: number
+  /** Strength of bracket: opponents' match wins added up (the last tiebreak); null as above */
+  strength: number | null
 }
 
 /** 'standard' (everyday floor group) or 'tournament'. Missing on older events means standard. */

@@ -254,3 +254,17 @@ def test_a_cut_that_isnt_a_power_of_two_gives_the_top_seeds_byes(client, auth_to
     assert seeded == set(order[:6])
     byes = [m for m in bracket if m["bracket_round"] == 1 and m["is_finished"]]
     assert {m["winner_id"] for m in byes} == {order[0], order[1]}
+
+
+def test_board_standings_count_wins_from_finished_matches(client, auth_token):
+    event, _ = _standings_event(client, auth_token, ["W1", "W2", "W3", "W4"])
+    board = client.get(f"/event/{event['event_id']}/board").json()
+    assert sorted(row["match_wins"] for row in board["standings"]) == [0, 0, 1, 1]
+    assert all(row["strength"] is not None for row in board["standings"])
+
+
+async def test_standings_saved_before_match_records_show_as_unknown(mongo_client):
+    from app.models.event import SwissStanding
+
+    old = SwissStanding(player="a", points=10, rounds_won=2, highest_round=6, matches_played=1)
+    assert old.match_wins is None and old.strength is None

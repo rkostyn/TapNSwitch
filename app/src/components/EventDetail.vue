@@ -428,11 +428,11 @@
             >
               <td>{{ i + 1 }}</td>
               <td>{{ nameOf(s.player) }}</td>
-              <td>{{ s.match_wins ?? 0 }}</td>
+              <td>{{ s.match_wins ?? '–' }}</td>
               <td>{{ s.rounds_won }}</td>
               <td>{{ s.highest_round }}</td>
               <td>{{ s.points }}</td>
-              <td>{{ s.strength ?? 0 }}</td>
+              <td>{{ s.strength ?? '–' }}</td>
             </tr>
           </tbody>
         </table>

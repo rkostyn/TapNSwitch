@@ -64,13 +64,14 @@ class SwissConfigUpdate(BaseModel):
 
 class SwissStanding(BaseModel):
     player: str
-    match_wins: float = 0
+    # None on standings saved before match records existed: generate them again
+    match_wins: Optional[float] = None
     points: int = 0
     rounds_won: int = 0
     highest_round: int = 0
     matches_played: int = 0
-    # Opponents' match wins added up (the last tiebreak)
-    strength: float = 0
+    # Opponents' match wins added up (the last tiebreak); None as for match_wins
+    strength: Optional[float] = None
 
 
 class BracketGenerate(BaseModel):

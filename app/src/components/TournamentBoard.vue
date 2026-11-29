@@ -77,11 +77,11 @@
               >
                 <td>{{ i + 1 }}</td>
                 <td class="standing-name">{{ row.name }}</td>
-                <td>{{ row.match_wins ?? 0 }}</td>
+                <td>{{ row.match_wins ?? '–' }}</td>
                 <td>{{ row.rounds_won }}</td>
                 <td>{{ row.highest_round }}</td>
                 <td>{{ row.points }}</td>
-                <td>{{ row.strength ?? 0 }}</td>
+                <td>{{ row.strength ?? '–' }}</td>
               </tr>
             </tbody>
           </table>
