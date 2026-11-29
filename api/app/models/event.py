@@ -21,6 +21,8 @@ class EventCreate(BaseModel):
     event_type: EventType = "standard"
     # How many of the top of the standings go on to the bracket; None: everyone
     bracket_size: Optional[int] = Field(default=None, ge=2, le=128)
+    # Arenas (colors) to put the group on straight away
+    arena_ids: list[str] = Field(default=[], max_length=12)
 
 
 class EventTypeUpdate(BaseModel):

@@ -225,14 +225,22 @@ export async function getEvent(eventId: string): Promise<ApiEvent> {
   return data
 }
 
-/** `bracketSize`: how many of the top of the standings go on to the bracket (omit: everyone). */
+/**
+ * `bracketSize`: how many of the top of the standings go on to the bracket
+ * (omit: everyone). `arenaIds`: colors to put the group on now; a taken one
+ * refuses the whole request (409) and nothing is created.
+ */
 export async function createEvent(
   name: string,
   players: string[],
   eventType: EventType = 'standard',
   bracketSize: number | null = null,
-): Promise<void> {
-  await http.post('/event', { event_name: name, players, event_type: eventType, bracket_size: bracketSize })
+  arenaIds: string[] = [],
+): Promise<ApiEvent> {
+  const { data } = await http.post('/event', {
+    event_name: name, players, event_type: eventType, bracket_size: bracketSize, arena_ids: arenaIds,
+  })
+  return data
 }
 
 /**

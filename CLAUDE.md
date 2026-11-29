@@ -36,6 +36,7 @@ As a user I want a TV scoreboard that shows only the match (names on the correct
   - With nothing being thrown, the TV shows "Waiting for match"; it goes back to that after the user's TV timeout (default an hour) without a score.
   - The scoring iPad publishes to the lane its match was dealt onto; there is no lane picker on the scoreboard.
 As a user I want the ability to add player to an event. 
+As a user I want to put a new event on one or more lanes (colors) while creating it; colors already in use show who has them.
 As a user I want to mark throwers as “late”, delaying the games until later.
 As a user I want to edit a thrower from an “Edit” button, even mid-event:
   - Change their name, mark them late, have them leave early, or remove them completely

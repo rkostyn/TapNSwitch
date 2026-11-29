@@ -700,3 +700,35 @@ def test_checkfront_connection_test_reports_bookings(client, secrets_key, monkey
 
     monkeypatch.setattr("app.integrations.checkfront.client.CheckfrontApiClient.list_bookings", two_bookings)
     assert client.post("/account/checkfront/test", headers=headers).json() == {"ok": True, "bookings_today": 2}
+
+
+# ---------------------------------------------------------------------------
+# Putting a new event on lanes as it is created
+# ---------------------------------------------------------------------------
+
+def test_an_event_can_be_put_on_arenas_when_created(client):
+    account = _new_account("create-on")
+    headers = _headers(client, account)
+    event = _event(client, headers, arena_ids=["red", "Blue"])
+    assert event["arena_ids"] == ["red", "blue"]
+    board = client.get("/lanes", headers=headers).json()
+    assert {a["arena_id"] for a in board["arenas"] if a["group"]} == {"red", "blue"}
+    # Its matches are dealt onto those lanes as soon as they're made
+    matches = client.post(f"/event/{event['event_id']}/swiss/generate", headers=headers).json()
+    assert {m["arena_id"] for m in matches} == {"red-1", "red-2", "blue-1", "blue-2"}
+
+
+def test_a_taken_arena_refuses_the_new_event(client):
+    account = _new_account("create-taken")
+    headers = _headers(client, account)
+    first = _event(client, headers, arena_ids=["green"])
+    response = client.post("/event", json={"event_name": "Second", "players": ["A", "B"], "arena_ids": ["green"]},
+                           headers=headers)
+    assert response.status_code == 409
+    assert response.json()["detail"]["event_name"] == first["event_name"]
+    names = [e["event_name"] for e in client.get("/event", headers=headers).json()]
+    assert names.count("Second") == 0  # nothing half-made left behind
+    bad = client.post("/event", json={"event_name": "Third", "players": ["A", "B"], "arena_ids": ["purple"]},
+                      headers=headers)
+    assert bad.status_code == 400
+    assert "Third" not in [e["event_name"] for e in client.get("/event", headers=headers).json()]

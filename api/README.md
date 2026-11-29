@@ -156,7 +156,7 @@ Login and register expect `credentials` as a base64-encoded `username:password` 
 
 | Method | Path | Auth | Description |
 |---|---|---|---|
-| `POST` | `/event` | Yes | Create an event |
+| `POST` | `/event` | Yes | Create an event; optional `arena_ids` puts it on those colors at once (409, and nothing created, if one is taken) |
 | `GET` | `/event/{event_id}` | Yes | Get event by ID (owning account only) |
 | `DELETE` | `/event/{event_id}` | Yes | Delete event |
 | `POST` | `/event/{event_id}/lock` | Yes | Lock event |

@@ -24,6 +24,7 @@ from app.routes.guards import event_guard
 from app.services import cascade, event_stages, roster
 from app.services.event_board import event_board
 from app.services.event_filters import venue_timezone
+from app.services.lanes import ArenaOccupiedError, assign_event_arenas
 
 logger = get_logger(__name__)
 
@@ -35,10 +36,26 @@ async def create_event(
     body: EventCreate,
     current_user: str = Depends(get_current_user),
     mongo_client: MongoClient = Depends(get_mongo_client),
+    redis_client: RedisClient = Depends(get_redis_client),
 ):
     logger.info("Creating event")
     repo = EventRepository(mongo_client)
-    return await repo.create_event(body, current_user)
+    event = await repo.create_event(body, current_user)
+    if not body.arena_ids:
+        return event
+    # Put the group on its colors in the same request; if one is taken (or
+    # unknown) the event is not kept, so the form can just be sent again
+    try:
+        return await assign_event_arenas(repo, redis_client, event, body.arena_ids)
+    except ArenaOccupiedError as exc:
+        await cascade.delete_event(mongo_client, event.event_id)
+        raise HTTPException(
+            status_code=409,
+            detail={"message": str(exc), "arena_id": exc.arena_id, "event_name": exc.event.event_name},
+        ) from exc
+    except ValueError as exc:
+        await cascade.delete_event(mongo_client, event.event_id)
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @router.get("", response_model=list[Event])

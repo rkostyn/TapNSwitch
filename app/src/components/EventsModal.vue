@@ -1,6 +1,6 @@
 <script setup lang="ts">
   import { ref, computed, onMounted, nextTick } from 'vue'
-  import { getEvents, createEvent, apiErrorMessage, type ApiEvent, type EventType } from '../api'
+  import { getEvents, createEvent, getLaneBoard, apiErrorMessage, type ApiEvent, type ArenaCard, type EventType } from '../api'
   import { EVENT_TYPE_OPTIONS, eventTypeOf } from '../eventType'
   import type { SelectMatchPayload } from '../match'
   import EventDetail from './EventDetail.vue'
@@ -67,6 +67,25 @@
   const eventType = ref<EventType>('standard')
   // Tournaments: how many of the top of the swiss standings go to the bracket (blank: everyone)
   const bracketSize = ref<number | null>(null)
+  // Colors to put the group on as it is created; taken ones show who has them
+  const arenaCards = ref<ArenaCard[]>([])
+  const pickedArenas = ref<string[]>([])
+
+  async function loadArenas() {
+    try {
+      arenaCards.value = (await getLaneBoard()).arenas
+    } catch (e) {
+      // The form still works without it; lanes can be set from Lanes later
+      console.warn('Could not load the lanes for the new event form', e)
+      arenaCards.value = []
+    }
+  }
+
+  function toggleArena(arenaId: string) {
+    pickedArenas.value = pickedArenas.value.includes(arenaId)
+      ? pickedArenas.value.filter(id => id !== arenaId)
+      : [...pickedArenas.value, arenaId]
+  }
   const players = ref(['', ''])
   const createLoading = ref(false)
   const createError = ref('')
@@ -95,6 +114,8 @@
     eventName.value = ''
     eventType.value = 'standard'
     bracketSize.value = null
+    pickedArenas.value = []
+    void loadArenas()
     players.value = ['', '']
     createError.value = ''
     view.value = 'create'
@@ -112,7 +133,7 @@
 
     createLoading.value = true
     try {
-      await createEvent(name, playerList, eventType.value, cut)
+      await createEvent(name, playerList, eventType.value, cut, pickedArenas.value)
       await loadEvents()
       view.value = 'list'
     } catch (e) {
@@ -245,6 +266,28 @@
             <p class="type-hint">The top of the Swiss standings go on to the bracket, seeded opposite: 1st v last, middle v middle. You can change it when the bracket starts.</p>
           </template>
 
+          <template v-if="arenaCards.length">
+            <span id="new-event-lanes-label" class="modal-label">Lanes</span>
+            <div class="arena-picker" role="group" aria-labelledby="new-event-lanes-label">
+              <button
+                v-for="arena in arenaCards"
+                :key="arena.arena_id"
+                type="button"
+                class="arena-pick"
+                :class="{ picked: pickedArenas.includes(arena.arena_id) }"
+                :style="{ '--arena': arena.color, '--arena-text': arena.text_color }"
+                :aria-pressed="pickedArenas.includes(arena.arena_id)"
+                :disabled="createLoading || !!arena.group"
+                :title="arena.group ? `In use by ${arena.group.event_name}` : ''"
+                @click="toggleArena(arena.arena_id)"
+              >
+                <span class="arena-pick-name">{{ arena.name }}</span>
+                <span class="arena-pick-meta">{{ arena.group ? arena.group.event_name : `${arena.lanes.length} lane${arena.lanes.length === 1 ? '' : 's'}` }}</span>
+              </button>
+            </div>
+            <p class="type-hint">Optional. Pick the colors this group throws on; you can also do it later from Lanes.</p>
+          </template>
+
           <label class="modal-label">Players</label>
           <div class="player-list">
             <div v-for="(_, i) in players" :key="i" class="player-row">
@@ -359,6 +402,54 @@
   align-self: flex-start;
   font-size: 0.75rem;
   padding: 4px 12px;
+}
+
+.arena-picker {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
+  gap: 8px;
+}
+
+.arena-pick {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  min-height: var(--touch-min);
+  padding: 8px 10px;
+  font: inherit;
+  text-align: left;
+  color: var(--color-text);
+  background: #16181f;
+  border: 2px solid var(--arena);
+  border-radius: var(--radius-md);
+  cursor: pointer;
+}
+
+.arena-pick.picked {
+  background: var(--arena);
+  color: var(--arena-text);
+}
+
+.arena-pick:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.arena-pick-name {
+  font-size: 0.85rem;
+  font-weight: bold;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+}
+
+.arena-pick-meta {
+  max-width: 100%;
+  font-size: 0.7rem;
+  opacity: 0.8;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .type-hint {
