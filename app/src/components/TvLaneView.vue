@@ -248,7 +248,7 @@
 
 .tv-name {
   max-width: 100%;
-  font-size: clamp(22px, min(5.5vw, 8vh), 150px);
+  font-size: clamp(22px, min(5.5vw, 9vh), 160px);
   font-weight: 800;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -256,7 +256,7 @@
 }
 
 .tv-total {
-  font-size: clamp(48px, min(18vw, 23vh), 460px);
+  font-size: clamp(48px, min(19vw, 26vh), 500px);
   font-weight: 900;
   line-height: 1;
   font-variant-numeric: tabular-nums;
@@ -296,8 +296,8 @@
   align-items: center;
   flex: none;
   gap: 0.8vh;
-  padding: 0.5vh 2vw 1.5vh;
-  font-size: clamp(16px, min(2.6vw, 3.8vh), 64px);
+  padding: 0.5vh 2vw 1.2vh;
+  font-size: clamp(12px, min(1.8vw, 2.7vh), 45px);
   font-weight: 700;
 }
 
@@ -308,7 +308,7 @@
 .tv-rounds {
   max-width: 100%;
   border-collapse: collapse;
-  font-size: clamp(14px, min(2.2vw, 3vh), 54px);
+  font-size: clamp(11px, min(1.55vw, 2.1vh), 38px);
   font-variant-numeric: tabular-nums;
 }
 
@@ -317,12 +317,12 @@
   text-align: center;
   font-weight: 700;
   color: #a78bfa;
-  border-bottom: 3px solid #8b5cf6;
+  border-bottom: 2px solid #8b5cf6;
   white-space: nowrap;
 }
 
 .tv-rounds .round-head.current { color: #f8fafc; }
-.tv-rounds .corner { border-bottom: 3px solid #8b5cf6; }
+.tv-rounds .corner { border-bottom: 2px solid #8b5cf6; }
 
 .tv-rounds .player-head {
   max-width: 30vw;
@@ -374,7 +374,7 @@
   gap: 1.5vw;
   max-width: 100%;
   min-width: 0;
-  font-size: clamp(16px, min(2.6vw, 3.8vh), 64px);
+  font-size: clamp(12px, min(1.8vw, 2.7vh), 45px);
   font-weight: 700;
   line-height: 1.2;
   white-space: nowrap;
