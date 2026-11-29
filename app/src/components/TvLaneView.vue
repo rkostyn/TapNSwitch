@@ -9,11 +9,22 @@
   const props = defineProps<{ laneUuid: string }>()
 
   const POLL_MS = 3000
+  // The cursor hides after this long without moving, so it doesn't sit on the TV
+  const CURSOR_IDLE_MS = 3000
 
   const state = ref<LaneState | null>(null)
   const problem = ref<'unknown' | 'replaced' | 'offline' | null>(null)
   let source: EventSource | null = null
   let pollTimer: ReturnType<typeof setInterval> | null = null
+
+  const cursorIdle = ref(false)
+  let cursorTimer: ReturnType<typeof setTimeout> | null = null
+
+  function wakeCursor() {
+    cursorIdle.value = false
+    if (cursorTimer) clearTimeout(cursorTimer)
+    cursorTimer = setTimeout(() => { cursorIdle.value = true }, CURSOR_IDLE_MS)
+  }
 
   const live = computed(() => state.value?.live ?? null)
 
@@ -69,6 +80,7 @@
   }
 
   onMounted(async () => {
+    wakeCursor()
     await poll()
     if (problem.value === 'unknown') return
     if (typeof EventSource === 'undefined') pollTimer = setInterval(poll, POLL_MS)
@@ -76,13 +88,14 @@
   })
 
   onUnmounted(() => {
+    if (cursorTimer) clearTimeout(cursorTimer)
     source?.close()
     if (pollTimer) clearInterval(pollTimer)
   })
 </script>
 
 <template>
-  <div class="tv" @dblclick="enterFullscreen">
+  <div class="tv" :class="{ 'cursor-idle': cursorIdle }" @dblclick="enterFullscreen" @mousemove="wakeCursor" @pointerdown="wakeCursor">
     <div v-if="problem === 'unknown' || problem === 'replaced'" class="tv-message">
       {{ problem === 'unknown' ? 'Unknown TV link' : 'This TV link was replaced' }}
       <small>Ask the front desk for this lane's current link.</small>
@@ -150,8 +163,9 @@
   color: #f8fafc;
   font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
   overflow: hidden;
-  cursor: none;
 }
+
+.tv.cursor-idle { cursor: none; }
 
 .tv-band {
   display: flex;
