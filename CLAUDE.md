@@ -67,6 +67,8 @@ If a match selected is already selected by a different coach/ipad, a notice shou
     - Any match in progress is assumed to be locked.  There is no need to tell what client_id has the lock. 
     - It is helpful to know if the device you are on has the lock.  ( I just don't need to know the UUID ).
 If a user is playing an event match, when the match is complete show the events page instead of a new match.
+When an iPad picks its next match, favor the matches on its lane (the lane it last scored on).
+  - Matches on other lanes of the event stay one tap away under "More matches".
 As a user, I have a button to close an event. 
 As a user, by default I don't see closed events.
 

@@ -32,6 +32,7 @@ import { lockForScoring } from '../matchLock'
 import type { SelectMatchPayload } from '../match'
 import type { PairingStyle } from '../config'
 import { laneLabel } from '../venue'
+import { rememberLane } from '../deviceLane'
 
 export interface EventDetailHooks {
   /** After every successful event load (initial and after regeneration). */
@@ -255,6 +256,8 @@ export function useEventDetail(eventId: () => string, hooks: EventDetailHooks) {
         takeover.value = { match, lockedBy: result.lockedBy }
       } else {
         const locked = result.match
+        // This iPad is now on that lane: its next visit here lists that lane first
+        rememberLane(locked.arena_id)
         hooks.onMatchSelected({ match: locked, event: event.value, arenaLabel: laneLabel(locked.arena_id) })
       }
     } catch (e) {

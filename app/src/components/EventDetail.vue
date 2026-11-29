@@ -6,6 +6,7 @@
   import { holderLabel as lockHolderLabel } from '../matchLock'
   import { displayPlayer, listedPlayers } from '../roster'
   import { boardUrl } from '../displayRoute'
+  import { rememberedLane } from '../deviceLane'
   import type { ApiEvent, RosterPlayer } from '../api'
   import type { SelectMatchPayload } from '../match'
   import { laneLabel } from '../venue'
@@ -82,6 +83,24 @@
   })
 
   const roster = computed(() => event.value?.roster ?? [])
+
+  // This iPad's lane (the one it last scored on), if this event uses it:
+  // its matches are listed first, the rest behind "More matches".
+  const myLane = ref(rememberedLane())
+  const showMoreMatches = ref(false)
+  const laneInEvent = computed(() =>
+    !!myLane.value && sortedSwissMatches.value.some(m => m.arena_id === myLane.value),
+  )
+  const myLaneMatches = computed(() =>
+    laneInEvent.value ? sortedSwissMatches.value.filter(m => m.arena_id === myLane.value) : sortedSwissMatches.value,
+  )
+  const otherMatches = computed(() =>
+    laneInEvent.value ? sortedSwissMatches.value.filter(m => m.arena_id !== myLane.value) : [],
+  )
+  const matchSections = computed(() => [
+    { key: 'mine', matches: myLaneMatches.value },
+    ...(showMoreMatches.value && otherMatches.value.length ? [{ key: 'more', matches: otherMatches.value }] : []),
+  ])
 
   // Tournament board link (lanes, on deck, standings), to open on a TV or share
   const boardCopied = ref(false)
@@ -315,9 +334,15 @@
               Cancel
             </button>
           </div>
+          <p v-if="laneInEvent" class="my-lane">
+            Your lane: <strong>{{ laneLabel(myLane) }}</strong>
+            <span v-if="!myLaneMatches.length"> · no matches on it</span>
+          </p>
+          <template v-for="section in matchSections" :key="section.key">
+          <h4 v-if="section.key === 'more'" class="more-title">Other lanes</h4>
           <ul class="match-list">
             <li
-              v-for="match in sortedSwissMatches"
+              v-for="match in section.matches"
               :key="match.match_id"
               class="match-item"
               :class="matchStatus(match)"
@@ -339,6 +364,13 @@
               </span>
             </li>
           </ul>
+          </template>
+          <button
+            v-if="otherMatches.length"
+            class="outline-pill-btn more-btn"
+            :aria-expanded="showMoreMatches"
+            @click="showMoreMatches = !showMoreMatches"
+          >{{ showMoreMatches ? 'Fewer matches' : `More matches (${otherMatches.length})` }}</button>
           <button class="modal-submit full-btn" :disabled="busy" @click="generateScores">
             Generate Scores
           </button>
@@ -382,7 +414,7 @@
       <!-- Bracket -->
       <section class="section" v-if="bracketGenerated && activeTab === 'bracket'">
         <h3 class="section-title">Tournament Bracket</h3>
-        <BracketView :matches="bracketMatches" :roster="roster" @select="selectMatch" @updateRounds="changeMatchRounds" />
+        <BracketView :matches="bracketMatches" :roster="roster" :myLane="myLane" @select="selectMatch" @updateRounds="changeMatchRounds" />
       </section>
 
       <button
@@ -715,6 +747,30 @@
   align-self: flex-end;
   font-size: 0.8rem;
   padding: 6px 14px;
+}
+
+.my-lane {
+  margin: 0;
+  font-size: 0.85rem;
+  color: var(--color-muted);
+}
+
+.my-lane strong { color: #60a5fa; }
+
+.more-title {
+  margin: 6px 0 0;
+  font-size: 0.75rem;
+  font-weight: bold;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+  color: var(--color-muted);
+}
+
+.more-btn {
+  align-self: center;
+  min-height: var(--touch-min);
+  padding: 0 18px;
+  font-size: 0.85rem;
 }
 
 .board-links {

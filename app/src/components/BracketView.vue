@@ -3,7 +3,12 @@
   import type { ApiMatch, RosterPlayer } from '../api'
   import { displayPlayer } from '../roster'
 
-  const props = defineProps<{ matches: ApiMatch[]; roster: RosterPlayer[] }>()
+  const props = defineProps<{
+    matches: ApiMatch[]
+    roster: RosterPlayer[]
+    /** This iPad's lane: its matches are marked */
+    myLane?: string | null
+  }>()
   const emit = defineEmits<{
     select: [match: ApiMatch]
     updateRounds: [match: ApiMatch, rounds: number]
@@ -47,7 +52,7 @@
           v-for="match in col.matches"
           :key="match.match_id"
           class="bracket-match"
-          :class="{ finished: match.is_finished, locked: match.is_locked }"
+          :class="{ finished: match.is_finished, locked: match.is_locked, mine: !!myLane && match.arena_id === myLane }"
           @click="emit('select', match)"
         >
           <div class="bracket-player" :class="{ winner: match.winner_id && match.winner_id === match.player_1_id, tbd: !match.player_1_id }">
@@ -119,6 +124,12 @@
   border-radius: var(--radius-md);
   padding: 8px;
   cursor: pointer;
+}
+
+/* On this iPad's lane */
+.bracket-match.mine {
+  border-color: #60a5fa;
+  box-shadow: 0 0 0 1px #60a5fa;
 }
 
 .bracket-match:hover {
