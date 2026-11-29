@@ -210,15 +210,15 @@
   justify-content: space-between;
   align-items: center;
   gap: 2vw;
-  padding: 1.5vh 3vw;
+  padding: 1vh 3vw;
   font-weight: 800;
   text-transform: uppercase;
   letter-spacing: 0.06em;
 }
 
-.tv-lane { font-size: clamp(20px, min(4vw, 6.5vh), 96px); }
+.tv-lane { font-size: clamp(14px, min(2.8vw, 4.5vh), 67px); }
 .tv-group {
-  font-size: clamp(16px, min(2.6vw, 4.5vh), 64px);
+  font-size: clamp(12px, min(1.8vw, 3.1vh), 45px);
   opacity: 0.9;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -248,7 +248,7 @@
 
 .tv-name {
   max-width: 100%;
-  font-size: clamp(22px, min(5.5vw, 7vh), 140px);
+  font-size: clamp(22px, min(5.5vw, 8vh), 150px);
   font-weight: 800;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -256,7 +256,7 @@
 }
 
 .tv-total {
-  font-size: clamp(48px, min(17vw, 19vh), 420px);
+  font-size: clamp(48px, min(18vw, 23vh), 460px);
   font-weight: 900;
   line-height: 1;
   font-variant-numeric: tabular-nums;
@@ -267,7 +267,7 @@
 .tv-throw {
   min-width: 1.4em;
   text-align: center;
-  font-size: clamp(18px, min(4.5vw, 5.5vh), 110px);
+  font-size: clamp(18px, min(4.5vw, 6vh), 120px);
   font-weight: 800;
   font-variant-numeric: tabular-nums;
   color: #fbbf24;
