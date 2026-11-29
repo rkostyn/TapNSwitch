@@ -39,6 +39,22 @@
   // The notice line above the scores. It shows the axe being thrown; it is
   // the one place for any other notice the TV needs to give, and keeps its
   // height even when empty so nothing moves.
+  // Rounds each thrower took, for the winner panel ("2 – 1", winner first)
+  const roundsScore = computed(() => {
+    const match = live.value
+    if (!match?.gameWinner) return null
+    let p1 = 0
+    let p2 = 0
+    for (const row of match.roundRows) {
+      if (row.status === 'p1') p1++
+      else if (row.status === 'p2') p2++
+    }
+    // Level on rounds: the tie breaker decided it
+    if (p1 === p2) return `Rounds ${p1} – ${p2} · won the tie breaker`
+    const winnerIsP1 = match.gameWinner === match.player1Name
+    return `Rounds ${winnerIsP1 ? `${p1} – ${p2}` : `${p2} – ${p1}`}`
+  })
+
   const notice = computed(() => {
     const match = live.value
     if (!match) return ''
@@ -188,6 +204,17 @@
         </table>
       </section>
 
+      <!-- The winner, over most of the screen until the next match starts -->
+      <div v-if="live?.gameWinner" class="tv-winner-panel" role="status" aria-live="polite">
+        <div class="tv-winner-card">
+          <div class="tv-winner-label">Winner</div>
+          <div class="tv-winner-name">{{ live.gameWinner }}</div>
+          <div v-if="roundsScore" class="tv-winner-score">{{ roundsScore }}</div>
+          <div v-if="state.next" class="tv-winner-next">
+            <span class="tv-next-label">Next</span> {{ state.next.player1 }} vs {{ state.next.player2 }}
+          </div>
+        </div>
+      </div>
       <div v-if="problem === 'offline'" class="tv-offline">Reconnecting…</div>
     </template>
 
@@ -279,6 +306,73 @@
 
 .tv-throw.empty { color: #334155; }
 .tv-throw.drop { color: #f87171; }
+
+/* Winner panel: about 85% of the screen, over the match */
+.tv-winner-panel {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(2, 6, 12, 0.75);
+}
+
+.tv-winner-card {
+  box-sizing: border-box;
+  width: 88vw;
+  height: 84vh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3vh;
+  padding: 4vh 4vw;
+  text-align: center;
+  background: #022c22;
+  border: 6px solid #10b981;
+  border-radius: 24px;
+  box-shadow: 0 0 80px rgba(16, 185, 129, 0.35);
+}
+
+.tv-winner-label {
+  font-size: clamp(22px, min(4vw, 7vh), 120px);
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.2em;
+  color: #6ee7b7;
+}
+
+.tv-winner-name {
+  max-width: 100%;
+  font-size: clamp(40px, min(11vw, 22vh), 320px);
+  font-weight: 900;
+  line-height: 1.05;
+  color: #f8fafc;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tv-winner-score {
+  max-width: 100%;
+  font-size: clamp(20px, min(4vw, 7vh), 110px);
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: #a7f3d0;
+}
+
+.tv-winner-next {
+  max-width: 100%;
+  font-size: clamp(16px, min(2.6vw, 4vh), 64px);
+  font-weight: 700;
+  color: #fbbf24;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tv-winner-next .tv-next-label { margin-right: 0.6em; }
 
 /* Notice line: always this tall, empty or not */
 .tv-notice {
@@ -436,6 +530,7 @@
 
 .tv-offline {
   position: absolute;
+  z-index: 3;
   right: 2vw;
   bottom: 2vh;
   padding: 0.4em 0.8em;
