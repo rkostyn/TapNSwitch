@@ -46,6 +46,7 @@
     needsRegen,
     showBracketPrompt,
     bracketRounds,
+    bracketPlayers,
     takeover,
     sortedSwissMatches,
     lateMatch,
@@ -88,6 +89,15 @@
   })
 
   const roster = computed(() => event.value?.roster ?? [])
+
+  // The bracket cut: how many of the top of the standings go through
+  const bracketCut = computed(() => event.value?.bracket_size ?? null)
+
+  function openBracketPrompt() {
+    bracketRounds.value = 3
+    bracketPlayers.value = bracketCut.value
+    showBracketPrompt.value = true
+  }
 
   // This iPad's lane (the one it last scored on), if this event uses it:
   // its matches are listed first, the rest behind "More matches".
@@ -411,7 +421,11 @@
             </tr>
           </thead>
           <tbody>
-            <tr v-for="(s, i) in standings" :key="s.player">
+            <tr
+              v-for="(s, i) in standings"
+              :key="s.player"
+              :class="{ advances: bracketCut !== null && i < bracketCut, 'cut-line': bracketCut !== null && i === bracketCut - 1 }"
+            >
               <td>{{ i + 1 }}</td>
               <td>{{ nameOf(s.player) }}</td>
               <td>{{ s.match_wins ?? 0 }}</td>
@@ -422,14 +436,27 @@
             </tr>
           </tbody>
         </table>
+        <p v-if="bracketCut !== null" class="cut-note">Top {{ bracketCut }} go on to the bracket.</p>
 
         <template v-if="!bracketGenerated">
-          <button v-if="!showBracketPrompt" class="modal-submit full-btn" :disabled="busy" @click="showBracketPrompt = true; bracketRounds = 3">
+          <button v-if="!showBracketPrompt" class="modal-submit full-btn" :disabled="busy" @click="openBracketPrompt">
             Generate Tournament Bracket
           </button>
           <div v-else class="bracket-prompt">
             <label class="modal-label">Rounds per tournament match</label>
             <input class="modal-input config-input" type="number" min="1" max="10" v-model.number="bracketRounds" />
+            <label class="modal-label" for="bracket-players">Players in bracket</label>
+            <input
+              id="bracket-players"
+              class="modal-input config-input"
+              type="number"
+              min="2"
+              :max="standings?.length ?? 128"
+              inputmode="numeric"
+              v-model.number="bracketPlayers"
+              placeholder="All"
+            />
+            <p class="style-hint">The top of the standings, seeded opposite: 1st v last, middle v middle. Byes go to the top seeds when the number isn't 2, 4, 8, 16…</p>
             <div class="modal-actions">
               <button class="modal-cancel" :disabled="busy" @click="showBracketPrompt = false">Cancel</button>
               <button class="modal-submit" :disabled="busy" @click="confirmBracket">Start Bracket</button>
@@ -744,6 +771,15 @@
 .standings-table tr:first-child td {
   color: #34d399;
   font-weight: bold;
+}
+
+.standings-table tr.advances td:first-child { box-shadow: inset 3px 0 0 #34d399; }
+.standings-table tr.cut-line td { border-bottom: 2px dashed #34d399; }
+
+.cut-note {
+  margin: 0;
+  font-size: 0.8rem;
+  color: #34d399;
 }
 
 .bracket-prompt {

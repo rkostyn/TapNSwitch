@@ -63,6 +63,8 @@ As a user I want to Automatically building a swiss/round robin bracket for the t
     - Then total axe points
     - Lastly, strength of bracket (the opponents' match wins added up)
   - A manual button to generate the single elimination tournament bracket
+  - When creating a tournament, choose how many of the top of the Swiss standings advance to the bracket (blank: everyone); it can be changed when the bracket starts.
+  - Bracket seeding is opposite: 1st v last, 2nd v second-to-last, middle v middle. Byes go to the top seeds when the field isn't a power of two.
   - Ability to edit the number of rounds in the tournament matches at the start…I’d recommend immediately after clicking to start the bracket. The default should be 3 rounds per match.
   - Ability to modify the number of rounds from 3 to 1…this will help if the coach is running low on time during the tournament. 
 When the swiss stage is generated, collapse the player section.

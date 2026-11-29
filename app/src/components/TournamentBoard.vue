@@ -61,13 +61,20 @@
         </section>
 
         <section class="board-standings" aria-label="Standings">
-          <h2>Standings <small v-if="!board.standings_final">live</small></h2>
+          <h2>
+            Standings <small v-if="!board.standings_final">live</small>
+            <small v-if="board.bracket_size" class="cut-note">top {{ board.bracket_size }} to the bracket</small>
+          </h2>
           <table>
             <thead>
               <tr><th>#</th><th>Thrower</th><th>W</th><th>Rds</th><th>Best</th><th>Pts</th><th>SoB</th></tr>
             </thead>
             <tbody>
-              <tr v-for="(row, i) in board.standings" :key="row.player">
+              <tr
+                v-for="(row, i) in board.standings"
+                :key="row.player"
+                :class="{ 'cut-line': board.bracket_size != null && i === board.bracket_size - 1 }"
+              >
                 <td>{{ i + 1 }}</td>
                 <td class="standing-name">{{ row.name }}</td>
                 <td>{{ row.match_wins ?? 0 }}</td>
@@ -206,6 +213,8 @@
 }
 
 .board-standings td { padding: 0.35em 0.4em; border-bottom: 1px solid #1e293b; font-weight: 700; }
+.board-standings tr.cut-line td { border-bottom: 3px dashed #34d399; }
+.board-standings h2 .cut-note { margin-left: 0.6em; color: #34d399; }
 .board-standings tbody tr:first-child td { color: #34d399; }
 .standing-name { max-width: 0; width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 

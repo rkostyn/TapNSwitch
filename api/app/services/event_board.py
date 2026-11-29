@@ -68,4 +68,6 @@ async def event_board(mongo_client: MongoClient, redis_client: RedisClient, even
         "lanes": lanes,
         "standings": standings,
         "standings_final": final,
+        # How many of the top of the standings make the bracket; None: everyone
+        "bracket_size": event.bracket_size,
     }

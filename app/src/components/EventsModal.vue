@@ -65,6 +65,8 @@
   // create state
   const eventName = ref('')
   const eventType = ref<EventType>('standard')
+  // Tournaments: how many of the top of the swiss standings go to the bracket (blank: everyone)
+  const bracketSize = ref<number | null>(null)
   const players = ref(['', ''])
   const createLoading = ref(false)
   const createError = ref('')
@@ -92,6 +94,7 @@
   function openCreate() {
     eventName.value = ''
     eventType.value = 'standard'
+    bracketSize.value = null
     players.value = ['', '']
     createError.value = ''
     view.value = 'create'
@@ -104,10 +107,12 @@
 
     if (!name) { createError.value = 'Event name is required.'; return }
     if (playerList.length < 2) { createError.value = 'At least 2 players are required.'; return }
+    const cut = eventType.value === 'tournament' && bracketSize.value ? Math.round(bracketSize.value) : null
+    if (cut !== null && (cut < 2 || cut > 128)) { createError.value = 'Players advancing to the bracket must be between 2 and 128.'; return }
 
     createLoading.value = true
     try {
-      await createEvent(name, playerList, eventType.value)
+      await createEvent(name, playerList, eventType.value, cut)
       await loadEvents()
       view.value = 'list'
     } catch (e) {
@@ -223,6 +228,22 @@
             <template v-if="eventType === 'tournament'">Swiss by default.</template>
             <template v-else>Everyday group, round robin by default.</template>
           </p>
+
+          <template v-if="eventType === 'tournament'">
+            <label class="modal-label" for="new-event-bracket-size">Players advancing to bracket</label>
+            <input
+              id="new-event-bracket-size"
+              class="modal-input"
+              type="number"
+              min="2"
+              max="128"
+              inputmode="numeric"
+              v-model.number="bracketSize"
+              placeholder="Everyone"
+              :disabled="createLoading"
+            />
+            <p class="type-hint">The top of the Swiss standings go on to the bracket, seeded opposite: 1st v last, middle v middle. You can change it when the bracket starts.</p>
+          </template>
 
           <label class="modal-label">Players</label>
           <div class="player-list">

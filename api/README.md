@@ -86,6 +86,8 @@ Swiss is paired a round at a time, and every thrower plays once per round. `swis
 - `POST /event/{id}/swiss/next-round` pairs the next round from the results, once every match of the current round is finished (409 before then, and once all rounds are paired). Throwers with the same match record meet (winners against winners, 2-0 against 2-0); an odd one out meets the closest record, and rematches are avoided unless nothing else works. With an odd number of throwers, the lowest record without a bye yet gets one: a solo match against the ghost, which counts as a win. Pairing is only ever done when a coach asks.
 - A thrower added after play starts joins the round in progress (paired with the other new throwers, or a bye) and is paired normally from the next round.
 
+The bracket takes the top `bracket_size` of the standings (set on `POST /event`, or `players` on `POST /event/{id}/bracket/generate`; omitted: everyone), seeded opposite: 1 v N, 2 v N-1, middle v middle, with byes to the top seeds when the field isn't a power of two.
+
 Group-stage standings (swiss and round robin) rank by match wins (a bye is a win, a level match half), then rounds won, then the best single round, then total axe points, then strength of bracket (the opponents' match wins added up). Each standing carries `match_wins` and `strength`.
 
 ## Event types

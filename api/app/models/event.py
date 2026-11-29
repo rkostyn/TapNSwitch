@@ -19,6 +19,8 @@ class EventCreate(BaseModel):
     swiss_matches_per_player: int = Field(default=2, ge=1, le=20)
     swiss_rounds_per_match: int = Field(default=2, ge=1, le=10)
     event_type: EventType = "standard"
+    # How many of the top of the standings go on to the bracket; None: everyone
+    bracket_size: Optional[int] = Field(default=None, ge=2, le=128)
 
 
 class EventTypeUpdate(BaseModel):
@@ -71,6 +73,8 @@ class SwissStanding(BaseModel):
 
 class BracketGenerate(BaseModel):
     rounds_per_match: int = Field(default=3, ge=1, le=10)
+    # Top of the standings that go through; omitted: the event's bracket_size (else everyone)
+    players: Optional[int] = Field(default=None, ge=2, le=128)
 
 
 class Event(BaseModel):
@@ -106,6 +110,8 @@ class Event(BaseModel):
     swiss_standings: Optional[list[SwissStanding]] = None
     standings_generated_at: Optional[datetime] = None
     bracket_rounds_per_match: int = 3
+    # How many of the top of the standings make the bracket; None: everyone
+    bracket_size: Optional[int] = None
     bracket_generated_at: Optional[datetime] = None
     is_locked: bool = False
     locked_by: Optional[str] = None

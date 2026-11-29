@@ -65,6 +65,8 @@ export function useEventDetail(eventId: () => string, hooks: EventDetailHooks) {
   // Bracket prompt
   const showBracketPrompt = ref(false)
   const bracketRounds = ref(3)
+  // How many of the top of the standings go through; null: everyone
+  const bracketPlayers = ref<number | null>(null)
 
   // Takeover state: a match another device holds, awaiting override confirmation
   const takeover = ref<{ match: ApiMatch; lockedBy: string } | null>(null)
@@ -243,7 +245,8 @@ export function useEventDetail(eventId: () => string, hooks: EventDetailHooks) {
 
   async function confirmBracket() {
     await run(async () => {
-      await generateBracket(eventId(), bracketRounds.value)
+      const players = bracketPlayers.value ? Math.round(bracketPlayers.value) : null
+      await generateBracket(eventId(), bracketRounds.value, players)
       showBracketPrompt.value = false
       await load()
     }, 'Failed to generate bracket.')
@@ -338,6 +341,7 @@ export function useEventDetail(eventId: () => string, hooks: EventDetailHooks) {
     needsRegen,
     showBracketPrompt,
     bracketRounds,
+    bracketPlayers,
     takeover,
     sortedSwissMatches,
     lateMatch,

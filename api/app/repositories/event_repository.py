@@ -63,6 +63,7 @@ class EventRepository:
             swiss_rounds_per_match=event_create.swiss_rounds_per_match,
             suggested_arena_count=suggested_arena_count(len(event_create.players)),
             event_type=event_create.event_type,
+            bracket_size=event_create.bracket_size,
             owner=created_by,
         )
         await collection.insert_one(doc)

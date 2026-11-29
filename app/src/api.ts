@@ -122,6 +122,8 @@ export interface ApiEvent {
   swiss_standings: SwissStanding[] | null
   standings_generated_at: string | null
   bracket_rounds_per_match: number
+  /** How many of the top of the standings make the bracket; null: everyone */
+  bracket_size?: number | null
   bracket_generated_at: string | null
   is_finished: boolean
 }
@@ -223,8 +225,14 @@ export async function getEvent(eventId: string): Promise<ApiEvent> {
   return data
 }
 
-export async function createEvent(name: string, players: string[], eventType: EventType = 'standard'): Promise<void> {
-  await http.post('/event', { event_name: name, players, event_type: eventType })
+/** `bracketSize`: how many of the top of the standings go on to the bracket (omit: everyone). */
+export async function createEvent(
+  name: string,
+  players: string[],
+  eventType: EventType = 'standard',
+  bracketSize: number | null = null,
+): Promise<void> {
+  await http.post('/event', { event_name: name, players, event_type: eventType, bracket_size: bracketSize })
 }
 
 /**
@@ -366,8 +374,9 @@ export async function getStandings(eventId: string): Promise<SwissStanding[]> {
   return data
 }
 
-export async function generateBracket(eventId: string, roundsPerMatch: number): Promise<ApiMatch[]> {
-  const { data } = await http.post(`/event/${eventId}/bracket/generate`, { rounds_per_match: roundsPerMatch })
+/** `players`: the top of the standings that go through (omit: the event's bracket size, else everyone). */
+export async function generateBracket(eventId: string, roundsPerMatch: number, players: number | null = null): Promise<ApiMatch[]> {
+  const { data } = await http.post(`/event/${eventId}/bracket/generate`, { rounds_per_match: roundsPerMatch, players })
   return data
 }
 
@@ -525,6 +534,8 @@ export interface EventBoard {
   standings: BoardStanding[]
   /** False while standings are worked out live from the scores so far */
   standings_final: boolean
+  /** How many of the top make the bracket; null: everyone */
+  bracket_size?: number | null
 }
 
 /** Publish the match on a lane of this account's floor, for its TV. */

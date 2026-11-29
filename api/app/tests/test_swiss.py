@@ -209,3 +209,48 @@ def test_round_robin_is_not_paired_by_round(client, auth_token):
     matches = client.post(f"/event/{event['event_id']}/swiss/generate", headers=_headers(auth_token)).json()
     assert len(matches) == 3 and all(m["swiss_round"] is None for m in matches)
     assert client.post(f"/event/{event['event_id']}/swiss/next-round", headers=_headers(auth_token)).status_code == 409
+
+
+# ---------------------------------------------------------------------------
+# The bracket cut
+# ---------------------------------------------------------------------------
+
+def _standings_event(client, token, players, **extra):
+    body = {"event_name": "Cut", "players": players, "event_type": "tournament",
+            "swiss_matches_per_player": 1, **extra}
+    event = client.post("/event", json=body, headers=_headers(token)).json()
+    for match in client.post(f"/event/{event['event_id']}/swiss/generate", headers=_headers(token)).json():
+        _finish(client, token, match, match["player_1_id"])
+    standings = client.post(f"/event/{event['event_id']}/swiss/scores", headers=_headers(token)).json()
+    return event, [s["player"] for s in standings]
+
+
+def test_only_the_top_of_the_standings_make_the_bracket(client, auth_token):
+    event, order = _standings_event(client, auth_token, [f"T{i}" for i in range(8)], bracket_size=4)
+    assert event["bracket_size"] == 4
+    assert client.get(f"/event/{event['event_id']}/board").json()["bracket_size"] == 4
+    bracket = client.post(f"/event/{event['event_id']}/bracket/generate", json={}, headers=_headers(auth_token)).json()
+    first_round = sorted((m for m in bracket if m["bracket_round"] == 1), key=lambda m: m["bracket_slot"])
+    # Opposite seeds: 1 v 4, 2 v 3
+    assert [{m["player_1_id"], m["player_2_id"]} for m in first_round] == [{order[0], order[3]}, {order[1], order[2]}]
+    assert len(bracket) == 3
+
+
+def test_the_cut_can_be_changed_when_the_bracket_starts(client, auth_token):
+    event, order = _standings_event(client, auth_token, [f"S{i}" for i in range(8)], bracket_size=4)
+    bracket = client.post(f"/event/{event['event_id']}/bracket/generate", json={"players": 8},
+                          headers=_headers(auth_token)).json()
+    first_round = sorted((m for m in bracket if m["bracket_round"] == 1), key=lambda m: m["bracket_slot"])
+    pairs = [{m["player_1_id"], m["player_2_id"]} for m in first_round]
+    # 1 v 8, 4 v 5, 2 v 7, 3 v 6: top against bottom, middle against middle
+    assert pairs == [{order[0], order[7]}, {order[3], order[4]}, {order[1], order[6]}, {order[2], order[5]}]
+    assert client.get(f"/event/{event['event_id']}", headers=_headers(auth_token)).json()["bracket_size"] == 8
+
+
+def test_a_cut_that_isnt_a_power_of_two_gives_the_top_seeds_byes(client, auth_token):
+    event, order = _standings_event(client, auth_token, [f"B{i}" for i in range(8)], bracket_size=6)
+    bracket = client.post(f"/event/{event['event_id']}/bracket/generate", json={}, headers=_headers(auth_token)).json()
+    seeded = {p for m in bracket if m["bracket_round"] == 1 for p in (m["player_1_id"], m["player_2_id"]) if p}
+    assert seeded == set(order[:6])
+    byes = [m for m in bracket if m["bracket_round"] == 1 and m["is_finished"]]
+    assert {m["winner_id"] for m in byes} == {order[0], order[1]}
