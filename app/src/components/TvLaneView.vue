@@ -140,11 +140,13 @@
         </span>
       </section>
 
-      <footer class="tv-next" :class="{ prominent: !live }">
-        <template v-if="state.next">
-          <span class="tv-next-label">Next</span> {{ state.next.player1 }} <span class="tv-vs">vs</span> {{ state.next.player2 }}
-        </template>
-        <template v-else-if="!live">No match scheduled on this lane</template>
+      <!-- Fixed height: the band never changes size with what it says -->
+      <footer class="tv-next">
+        <span class="tv-next-text">
+          <span class="tv-next-label">Next</span>
+          <template v-if="state.next">{{ state.next.player1 }} <span class="tv-vs">vs</span> {{ state.next.player2 }}</template>
+          <span v-else class="tv-next-none">None scheduled</span>
+        </span>
       </footer>
       <div v-if="problem === 'offline'" class="tv-offline">Reconnecting…</div>
     </template>
@@ -283,19 +285,28 @@
 }
 
 .tv-next {
-  padding: 2vh 3vw;
-  min-height: 1em;
-  text-align: center;
+  flex: none;
+  box-sizing: border-box;
+  height: clamp(56px, 12vh, 200px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 3vw;
   font-size: clamp(22px, 3.6vw, 90px);
+  line-height: 1;
   font-weight: 800;
   background: #0f172a;
   color: #fbbf24;
+}
+
+.tv-next-text {
+  max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.tv-next.prominent { font-size: clamp(28px, 5.5vw, 140px); padding: 4vh 3vw; }
+.tv-next-none { color: #475569; }
 .tv-next-label { color: #94a3b8; text-transform: uppercase; font-size: 0.7em; letter-spacing: 0.1em; }
 .tv-vs { color: #64748b; font-size: 0.7em; }
 

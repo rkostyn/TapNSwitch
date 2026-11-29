@@ -46,17 +46,17 @@
 <template>
   <span v-if="lane" class="lane-next">
     <span class="lane-fixed">{{ laneLabel(lane) }}</span>
-    <span v-if="next" class="next-up">Next: {{ next.player1 }} vs {{ next.player2 }}</span>
+    <!-- Always there, one line: no jump when the next match loads -->
+    <span class="next-up" :class="{ none: !next }">Next: {{ next ? `${next.player1} vs ${next.player2}` : '—' }}</span>
   </span>
 </template>
 
 <style scoped>
 .lane-next {
-  display: inline-flex;
+  display: flex;
+  flex-direction: column;
   align-items: center;
-  justify-content: center;
-  flex-wrap: wrap;
-  gap: 4px 8px;
+  gap: 4px;
   max-width: 100%;
   min-width: 0;
   text-align: center;
@@ -71,8 +71,17 @@
 }
 
 .next-up {
+  display: block;
+  max-width: 100%;
   font-size: 0.8rem;
+  line-height: 1.25;
+  height: 1.25em;
   font-weight: bold;
   color: #fbbf24;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
+
+.next-up.none { color: #475569; }
 </style>
