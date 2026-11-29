@@ -116,29 +116,36 @@
   gap: 3vh;
 }
 
+/* A column per lane; more lanes than fit wrap onto another line of columns */
 .board-lanes {
-  display: flex;
-  flex-direction: column;
-  gap: 1vh;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  gap: 1vw;
+  align-items: start;
 }
 
-/* A lane per row: name, then now and on deck side by side */
+/* Name on top, then now, then on deck */
 .lane-card {
-  display: grid;
-  grid-template-columns: minmax(120px, 1fr) minmax(0, 2fr) minmax(0, 2fr);
-  align-items: stretch;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
   background: #0f172a;
   border-radius: 12px;
   overflow: hidden;
 }
 
-.lane-card .lane-name {
-  display: flex;
-  align-items: center;
+.lane-card .lane-row {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.2em;
 }
 
-@media (max-width: 700px) {
-  .lane-card { grid-template-columns: 1fr; }
+.lane-card .lane-tag { width: auto; }
+
+.lane-card .lane-match {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .lane-name {
