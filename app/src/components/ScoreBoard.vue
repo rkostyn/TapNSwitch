@@ -1,6 +1,7 @@
 <script setup lang="ts">
   import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
   import UrbanScore from './UrbanScore.vue'
+  import LaneNext from './LaneNext.vue'
   import { arenaLabel } from '../venue'
   import type { MatchContext } from '../match'
   import { roundTotal, type PlayerSide, type ScorePayload } from '../scoring/rules'
@@ -53,7 +54,8 @@
     reset,
   } = scoring
 
-  useTvPublisher(props, scoring, sync)
+  // The match goes to this lane's TV; the strip shows who is next on it
+  const { lane } = useTvPublisher(props, scoring, sync)
 
   // Narrow layouts show one player's pad at a time; the scores panel is always visible
   const activeTab = ref<'p1' | 'p2'>('p1')
@@ -131,7 +133,7 @@
         {{ matchContext.eventName }}
         <span v-if="matchContext.arenaIds?.length" class="event-arenas">{{ arenaLabel(matchContext.arenaIds) }}</span>
       </span>
-      <span v-if="matchContext?.arenaLabel" class="lane-banner">{{ matchContext.arenaLabel }}</span>
+      <LaneNext :lane="lane" :fixedLane="matchContext?.laneId ?? null" :matchId="sync.matchId.value" />
       <span v-if="syncError" class="sync-error">{{ syncError }}</span>
     </div>
 

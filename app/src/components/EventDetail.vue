@@ -1,9 +1,12 @@
 <script setup lang="ts">
-  import { ref, onMounted } from 'vue'
+  import { computed, ref, onMounted } from 'vue'
   import { getOrCreateClientId } from '../clientId'
   import { EVENT_TYPE_OPTIONS } from '../eventType'
   import { matchLabel, matchStatus } from '../eventMatches'
   import { holderLabel as lockHolderLabel } from '../matchLock'
+  import { displayPlayer, listedPlayers } from '../roster'
+  import { boardUrl } from '../displayRoute'
+  import type { ApiEvent, RosterPlayer } from '../api'
   import type { SelectMatchPayload } from '../match'
   import { laneLabel } from '../venue'
   import { useEventDetail } from '../composables/useEventDetail'
@@ -14,6 +17,7 @@
   const emit = defineEmits<{
     back: []
     selectMatch: [payload: SelectMatchPayload]
+    rosterChanged: [event: ApiEvent]
   }>()
 
   const clientId = getOrCreateClientId()
@@ -53,7 +57,10 @@
     canChangeType,
     load,
     submitAddPlayer,
-    removePlayerFromEvent,
+    renameEventPlayer,
+    leaveEarly,
+    removeFromEvent,
+    returnPlayer,
     toggleLate,
     saveConfigAndGenerate,
     regenerateMatches,
@@ -70,8 +77,50 @@
       playersCollapsed.value = !!loaded.swiss_generated_at
     },
     onMatchSelected: payload => emit('selectMatch', payload),
+    onRosterChanged: updated => emit('rosterChanged', updated),
     onClosed: () => emit('back'),
   })
+
+  const roster = computed(() => event.value?.roster ?? [])
+
+  // Tournament board link (lanes, on deck, standings), to open on a TV or share
+  const boardCopied = ref(false)
+  async function copyBoardLink() {
+    const url = boardUrl(props.eventId)
+    try {
+      await navigator.clipboard.writeText(url)
+      boardCopied.value = true
+      setTimeout(() => { boardCopied.value = false }, 2000)
+    } catch {
+      window.prompt('Copy the board link:', url)
+    }
+  }
+  const players = computed(() => listedPlayers(roster.value))
+  const nameOf = (id: string | null) => displayPlayer(id, roster.value)
+
+  // The one thrower being edited, and which departure is awaiting confirmation
+  const editingId = ref<string | null>(null)
+  const editName = ref('')
+  const departing = ref<'leave' | 'remove' | null>(null)
+
+  function toggleEdit(player: RosterPlayer) {
+    editingId.value = editingId.value === player.player_id ? null : player.player_id
+    editName.value = player.name
+    departing.value = null
+  }
+
+  async function saveName(player: RosterPlayer) {
+    const name = editName.value.trim()
+    if (!name || name === player.name) return
+    if (await renameEventPlayer(player.player_id, name)) editingId.value = null
+  }
+
+  async function confirmDeparture(player: RosterPlayer) {
+    const action = departing.value === 'remove' ? removeFromEvent : leaveEarly
+    editingId.value = null
+    departing.value = null
+    await action(player.player_id)
+  }
 
   onMounted(load)
 
@@ -95,6 +144,11 @@
     <div v-if="loading" class="state-msg">Loading…</div>
     <p v-else-if="error && !event" class="modal-error">{{ error }}</p>
     <template v-else-if="event">
+      <div v-if="eventType === 'tournament'" class="board-links">
+        <a class="outline-pill-btn board-btn" :href="boardUrl(event.event_id)" target="_blank" rel="noopener">Open Board</a>
+        <button class="outline-pill-btn board-btn" @click="copyBoardLink">{{ boardCopied ? 'Copied' : 'Copy Board Link' }}</button>
+        <span class="style-hint">Lanes, who is on deck, and standings, for a TV or phones.</span>
+      </div>
       <p v-if="!event.arena_ids?.length && !event.is_finished" class="lane-note">Not on a lane yet. Open Lanes to put this group on a color.</p>
       <p v-if="error" class="modal-error">{{ error }}</p>
 
@@ -145,28 +199,61 @@
           Add names below for extra throwers or walk-ins.
         </p>
         <ul class="player-list">
-          <li v-for="player in event.players" :key="player" class="player-item">
-            <span class="player-name">
-              {{ player }}
-              <span v-if="event.late_players.includes(player)" class="late-badge">Late</span>
-            </span>
-            <span class="player-actions">
+          <li v-for="player in players" :key="player.player_id" class="player-item">
+            <div class="player-row">
+              <span class="player-name">
+                {{ player.name }}
+                <span v-if="player.status === 'left'" class="late-badge left-badge">Left</span>
+                <span v-else-if="event.late_players.includes(player.player_id)" class="late-badge">Late</span>
+              </span>
               <button
-                class="outline-pill-btn late-toggle"
+                class="outline-pill-btn player-btn"
                 :disabled="busy || event.is_finished"
-                @click="toggleLate(player)"
-              >
-                {{ event.late_players.includes(player) ? 'Arrived' : 'Mark Late' }}
-              </button>
-              <button
-                class="outline-pill-btn remove-toggle"
-                :disabled="busy || event.is_finished"
-                title="Remove player"
-                @click="removePlayerFromEvent(player)"
-              >
-                Remove
-              </button>
-            </span>
+                :aria-expanded="editingId === player.player_id"
+                :aria-label="`Edit ${player.name}`"
+                @click="toggleEdit(player)"
+              >{{ editingId === player.player_id ? 'Done' : 'Edit' }}</button>
+            </div>
+            <div v-if="editingId === player.player_id && !event.is_finished" class="player-edit">
+              <div class="add-player-row">
+                <input
+                  class="modal-input add-player-input"
+                  v-model="editName"
+                  aria-label="Player name"
+                  maxlength="128"
+                  :disabled="busy"
+                  @keyup.enter="saveName(player)"
+                />
+                <button
+                  class="modal-submit"
+                  :disabled="busy || !editName.trim() || editName.trim() === player.name"
+                  @click="saveName(player)"
+                >Save Name</button>
+              </div>
+              <template v-if="departing">
+                <p class="style-hint">
+                  <template v-if="departing === 'leave'">{{ player.name }} stays in the standings with the scores so far.</template>
+                  <template v-else>{{ player.name }} is taken out of the event and the standings. Opponents keep their scores.</template>
+                  Matches not yet thrown are dropped; opponents throw them solo, and bracket opponents advance.
+                </p>
+                <div class="player-actions">
+                  <button class="outline-pill-btn player-btn" :disabled="busy" @click="departing = null">Cancel</button>
+                  <button class="outline-pill-btn player-btn danger-btn" :disabled="busy" @click="confirmDeparture(player)">
+                    {{ departing === 'leave' ? 'Confirm Leave Early' : 'Confirm Remove' }}
+                  </button>
+                </div>
+              </template>
+              <div v-else class="player-actions">
+                <template v-if="player.status === 'active'">
+                  <button class="outline-pill-btn player-btn" :disabled="busy" @click="toggleLate(player.player_id)">
+                    {{ event.late_players.includes(player.player_id) ? 'Arrived' : 'Mark Late' }}
+                  </button>
+                  <button class="outline-pill-btn player-btn" :disabled="busy" @click="departing = 'leave'">Leave Early</button>
+                </template>
+                <button v-else class="outline-pill-btn player-btn" :disabled="busy" @click="returnPlayer(player.name)">Return</button>
+                <button class="outline-pill-btn player-btn danger-btn" :disabled="busy" @click="departing = 'remove'">Remove</button>
+              </div>
+            </div>
           </li>
         </ul>
         <div class="add-player-row" v-if="!event.is_finished">
@@ -241,11 +328,11 @@
               @keydown.space.prevent="selectMatch(match)"
             >
               <span class="match-name">
-                {{ matchLabel(match) }}
+                {{ matchLabel(match, roster) }}
                 <span v-if="match.arena_id" class="match-lane">{{ laneLabel(match.arena_id) }}</span>
               </span>
               <span class="match-status">
-                <template v-if="match.is_finished">{{ match.winner_id ? `Won: ${match.winner_id}` : 'Finished' }}</template>
+                <template v-if="match.is_finished">{{ match.winner_id ? `Won: ${nameOf(match.winner_id)}` : 'Finished' }}</template>
                 <template v-else-if="match.is_locked">In use by {{ holderLabel(match.locked_by) }}</template>
                 <template v-else-if="lateMatch(match)">Delayed — late thrower</template>
                 <template v-else>Open</template>
@@ -268,7 +355,7 @@
           <tbody>
             <tr v-for="(s, i) in standings" :key="s.player">
               <td>{{ i + 1 }}</td>
-              <td>{{ s.player }}</td>
+              <td>{{ nameOf(s.player) }}</td>
               <td>{{ s.points }}</td>
               <td>{{ s.rounds_won }}</td>
               <td>{{ s.highest_round }}</td>
@@ -295,7 +382,7 @@
       <!-- Bracket -->
       <section class="section" v-if="bracketGenerated && activeTab === 'bracket'">
         <h3 class="section-title">Tournament Bracket</h3>
-        <BracketView :matches="bracketMatches" @select="selectMatch" @updateRounds="changeMatchRounds" />
+        <BracketView :matches="bracketMatches" :roster="roster" @select="selectMatch" @updateRounds="changeMatchRounds" />
       </section>
 
       <button
@@ -485,17 +572,42 @@
   border-radius: 10px;
 }
 
+.player-item {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.player-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.player-edit {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
 .player-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 6px;
 }
 
-.late-toggle, .remove-toggle {
-  font-size: 0.7rem;
-  padding: 4px 10px;
+.player-btn {
+  font-size: 0.8rem;
+  padding: 8px 14px;
 }
 
-.remove-toggle {
+.left-badge {
+  background: var(--color-bg-secondary);
+  color: var(--color-muted);
+}
+
+.danger-btn {
   color: #f87171;
   border-color: #f87171;
 }
@@ -603,6 +715,19 @@
   align-self: flex-end;
   font-size: 0.8rem;
   padding: 6px 14px;
+}
+
+.board-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.board-btn {
+  font-size: 0.8rem;
+  padding: 8px 14px;
+  text-decoration: none;
 }
 
 .lane-note {

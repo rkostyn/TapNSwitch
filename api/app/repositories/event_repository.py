@@ -1,10 +1,11 @@
+from collections.abc import Callable
 from datetime import UTC, date, datetime
 
 from pymongo import ReturnDocument
 
 from app.db.mongo import DB_NAME, MongoClient
 from app.logger import get_logger
-from app.models.event import Event, EventCreate, EventType, PairingStyle
+from app.models.event import Event, EventCreate, EventType, PairingStyle, RosterPlayer
 from app.repositories.documents import new_event_document
 from app.services.errors import ConflictError
 from app.services.event_filters import (
@@ -13,6 +14,8 @@ from app.services.event_filters import (
     is_placeholder_event_doc,
     merge_mongo_filters,
 )
+from app.services.roster_edits import active_names
+from app.settings import get_settings
 from app.venue import suggested_arena_count
 
 logger = get_logger(__name__)
@@ -34,6 +37,19 @@ def event_type_condition(event_type: EventType) -> dict:
     return {"event_type": event_type}
 
 
+def owner_condition(owner: str) -> dict:
+    """Query condition for the events that belong to ``owner``, including
+    events stored before events had owners (see ``legacy_owner``)."""
+    legacy: list[dict] = [{"created_by": owner, "source": {"$ne": "checkfront"}}]
+    if owner == get_settings().checkfront_owner:
+        legacy.append({"source": "checkfront"})
+    return {"$or": [{"owner": owner}, {"$and": [{"owner": None}, {"$or": legacy}]}]}
+
+
+def _scoped(owner: str | None) -> list[dict]:
+    return [owner_condition(owner)] if owner else []
+
+
 class EventRepository:
     def __init__(self, mongo_client: MongoClient):
         self.mongo_client = mongo_client
@@ -52,6 +68,7 @@ class EventRepository:
             swiss_rounds_per_match=event_create.swiss_rounds_per_match,
             suggested_arena_count=suggested_arena_count(len(event_create.players)),
             event_type=event_create.event_type,
+            owner=created_by,
         )
         await collection.insert_one(doc)
         logger.info("Event created: %s (%s)", doc["event_id"], doc["event_type"])
@@ -68,6 +85,7 @@ class EventRepository:
         qty: int = 1,
         suggested_count: int | None = None,
         suggested_ids: list[str] | None = None,
+        owner: str | None = None,
     ) -> Event:
         collection = await self._collection()
         players = event_create.players
@@ -81,6 +99,7 @@ class EventRepository:
             suggested_arena_count=suggested_count or suggested_arena_count(max(qty, len(players))),
             suggested_arena_ids=suggested_ids or [],
             event_type="standard",
+            owner=owner,
             checkfront={
                 "checkfront_booking_id": booking_id,
                 "checkfront_booking_code": booking_code,
@@ -94,15 +113,16 @@ class EventRepository:
         logger.info("Checkfront event created: %s (booking %s)", doc["event_id"], booking_id)
         return Event(**doc)
 
-    async def get_event_by_checkfront_booking_id(self, booking_id: str) -> Event | None:
+    async def get_event_by_checkfront_booking_id(self, booking_id: str, owner: str | None = None) -> Event | None:
         collection = await self._collection()
-        doc = await collection.find_one({"checkfront_booking_id": booking_id}, {"_id": 0})
+        query = merge_mongo_filters({"checkfront_booking_id": booking_id}, *_scoped(owner))
+        doc = await collection.find_one(query, {"_id": 0})
         return Event(**doc) if doc else None
 
-    async def get_event_by_checkfront_session_key(self, session_key: str) -> Event | None:
+    async def get_event_by_checkfront_session_key(self, session_key: str, owner: str | None = None) -> Event | None:
         collection = await self._collection()
         cursor = collection.find(
-            {"checkfront_session_key": session_key, "is_finished": False},
+            merge_mongo_filters({"checkfront_session_key": session_key, "is_finished": False}, *_scoped(owner)),
             {"_id": 0},
         ).sort("timestamp", -1).limit(1)
         docs = await cursor.to_list(length=1)
@@ -115,10 +135,12 @@ class EventRepository:
         *,
         booking_date: date | None = None,
         search: str | None = None,
+        owner: str | None = None,
     ) -> list[Event]:
         collection = await self._collection()
         filters: list[dict] = [
             {"source": "checkfront", "is_finished": False},
+            *_scoped(owner),
         ]
         if booking_date is not None:
             filters.append(event_on_date_mongo_filter(booking_date))
@@ -141,9 +163,7 @@ class EventRepository:
         search: str | None = None,
     ) -> list[Event]:
         collection = await self._collection()
-        filters: list[dict] = [
-            {"$or": [{"created_by": user_id}, {"source": "checkfront"}]},
-        ]
+        filters: list[dict] = [owner_condition(user_id)]
         if booking_date is not None:
             filters.append(event_on_date_mongo_filter(booking_date))
         search_filter = event_search_mongo_filter(search or "")
@@ -153,9 +173,10 @@ class EventRepository:
         cursor = collection.find(query, {"_id": 0}).sort("start_timestamp", 1)
         return [Event(**doc) async for doc in cursor]
 
-    async def get_open_events(self) -> list[Event]:
+    async def get_open_events(self, owner: str | None = None) -> list[Event]:
         collection = await self._collection()
-        cursor = collection.find({"is_finished": False}, {"_id": 0}).sort("timestamp", -1)
+        query = merge_mongo_filters({"is_finished": False}, *_scoped(owner))
+        cursor = collection.find(query, {"_id": 0}).sort("timestamp", -1)
         return [Event(**doc) async for doc in cursor]
 
     async def get_event(self, event_id: str) -> Event | None:
@@ -244,82 +265,38 @@ class EventRepository:
             {"event_type": new, "pairing_style": pairing_style},
         )
 
-    async def _update_roster(self, event_id: str, condition: dict, update: dict) -> Event | None:
-        """One conditional atomic update of an event's roster. Returns None if
-        the event is missing or ``condition`` (on top of the event id) no
-        longer holds."""
+    async def update_roster(
+        self, event_id: str, change: Callable[[list[RosterPlayer], list[str]], None]
+    ) -> Event | None:
+        """Apply ``change`` to the roster and late ids in one conditional write.
+        The write only applies while ``roster_version`` is what was read, so a
+        change from another device makes it retry instead of being lost.
+        ``players`` and ``suggested_arena_count`` are written in step. Returns
+        None if the event is missing."""
         collection = await self._collection()
-        doc = await collection.find_one_and_update(
-            {"event_id": event_id, **condition},
-            update,
-            projection={"_id": 0},
-            return_document=ReturnDocument.AFTER,
-        )
-        return Event(**doc) if doc else None
-
-    async def add_player(self, event_id: str, player_name: str) -> Event | None:
-        """Add a player atomically. ``suggested_arena_count`` is set from the
-        new roster size in the same write; the write only applies while the
-        roster is the size it was read at, so a concurrent change makes it
-        retry rather than store a stale count."""
         for _ in range(_ROSTER_RETRIES):
             event = await self.get_event(event_id)
             if not event:
                 return None
-            if player_name in event.players:
-                raise ValueError("Player is already in the event")
-            size = len(event.players)
-            updated = await self._update_roster(
-                event_id,
-                {"players": {"$ne": player_name, "$size": size}},
-                {
-                    "$addToSet": {"players": player_name},
-                    "$set": {"suggested_arena_count": suggested_arena_count(size + 1)},
-                },
+            roster = [p.model_copy(deep=True) for p in event.roster]
+            late = list(event.late_players)
+            change(roster, late)
+            names = active_names(roster)
+            doc = await collection.find_one_and_update(
+                {"event_id": event_id, "roster_version": event.roster_version},
+                {"$set": {
+                    "roster": [p.model_dump() for p in roster],
+                    "roster_version": (event.roster_version or 0) + 1,
+                    "players": names,
+                    "late_players": late,
+                    "suggested_arena_count": suggested_arena_count(len(names)),
+                }},
+                projection={"_id": 0},
+                return_document=ReturnDocument.AFTER,
             )
-            if updated:
-                logger.info("Player %s added to event %s", player_name, event_id)
-                return updated
+            if doc:
+                return Event(**doc)
         raise RosterConflictError("Roster changed too often; try again")
-
-    async def remove_player(self, event_id: str, player_name: str) -> Event | None:
-        """Remove a player (and their late flag) atomically; see add_player for
-        how ``suggested_arena_count`` stays in step."""
-        for _ in range(_ROSTER_RETRIES):
-            event = await self.get_event(event_id)
-            if not event:
-                return None
-            if player_name not in event.players:
-                raise ValueError("Player is not in the event")
-            size = len(event.players)
-            remaining = size - event.players.count(player_name)
-            updated = await self._update_roster(
-                event_id,
-                {"players": {"$eq": player_name, "$size": size}},
-                {
-                    "$pull": {"players": player_name, "late_players": player_name},
-                    "$set": {"suggested_arena_count": suggested_arena_count(remaining)},
-                },
-            )
-            if updated:
-                logger.info("Player %s removed from event %s", player_name, event_id)
-                return updated
-        raise RosterConflictError("Roster changed too often; try again")
-
-    async def set_player_late(self, event_id: str, player_name: str, late: bool) -> Event | None:
-        """Flag or unflag a player as late in one write that only applies while
-        they are on the roster."""
-        update = (
-            {"$addToSet": {"late_players": player_name}} if late
-            else {"$pull": {"late_players": player_name}}
-        )
-        updated = await self._update_roster(event_id, {"players": player_name}, update)
-        if updated:
-            logger.info("Player %s marked %s for event %s", player_name, "late" if late else "on-time", event_id)
-            return updated
-        if not await self.get_event(event_id):
-            return None
-        raise ValueError("Player is not in the event")
 
     async def unlock_event(self, event_id: str, user_id: str) -> Event | None:
         collection = await self._collection()

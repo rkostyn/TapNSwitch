@@ -4,7 +4,8 @@ from datetime import datetime
 from fastapi import APIRouter, Depends, HTTPException, Query
 
 from app.db.mongo import MongoClient
-from app.dependencies import get_current_user, get_mongo_client, rate_limit
+from app.db.redis import RedisClient
+from app.dependencies import get_current_user, get_mongo_client, get_redis_client, rate_limit
 from app.logger import get_logger
 from app.models.event import (
     BracketGenerate,
@@ -13,14 +14,15 @@ from app.models.event import (
     EventTypeUpdate,
     LateUpdate,
     PlayerAdd,
+    PlayerRename,
     SwissConfigUpdate,
     SwissStanding,
 )
 from app.models.match import Match
 from app.repositories.event_repository import EventRepository
-from app.services import cascade, event_stages
+from app.services import cascade, event_stages, roster
+from app.services.event_board import event_board
 from app.services.event_filters import venue_timezone
-from app.services.event_stages import get_open_event
 
 logger = get_logger(__name__)
 
@@ -118,52 +120,49 @@ async def add_player(
     current_user: str = Depends(get_current_user),
     mongo_client: MongoClient = Depends(get_mongo_client),
 ):
-    repo = EventRepository(mongo_client)
-    await get_open_event(repo, event_id)
-    try:
-        result = await repo.add_player(event_id, body.player_name)
-    except ValueError as e:
-        raise HTTPException(status_code=409, detail=str(e)) from e
-    if not result:
-        raise HTTPException(status_code=404, detail="Event not found")
-    return result
+    return await roster.add_player(mongo_client, event_id, body.player_name)
 
 
-@router.delete("/{event_id}/player/{player_name}", response_model=Event)
-async def remove_player(
+@router.patch("/{event_id}/player/{player_id}", response_model=Event)
+async def rename_player(
     event_id: str,
-    player_name: str,
+    player_id: str,
+    body: PlayerRename,
     current_user: str = Depends(get_current_user),
     mongo_client: MongoClient = Depends(get_mongo_client),
 ):
-    repo = EventRepository(mongo_client)
-    await get_open_event(repo, event_id)
-    try:
-        result = await repo.remove_player(event_id, player_name)
-    except ValueError as e:
-        raise HTTPException(status_code=404, detail=str(e)) from e
-    if not result:
-        raise HTTPException(status_code=404, detail="Event not found")
-    return result
+    return await roster.rename_player(mongo_client, event_id, player_id, body.player_name)
 
 
-@router.put("/{event_id}/player/{player_name}/late", response_model=Event)
+@router.put("/{event_id}/player/{player_id}/late", response_model=Event)
 async def set_player_late(
     event_id: str,
-    player_name: str,
+    player_id: str,
     body: LateUpdate,
     current_user: str = Depends(get_current_user),
     mongo_client: MongoClient = Depends(get_mongo_client),
 ):
-    repo = EventRepository(mongo_client)
-    await get_open_event(repo, event_id)
-    try:
-        result = await repo.set_player_late(event_id, player_name, body.late)
-    except ValueError as e:
-        raise HTTPException(status_code=404, detail=str(e)) from e
-    if not result:
-        raise HTTPException(status_code=404, detail="Event not found")
-    return result
+    return await roster.set_player_late(mongo_client, event_id, player_id, body.late)
+
+
+@router.post("/{event_id}/player/{player_id}/leave", response_model=Event)
+async def player_leaves(
+    event_id: str,
+    player_id: str,
+    current_user: str = Depends(get_current_user),
+    mongo_client: MongoClient = Depends(get_mongo_client),
+):
+    return await roster.player_leaves(mongo_client, event_id, player_id)
+
+
+@router.delete("/{event_id}/player/{player_id}", response_model=Event)
+async def remove_player(
+    event_id: str,
+    player_id: str,
+    current_user: str = Depends(get_current_user),
+    mongo_client: MongoClient = Depends(get_mongo_client),
+):
+    return await roster.remove_player(mongo_client, event_id, player_id)
 
 
 @router.put("/{event_id}/type", response_model=Event)
@@ -228,6 +227,16 @@ async def get_bracket(
     mongo_client: MongoClient = Depends(get_mongo_client),
 ):
     return await event_stages.get_bracket(mongo_client, event_id)
+
+
+@router.get("/{event_id}/board", dependencies=[Depends(rate_limit(60))])
+async def get_event_board(
+    event_id: str,
+    mongo_client: MongoClient = Depends(get_mongo_client),
+    redis_client: RedisClient = Depends(get_redis_client),
+):
+    """Public tournament board: each lane's match and who is on deck, plus standings."""
+    return await event_board(mongo_client, redis_client, event_id)
 
 
 @router.post("/{event_id}/lock", response_model=Event)

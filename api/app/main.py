@@ -17,7 +17,6 @@ from prometheus_fastapi_instrumentator import Instrumentator
 from app.bootstrap.initial_admin import ensure_initial_admin
 from app.db.mongo import DB_NAME, MongoClient
 from app.db.redis import RedisClient
-from app.integrations.checkfront.client import CheckfrontApiClient
 from app.logger import get_logger, request_id_var
 from app.repositories.event_repository import EventRepository
 from app.routes.admin import AdminLoginRequired, admin_login_redirect
@@ -33,6 +32,7 @@ from app.routes.match import router as match_router
 from app.routes.player import router as player_router
 from app.routes.round import router as round_router
 from app.routes.throw import router as throw_router
+from app.services.checkfront_accounts import pollable_accounts
 from app.services.checkfront_pull import pull_checkfront_bookings
 from app.services.errors import DomainError
 from app.settings import get_settings
@@ -43,6 +43,7 @@ _REQUEST_ID_RE = re.compile(r'^[a-zA-Z0-9\-]{1,64}$')
 
 
 async def _checkfront_sync_loop(mongo_client: MongoClient) -> None:
+    """Pull every venue account's bookings on a fixed interval."""
     interval = get_settings().checkfront_sync_interval_seconds
     if interval <= 0:
         logger.info(
@@ -50,20 +51,22 @@ async def _checkfront_sync_loop(mongo_client: MongoClient) -> None:
             interval,
         )
         return
-    if CheckfrontApiClient.from_env() is None:
-        logger.warning(
-            "Checkfront background sync disabled: set CHECKFRONT_API_URL, "
-            "CHECKFRONT_API_KEY, and CHECKFRONT_API_SECRET"
-        )
-        return
+    if get_settings().checkfront_api_configured and not get_settings().checkfront_owner:
+        logger.warning("CHECKFRONT_API_* is set but CHECKFRONT_OWNER is not; those credentials are unused")
 
     logger.info("Checkfront background sync enabled every %s seconds", interval)
 
     while True:
         try:
-            await pull_checkfront_bookings(EventRepository(mongo_client))
+            accounts = await pollable_accounts(mongo_client)
         except Exception:
-            logger.exception("Background Checkfront sync failed")
+            logger.exception("Could not load Checkfront accounts")
+            accounts = []
+        for account in accounts:
+            try:
+                await pull_checkfront_bookings(EventRepository(mongo_client), account=account)
+            except Exception:
+                logger.exception("Background Checkfront sync failed for %s", account.owner)
         await asyncio.sleep(interval)
 
 

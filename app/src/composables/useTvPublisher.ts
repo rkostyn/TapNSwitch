@@ -1,18 +1,20 @@
-// Mirrors the live match to the TV scoreboard: through BroadcastChannel and
-// localStorage for a TV on the same device, and through PUT /tv/snapshot for a
-// TV on another one (the iPad is AirPlayed, or a second screen polls the API).
-// Best-effort by design: a failed publish never interrupts scoring.
+// Publishes the live match to this device's lane (PUT /tv/lane/{lane}), where
+// the lane's TV picks it up. The lane is the one a tournament match was dealt
+// onto, otherwise the lane chosen for this device. Best-effort by design: a
+// failed publish never interrupts scoring.
 
-import { computed, ref, watch } from 'vue'
-import { getMatchesByEvent, putTvSnapshot } from '../api'
-import { publishTvSnapshot, type TvSnapshot } from '../displaySync'
-import { nextUpMatch } from '../nextMatch'
+import { computed, onUnmounted, watch } from 'vue'
+import { clearLane, isSignedIn, publishLane } from '../api'
+import { deviceLane } from '../deviceLane'
 import { THROWS, sidesSwapped as sidesSwappedFor, type Slot } from '../scoring/rules'
-import { arenaLabel } from '../venue'
+import type { TvSnapshot } from '../tvSnapshot'
 import type { useMatchScoring, ScoringProps } from './useMatchScoring'
 import type { MatchSync } from './useMatchSync'
 
 type Scoring = ReturnType<typeof useMatchScoring>
+
+// Coalesce bursts of changes (a throw touches several refs) into one publish
+const PUBLISH_DELAY_MS = 150
 
 function packThrows(scores: Slot[]): TvSnapshot['leftScores'] {
   return scores.map(entry => (entry ? { value: entry.value, drop: !!entry.drop } : null))
@@ -23,39 +25,25 @@ function padTiebreak(arr: Slot[]): Slot[] {
   return arr.length >= THROWS ? arr : [...arr, ...Array<Slot>(THROWS - arr.length).fill(null)]
 }
 
+/** The lane the scoreboard publishes to and shows "next" for. */
+export function useScoringLane(props: ScoringProps) {
+  return computed(() => props.matchContext?.laneId || deviceLane.value)
+}
+
 export function useTvPublisher(props: ScoringProps, scoring: Scoring, sync: MatchSync) {
-  const nextMatch = ref<TvSnapshot['nextMatch']>(null)
+  const lane = useScoringLane(props)
+  let publishedLane: string | null = null
+  let timer: ReturnType<typeof setTimeout> | null = null
 
-  // Only tease the next match once this one is well underway
-  const nextMatchReady = computed(() =>
-    scoring.completedRounds.value.length >= 2
-    || (scoring.currentRound.value >= 2 && scoring.roundComplete.value)
-  )
-
-  async function refreshNextMatch() {
-    const eventId = props.matchContext?.eventId
-    if (!eventId) {
-      nextMatch.value = null
-      return
-    }
-    try {
-      const upcoming = nextUpMatch(await getMatchesByEvent(eventId), sync.matchId.value)
-      nextMatch.value = upcoming
-        ? { player1: upcoming.player_1_id ?? '', player2: upcoming.player_2_id ?? '' }
-        : null
-    } catch (e) {
-      console.error(`Failed to look up the next match for event ${eventId}`, e)
-      nextMatch.value = null
-    }
-  }
-
-  function publish() {
+  function snapshot(): TvSnapshot {
     const tb = scoring.tiebreak.value
     const inTiebreak = scoring.showTiebreak.value && !!tb
     const swapped = sidesSwappedFor(scoring.currentRound.value, inTiebreak)
     const s1 = inTiebreak ? padTiebreak(tb.s1) : scoring.scores1.value
     const s2 = inTiebreak ? padTiebreak(tb.s2) : scoring.scores2.value
-    const payload: Omit<TvSnapshot, 'updatedAt'> = {
+    return {
+      match_id: sync.matchId.value,
+      event_id: props.matchContext?.eventId ?? null,
       player1Name: props.player1Name,
       player2Name: props.player2Name,
       leftName: swapped ? props.player2Name : props.player1Name,
@@ -66,27 +54,44 @@ export function useTvPublisher(props: ScoringProps, scoring: Scoring, sync: Matc
       displayRound: scoring.currentRound.value,
       roundRows: scoring.allRoundRows.value,
       eventName: props.matchContext?.eventName ?? '',
-      arenaLabel: props.matchContext?.arenaIds?.length
-        ? arenaLabel(props.matchContext.arenaIds)
-        : (props.matchContext?.arenaLabel ?? ''),
       gameWinner: scoring.gameWinner.value,
       showTiebreak: scoring.showTiebreak.value,
-      nextMatch: nextMatchReady.value ? nextMatch.value : null,
+      updatedAt: Date.now(),
     }
-    publishTvSnapshot(payload)
-    // Best-effort mirror for TVs on another device; scoring must not depend on it
-    putTvSnapshot(payload).catch(() => {})
+  }
+
+  function publish() {
+    timer = null
+    const target = lane.value
+    if (!isSignedIn()) return
+    // Moving to another lane leaves the old lane's TV free
+    if (publishedLane && publishedLane !== target) {
+      const old = publishedLane
+      clearLane(old).catch(e => console.warn(`Could not clear lane ${old}`, e))
+    }
+    publishedLane = target
+    if (!target) return
+    publishLane(target, snapshot()).catch(e => console.warn(`Could not publish to lane ${target}`, e))
+  }
+
+  function schedule() {
+    if (timer) clearTimeout(timer)
+    timer = setTimeout(publish, PUBLISH_DELAY_MS)
   }
 
   watch(
     [
       () => props.player1Name, () => props.player2Name, () => props.totalRounds, () => props.matchContext,
       scoring.currentRound, scoring.scores1, scoring.scores2, scoring.completedRounds, scoring.tiebreak,
-      scoring.showTiebreak, scoring.gameWinner, scoring.allRoundRows, nextMatch, nextMatchReady,
+      scoring.showTiebreak, scoring.gameWinner, scoring.allRoundRows, lane,
     ],
-    publish,
-    { deep: true },
+    schedule,
+    { deep: true, immediate: true },
   )
 
-  watch(() => props.matchContext?.eventId, refreshNextMatch, { immediate: true })
+  onUnmounted(() => {
+    if (timer) clearTimeout(timer)
+  })
+
+  return { lane }
 }

@@ -34,6 +34,7 @@ def as_lane_group(event: Event) -> LaneGroup:
         event_name=event.event_name,
         event_type=event.event_type,
         players=event.players,
+        roster=event.roster,
         source=event.source,
         checkfront_booking_code=event.checkfront_booking_code,
         start_timestamp=event.start_timestamp,
@@ -61,8 +62,8 @@ def venue_layout() -> Venue:
     return Venue(venue=VENUE_NAME, arenas=venue_arenas())
 
 
-async def build_lane_board(repo: EventRepository) -> LaneBoard:
-    open_events = await repo.get_open_events()
+async def build_lane_board(repo: EventRepository, owner: str | None = None, venue: str = VENUE_NAME) -> LaneBoard:
+    open_events = await repo.get_open_events(owner)
     by_arena: dict[str, Event] = {}
     waiting: list[LaneGroup] = []
     for event in open_events:
@@ -79,20 +80,22 @@ async def build_lane_board(repo: EventRepository) -> LaneBoard:
         )
         for arena in venue_arenas()
     ]
-    return LaneBoard(venue=VENUE_NAME, arenas=arenas, waiting=waiting)
+    return LaneBoard(venue=venue, arenas=arenas, waiting=waiting)
 
 
 @asynccontextmanager
-async def arena_assignment_lock(redis_client: RedisClient) -> AsyncIterator[None]:
+async def arena_assignment_lock(redis_client: RedisClient, owner: str | None = None) -> AsyncIterator[None]:
+    """One assignment at a time per floor."""
+    key = f"{ARENA_LOCK_KEY}:{owner}" if owner else ARENA_LOCK_KEY
     deadline = time.monotonic() + ARENA_LOCK_WAIT_SECONDS
-    while (token := await redis_client.acquire_lock(ARENA_LOCK_KEY, ARENA_LOCK_TTL_SECONDS)) is None:
+    while (token := await redis_client.acquire_lock(key, ARENA_LOCK_TTL_SECONDS)) is None:
         if time.monotonic() >= deadline:
             raise ConflictError("Another arena assignment is in progress; try again")
         await asyncio.sleep(0.05)
     try:
         yield
     finally:
-        await redis_client.release_lock(ARENA_LOCK_KEY, token)
+        await redis_client.release_lock(key, token)
 
 
 async def assign_event_arenas(
@@ -102,12 +105,13 @@ async def assign_event_arenas(
     arena_ids: list[str],
 ) -> Event:
     wanted = normalize_arena_ids(arena_ids)
-    async with arena_assignment_lock(redis_client):
+    async with arena_assignment_lock(redis_client, event.owner):
         return await _assign_unlocked(repo, event, wanted)
 
 
 async def _assign_unlocked(repo: EventRepository, event: Event, wanted: list[str]) -> Event:
-    open_events = await repo.get_open_events()
+    # Only events on the same floor can clash
+    open_events = await repo.get_open_events(event.owner)
     for other in open_events:
         if other.event_id == event.event_id:
             continue

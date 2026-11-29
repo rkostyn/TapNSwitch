@@ -141,7 +141,7 @@ async def generate_swiss_matches(mongo_client: MongoClient, event_id: str) -> li
     event = await get_open_event(repo, event_id)
     if event.bracket_generated_at:
         raise ConflictError("Bracket already generated; swiss matches are locked")
-    if len(event.players) < 2:
+    if len(event.player_ids()) < 2:
         raise ConflictError("At least 2 players are required")
     match_repo = MatchRepository(mongo_client)
     existing = await match_repo.get_matches_by_event(event_id, match_type="swiss")
@@ -153,7 +153,7 @@ async def generate_swiss_matches(mongo_client: MongoClient, event_id: str) -> li
     if existing:
         await match_repo.delete_matches_by_event(event_id, match_type="swiss")
     pairings = build_group_pairings(
-        event.pairing_style, event.players, event.late_players, event.swiss_matches_per_player
+        event.pairing_style, event.player_ids(), event.late_players, event.swiss_matches_per_player
     )
     docs = swiss_match_docs(
         event_id, pairings, event.swiss_rounds_per_match, now, lane_ids=swiss_lane_ids(event),
@@ -186,12 +186,13 @@ async def _schedule_late_entrants(
         p for m in existing for p in (m.player_1_id, m.player_2_id)
         if p and p != GHOST_PLAYER_ID
     }
-    new_players = [p for p in event.players if p not in scheduled]
+    active = event.player_ids()
+    new_players = [p for p in active if p not in scheduled]
     if not new_players:
         return existing
     pairings = build_late_entry_pairings(
-        event.players, new_players, event.late_players,
-        late_entry_quota(event.pairing_style, len(event.players), event.swiss_matches_per_player),
+        active, new_players, event.late_players,
+        late_entry_quota(event.pairing_style, len(active), event.swiss_matches_per_player),
         [(m.player_1_id, m.player_2_id) for m in existing],
     )
     start_sequence = max((m.sequence for m in existing), default=0) + 1
@@ -216,7 +217,12 @@ async def generate_swiss_standings(mongo_client: MongoClient, event_id: str) -> 
     if not swiss_matches:
         raise ConflictError("No swiss matches generated yet")
     throws = await ThrowRepository(mongo_client).get_throws_by_criteria(ThrowsGet(event_id=event_id))
-    standings = compute_swiss_standings(event.players, {m.match_id for m in swiss_matches}, throws)
+    standings = compute_swiss_standings(
+        event.player_ids("active", "left"),
+        {m.match_id for m in swiss_matches},
+        throws,
+        {p.player_id: p.name for p in event.roster},
+    )
     await repo.update_event_fields(
         event_id,
         {"swiss_standings": standings, "standings_generated_at": datetime.now(UTC)},
@@ -241,8 +247,17 @@ async def generate_bracket(mongo_client: MongoClient, event_id: str, rounds_per_
         raise ConflictError("Generate swiss scores before building the bracket")
     match_repo = MatchRepository(mongo_client)
     existing = await match_repo.get_matches_by_event(event_id)
-    seeds = [s.player for s in event.swiss_standings]
+    active = set(event.player_ids())
+    seeds = [s.player for s in event.swiss_standings if s.player in active]
+    if len(seeds) < 2:
+        raise ConflictError("At least 2 players are required")
     docs = build_bracket_matches(seeds, event_id, rounds_per_match, start_sequence=len(existing) + 1)
+    lane_ids = swiss_lane_ids(event)
+    if lane_ids:
+        # Tournament: deal the playable matches round the lanes, as for swiss
+        playable = [d for d in docs if not d["is_finished"]]
+        for i, doc in enumerate(playable):
+            doc["arena_id"] = lane_ids[i % len(lane_ids)]
     matches = await match_repo.insert_matches(docs)
     await repo.update_event_fields(
         event_id,

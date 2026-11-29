@@ -3,6 +3,8 @@ from typing import Literal, Optional
 
 from pydantic import BaseModel, Field
 
+from app.models.event import RosterPlayer
+
 
 class ArenaAssign(BaseModel):
     arena_ids: list[str] = Field(max_length=6)
@@ -17,7 +19,8 @@ class LaneGroup(BaseModel):
     event_id: str
     event_name: Optional[str] = None
     event_type: Literal["standard", "tournament"] = "standard"
-    players: list[str] = []
+    players: list[str]
+    roster: list[RosterPlayer] = []
     source: str = "manual"
     checkfront_booking_code: Optional[str] = None
     start_timestamp: Optional[datetime] = None

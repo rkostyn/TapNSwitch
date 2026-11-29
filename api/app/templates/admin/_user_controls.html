@@ -1,0 +1,164 @@
+{# Controls for a user (venue account): password, access, Checkfront, lane TVs #}
+{% set u = user_admin %}
+<div class="user-controls">
+
+    <section class="control-section">
+        <div class="related-header">Account</div>
+        <div class="control-row">
+            <label>new password <input class="edit-input" id="uc-password" type="password" minlength="8" autocomplete="new-password"></label>
+            <button class="btn-save" onclick="setPassword()">set password</button>
+        </div>
+        <p class="control-hint">Setting a password also signs the account out everywhere.</p>
+        <div class="control-row">
+            <label>venue name <input class="edit-input" id="uc-venue" value="{{ u.venue_name }}" placeholder="{{ u.user_name }}" maxlength="128"></label>
+            <button class="btn-save" onclick="setVenue()">save</button>
+        </div>
+        <div class="control-row">
+            <span>admin: <strong>{{ 'yes' if u.is_admin else 'no' }}</strong></span>
+            <button class="btn-cancel" onclick="setFlags({is_admin: {{ 'false' if u.is_admin else 'true' }}})"
+                {% if u.is_admin and u.is_last_admin %}disabled title="last admin"{% endif %}>
+                {{ 'revoke admin' if u.is_admin else 'make admin' }}</button>
+            <span>status: <strong>{{ 'disabled' if u.disabled else 'active' }}</strong></span>
+            <button class="btn-cancel" onclick="setFlags({disabled: {{ 'false' if u.disabled else 'true' }}})">
+                {{ 'enable' if u.disabled else 'disable' }}</button>
+            <button class="btn-delete" onclick="signOutEverywhere()">sign out everywhere</button>
+        </div>
+    </section>
+
+    <section class="control-section">
+        <div class="related-header">Checkfront</div>
+        {% if u.checkfront.from_env %}
+        <p class="control-hint">Using the server's CHECKFRONT_* environment credentials (this is the CHECKFRONT_OWNER account). Saving here replaces them for this account.</p>
+        {% endif %}
+        {% if u.checkfront.unreadable %}
+        <p class="control-hint warn">The stored secret cannot be decrypted with the current SECRETS_KEY. Enter it again.</p>
+        {% endif %}
+        {% if not u.secrets_key_set %}
+        <p class="control-hint warn">SECRETS_KEY is not set on the server, so credentials cannot be stored yet.</p>
+        {% endif %}
+        <div class="control-grid">
+            <label>API URL <input class="edit-input" id="cf-url" value="{{ u.checkfront.api_url or '' }}" placeholder="https://yourvenue.checkfront.com/api/3.0"></label>
+            <label>API key <input class="edit-input" id="cf-key" value="{{ u.checkfront.api_key or '' }}" autocomplete="off"></label>
+            <label>API secret <input class="edit-input" id="cf-secret" type="password" autocomplete="off"
+                placeholder="{{ 'stored — leave blank to keep' if u.checkfront.has_secret else '' }}"></label>
+            <label>thrower field keys <input class="edit-input" id="cf-fields" value="{{ u.checkfront.player_field_keys or '' }}" placeholder="comma separated, optional"></label>
+        </div>
+        <div class="control-row">
+            <button class="btn-save" onclick="saveCheckfront(false)">save</button>
+            <button class="btn-cancel" onclick="testCheckfront()">test connection</button>
+            <button class="btn-cancel" onclick="saveCheckfront(true)">new webhook key</button>
+            <button class="btn-delete" onclick="clearCheckfront()">remove credentials</button>
+        </div>
+        <p class="control-hint">Webhook URL: <code>{{ u.webhook_path }}</code> on the API, sending the key in an <code>X-Checkfront-Webhook-Key</code> header.
+            {% if u.checkfront.has_webhook_key %}A webhook key is stored; it is only shown when created.{% endif %}</p>
+        <p class="control-hint" id="cf-result"></p>
+    </section>
+
+    <section class="control-section">
+        <div class="related-header">Lane TV links</div>
+        <p class="control-hint">Open a link on the TV for that lane. Regenerate a link if it leaks; the old one stops working.</p>
+        <table class="related-table">
+            <thead><tr><th>lane</th><th>link</th><th></th></tr></thead>
+            <tbody>
+            {% for lane in u.lanes %}
+            <tr>
+                <td>{{ lane.label }}</td>
+                <td class="related-id"><a href="{{ lane.url }}" target="_blank" rel="noopener" id="lane-{{ lane.lane_id }}">{{ lane.url }}</a></td>
+                <td>
+                    <button class="btn-cancel" onclick="copyLane('{{ lane.lane_id }}')">copy</button>
+                    <button class="btn-delete" onclick="regenerateLane('{{ lane.lane_id }}')">regenerate</button>
+                </td>
+            </tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </section>
+</div>
+
+<script>
+const USER_BASE = "/admin/users/{{ doc_id }}";
+
+async function call(method, path, body) {
+    const resp = await fetch(USER_BASE + path, {
+        method,
+        headers: {"Content-Type": "application/json"},
+        body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok) {
+        const detail = Array.isArray(data.detail) ? data.detail.map(d => d.msg).join("; ") : data.detail;
+        throw new Error(detail || resp.status);
+    }
+    return data;
+}
+
+async function run(action, reload = true) {
+    try {
+        const result = await action();
+        if (reload) window.location.reload();
+        return result;
+    } catch (e) {
+        alert("Failed: " + e.message);
+    }
+}
+
+function setPassword() {
+    const password = document.getElementById("uc-password").value;
+    if (password.length < 8) { alert("Use at least 8 characters."); return; }
+    run(() => call("POST", "/password", {password}));
+}
+
+function setVenue() {
+    run(() => call("POST", "/venue", {venue_name: document.getElementById("uc-venue").value}));
+}
+
+function setFlags(flags) {
+    run(() => call("POST", "/flags", flags));
+}
+
+function signOutEverywhere() {
+    if (!confirm("Sign this account out on every device?")) return;
+    run(() => call("POST", "/signout"));
+}
+
+async function saveCheckfront(newWebhookKey) {
+    const result = await run(() => call("PUT", "/checkfront", {
+        api_url: document.getElementById("cf-url").value,
+        api_key: document.getElementById("cf-key").value,
+        api_secret: document.getElementById("cf-secret").value,
+        player_field_keys: document.getElementById("cf-fields").value,
+        new_webhook_key: newWebhookKey,
+    }), false);
+    if (!result) return;
+    if (result.webhook_key) {
+        prompt("New webhook key. Copy it into Checkfront now; it is not shown again.", result.webhook_key);
+    }
+    window.location.reload();
+}
+
+async function testCheckfront() {
+    const out = document.getElementById("cf-result");
+    out.textContent = "testing…";
+    try {
+        const result = await call("POST", "/checkfront/test");
+        out.textContent = `Connected: ${result.bookings_today} booking(s) today.`;
+    } catch (e) {
+        out.textContent = "Failed: " + e.message;
+    }
+}
+
+function clearCheckfront() {
+    if (!confirm("Remove this account's Checkfront credentials?")) return;
+    run(() => call("DELETE", "/checkfront"));
+}
+
+function copyLane(laneId) {
+    const url = new URL(document.getElementById("lane-" + laneId).getAttribute("href"), window.location.href).href;
+    navigator.clipboard.writeText(url).catch(() => prompt("Copy this link:", url));
+}
+
+function regenerateLane(laneId) {
+    if (!confirm("Give this lane a new TV link? The current link stops working.")) return;
+    run(() => call("POST", `/lanes/${laneId}/regenerate`));
+}
+</script>

@@ -10,6 +10,7 @@
   const emit = defineEmits<{
     close: []
     selectMatch: [payload: SelectMatchPayload]
+    rosterChanged: [event: ApiEvent]
   }>()
 
   const view = ref<'list' | 'create' | 'detail'>(props.initialEventId ? 'detail' : 'list')
@@ -117,6 +118,7 @@
           :eventId="selectedEventId"
           @back="view = 'list'; loadEvents()"
           @selectMatch="onSelectMatch"
+          @rosterChanged="emit('rosterChanged', $event)"
         />
 
         <!-- List view -->

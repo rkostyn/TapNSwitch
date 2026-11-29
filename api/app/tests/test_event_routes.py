@@ -323,7 +323,7 @@ def test_add_player_finished_event(client, auth_token):
 def test_remove_player(client, auth_token):
     event = _create_event(client, auth_token)
     response = client.delete(
-        f"/event/{event['event_id']}/player/Bob", headers=auth_headers(auth_token)
+        f"/event/{event['event_id']}/player/{_pid(client, event["event_id"], 'Bob')}", headers=auth_headers(auth_token)
     )
     assert response.status_code == 200
     assert "Bob" not in response.json()["players"]
@@ -332,10 +332,10 @@ def test_remove_player(client, auth_token):
 def test_remove_player_also_clears_late(client, auth_token):
     event = _create_event(client, auth_token)
     event_id = event["event_id"]
-    client.put(f"/event/{event_id}/player/Bob/late", json={"late": True}, headers=auth_headers(auth_token))
-    response = client.delete(f"/event/{event_id}/player/Bob", headers=auth_headers(auth_token))
+    client.put(f"/event/{event_id}/player/{_pid(client, event_id, 'Bob')}/late", json={"late": True}, headers=auth_headers(auth_token))
+    response = client.delete(f"/event/{event_id}/player/{_pid(client, event_id, 'Bob')}", headers=auth_headers(auth_token))
     assert response.status_code == 200
-    assert "Bob" not in response.json()["late_players"]
+    assert response.json()["late_players"] == []
 
 
 def test_remove_unknown_player(client, auth_token):
@@ -355,7 +355,7 @@ def test_remove_player_finished_event(client, auth_token):
     event = _create_event(client, auth_token)
     client.post(f"/event/{event['event_id']}/finish", headers=auth_headers(auth_token))
     response = client.delete(
-        f"/event/{event['event_id']}/player/Bob", headers=auth_headers(auth_token)
+        f"/event/{event['event_id']}/player/{_pid(client, event["event_id"], 'Bob')}", headers=auth_headers(auth_token)
     )
     assert response.status_code == 423
 
@@ -364,12 +364,12 @@ def test_mark_player_late_and_back(client, auth_token):
     event = _create_event(client, auth_token)
     event_id = event["event_id"]
     response = client.put(
-        f"/event/{event_id}/player/Bob/late", json={"late": True}, headers=auth_headers(auth_token)
+        f"/event/{event_id}/player/{_pid(client, event_id, 'Bob')}/late", json={"late": True}, headers=auth_headers(auth_token)
     )
     assert response.status_code == 200
-    assert response.json()["late_players"] == ["Bob"]
+    assert response.json()["late_players"] == [_pid(client, event_id, "Bob")]
     response = client.put(
-        f"/event/{event_id}/player/Bob/late", json={"late": False}, headers=auth_headers(auth_token)
+        f"/event/{event_id}/player/{_pid(client, event_id, 'Bob')}/late", json={"late": False}, headers=auth_headers(auth_token)
     )
     assert response.status_code == 200
     assert response.json()["late_players"] == []
@@ -447,7 +447,7 @@ def test_tournament_event_late_entry_gets_swiss_quota(client, auth_token):
     _submit_round_throws(client, auth_token, matches[0], 1, 5, 1)
     client.post(f"/event/{event_id}/player", json={"player_name": "Eve"}, headers=auth_headers(auth_token))
     all_matches = client.post(f"/event/{event_id}/swiss/generate", headers=auth_headers(auth_token)).json()
-    eve_matches = [m for m in all_matches if "Eve" in (m["player_1_id"], m["player_2_id"])]
+    eve_matches = [m for m in all_matches if _pid(client, event_id, "Eve") in (m["player_1_id"], m["player_2_id"])]
     assert len(eve_matches) == 2
 
 
@@ -630,7 +630,7 @@ def test_regenerate_swiss_when_unplayed(client, auth_token):
     response = client.post(f"/event/{event_id}/swiss/generate", headers=auth_headers(auth_token))
     assert response.status_code == 200
     players_in_matches = {p for m in response.json() for p in (m["player_1_id"], m["player_2_id"])}
-    assert "Eve" in players_in_matches
+    assert _pid(client, event_id, "Eve") in players_in_matches
 
 
 def test_add_player_after_scores_appends_matches(client, auth_token):
@@ -651,7 +651,7 @@ def test_add_player_after_scores_appends_matches(client, auth_token):
     # Original scored match is still present and unchanged
     assert any(m["match_id"] == scored_id for m in all_matches)
     # Eve now has her full quota of matches
-    eve_matches = [m for m in all_matches if "Eve" in (m["player_1_id"], m["player_2_id"])]
+    eve_matches = [m for m in all_matches if _pid(client, event_id, "Eve") in (m["player_1_id"], m["player_2_id"])]
     assert len(eve_matches) == 2
 
 
@@ -711,9 +711,10 @@ def test_generate_swiss_odd_imbalance_adds_ghost(client, auth_token):
 def test_generate_swiss_late_players_last(client, auth_token):
     event = _create_event(client, auth_token)
     event_id = event["event_id"]
-    client.put(f"/event/{event_id}/player/Dan/late", json={"late": True}, headers=auth_headers(auth_token))
+    client.put(f"/event/{event_id}/player/{_pid(client, event_id, 'Dan')}/late", json={"late": True}, headers=auth_headers(auth_token))
     matches = client.post(f"/event/{event_id}/swiss/generate", headers=auth_headers(auth_token)).json()
-    involves_late = ["Dan" in (m["player_1_id"], m["player_2_id"]) for m in matches]
+    dan = _pid(client, event_id, "Dan")
+    involves_late = [dan in (m["player_1_id"], m["player_2_id"]) for m in matches]
     first_late = involves_late.index(True)
     assert all(involves_late[first_late:])
 
@@ -721,6 +722,11 @@ def test_generate_swiss_late_players_last(client, auth_token):
 # ---------------------------------------------------------------------------
 # Swiss scores / standings / bracket
 # ---------------------------------------------------------------------------
+
+def _pid(client, event_id, name):
+    roster = client.get(f"/event/{event_id}").json()["roster"]
+    return next(p["player_id"] for p in roster if p["name"] == name and p["status"] != "removed")
+
 
 def _submit_round_throws(client, auth_token, match, round_seq, p1_points, p2_points):
     round_resp = client.post(
@@ -757,21 +763,21 @@ def test_swiss_scores_and_standings(client, auth_token):
     matches = client.post(f"/event/{event_id}/swiss/generate", headers=auth_headers(auth_token)).json()
     # Alice dominates both matches
     for match in matches:
-        a_first = match["player_1_id"] == "Alice"
+        a_first = match["player_1_id"] == _pid(client, event_id, "Alice")
         _submit_round_throws(client, auth_token, match, 1, 5 if a_first else 1, 1 if a_first else 5)
 
     response = client.post(f"/event/{event_id}/swiss/scores", headers=auth_headers(auth_token))
     assert response.status_code == 200
     standings = response.json()
-    assert standings[0]["player"] == "Alice"
+    assert standings[0]["player"] == _pid(client, event_id, "Alice")
     assert standings[0]["points"] == 10
     assert standings[0]["rounds_won"] == 2
-    assert standings[1]["player"] == "Bob"
+    assert standings[1]["player"] == _pid(client, event_id, "Bob")
 
     # Stored standings are retrievable
     response = client.get(f"/event/{event_id}/standings")
     assert response.status_code == 200
-    assert response.json()[0]["player"] == "Alice"
+    assert response.json()[0]["player"] == _pid(client, event_id, "Alice")
 
 
 def test_standings_before_scores_404(client, auth_token):

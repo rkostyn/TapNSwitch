@@ -70,12 +70,7 @@ class UserRepository:
         user_doc = await collection.find_one({"user_name": user_id})
         if user_doc:
             logger.info("User found: %s", user_id)
-            return User(
-                user_id=user_doc["user_id"],
-                user_name=user_doc["user_name"],
-                email=user_doc["email"],
-                created_at=user_doc["created_at"]
-            )
+            return _user(user_doc)
         else:
             logger.warning("User not found: %s", user_id)
             return None
@@ -104,6 +99,9 @@ class UserRepository:
             return False
 
         matched = bcrypt.checkpw(password.encode(), user_doc["password_hash"].encode())
+        if matched and user_doc.get("disabled"):
+            logger.warning("Verification failed — account disabled")
+            return False
         if matched:
             logger.info("User verified")
         else:
@@ -152,3 +150,45 @@ class UserRepository:
 
         user_doc = await collection.find_one({"is_admin": True}, {"_id": 1})
         return user_doc is not None
+
+    async def get_user_doc(self, user_id: str) -> dict | None:
+        """The stored document for ``user_id``, without the password hash."""
+        collection = await self._collection()
+        return await collection.find_one({"user_id": user_id}, {"_id": 0, "password_hash": 0})
+
+    async def get_user_doc_by_name(self, user_name: str) -> dict | None:
+        collection = await self._collection()
+        return await collection.find_one({"user_name": user_name}, {"_id": 0, "password_hash": 0})
+
+    async def update_fields(self, user_id: str, fields: dict, unset: tuple[str, ...] = ()) -> bool:
+        collection = await self._collection()
+        update: dict = {"$set": fields} if fields else {}
+        if unset:
+            update["$unset"] = dict.fromkeys(unset, "")
+        result = await collection.update_one({"user_id": user_id}, update)
+        return result.matched_count == 1
+
+    async def set_password(self, user_id: str, password: str) -> bool:
+        password_hash = bcrypt.hashpw(password.encode(), bcrypt.gensalt()).decode()
+        return await self.update_fields(user_id, {"password_hash": password_hash})
+
+    async def count_active_admins(self) -> int:
+        collection = await self._collection()
+        return len([d async for d in collection.find({"is_admin": True}, {"disabled": 1}) if not d.get("disabled")])
+
+    async def users_with_checkfront(self) -> list[dict]:
+        collection = await self._collection()
+        cursor = collection.find({"checkfront": {"$exists": True}}, {"_id": 0, "password_hash": 0})
+        return [doc async for doc in cursor]
+
+
+def _user(doc: dict) -> User:
+    return User(
+        user_id=doc["user_id"],
+        user_name=doc["user_name"],
+        email=doc.get("email"),
+        created_at=doc.get("created_at"),
+        venue_name=doc.get("venue_name"),
+        is_admin=bool(doc.get("is_admin")),
+        disabled=bool(doc.get("disabled")),
+    )

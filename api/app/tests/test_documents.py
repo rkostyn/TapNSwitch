@@ -25,6 +25,8 @@ _EVENT_KEYS = {
     "locked_at", "is_finished", "finished_at",
 }
 
+_EVENT_KEYS |= {"roster", "roster_version", "owner"}
+
 _CHECKFRONT_KEYS = {
     "checkfront_booking_id", "checkfront_booking_code", "checkfront_session_key",
     "checkfront_booking_ids", "checkfront_item_skus", "checkfront_qty",

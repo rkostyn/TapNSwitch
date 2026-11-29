@@ -2,6 +2,7 @@ import axios from 'axios'
 import { config, type PairingStyle } from './config'
 import { getCookie, setCookie } from './cookies'
 import { getOrCreateClientId } from './clientId'
+import type { TvSnapshot } from './tvSnapshot'
 
 const http = axios.create({ baseURL: config.apiUrl })
 
@@ -74,11 +75,21 @@ export interface SwissStanding {
 /** 'standard' (everyday floor group) or 'tournament'. Missing on older events means standard. */
 export type EventType = 'standard' | 'tournament'
 
+/** A thrower in an event. The id stays the same when the name changes. */
+export interface RosterPlayer {
+  player_id: string
+  name: string
+  status: 'active' | 'left' | 'removed'
+}
+
 export interface ApiEvent {
   event_id: string
   event_name: string | null
   event_type?: EventType
+  /** Names of the active throwers */
   players: string[]
+  roster: RosterPlayer[]
+  /** Player ids */
   late_players: string[]
   timestamp: string
   source?: 'manual' | 'checkfront'
@@ -218,6 +229,7 @@ export interface LaneGroup {
   event_name: string | null
   event_type?: EventType
   players: string[]
+  roster: RosterPlayer[]
   source: string
   checkfront_booking_code: string | null
   start_timestamp: string | null
@@ -277,13 +289,27 @@ export async function addPlayer(eventId: string, playerName: string): Promise<Ap
   return data
 }
 
-export async function removePlayer(eventId: string, playerName: string): Promise<ApiEvent> {
-  const { data } = await http.delete(`/event/${eventId}/player/${encodeURIComponent(playerName)}`)
+const playerPath = (eventId: string, playerId: string) => `/event/${eventId}/player/${encodeURIComponent(playerId)}`
+
+export async function renamePlayer(eventId: string, playerId: string, playerName: string): Promise<ApiEvent> {
+  const { data } = await http.patch(playerPath(eventId, playerId), { player_name: playerName })
   return data
 }
 
-export async function setPlayerLate(eventId: string, playerName: string, late: boolean): Promise<ApiEvent> {
-  const { data } = await http.put(`/event/${eventId}/player/${encodeURIComponent(playerName)}/late`, { late })
+/** Leave early: keeps their scores in the standings. */
+export async function playerLeaves(eventId: string, playerId: string): Promise<ApiEvent> {
+  const { data } = await http.post(`${playerPath(eventId, playerId)}/leave`)
+  return data
+}
+
+/** Remove completely, including from the standings. */
+export async function removePlayer(eventId: string, playerId: string): Promise<ApiEvent> {
+  const { data } = await http.delete(playerPath(eventId, playerId))
+  return data
+}
+
+export async function setPlayerLate(eventId: string, playerId: string, late: boolean): Promise<ApiEvent> {
+  const { data } = await http.put(`${playerPath(eventId, playerId)}/late`, { late })
   return data
 }
 
@@ -423,11 +449,98 @@ export async function deleteThrow(throwId: string): Promise<void> {
   await http.delete(`/throw/${throwId}`)
 }
 
-export async function putTvSnapshot(snapshot: Record<string, unknown>): Promise<void> {
-  await http.put('/tv/snapshot', snapshot)
+// --- Lanes, TVs and boards ---------------------------------------------------
+
+/** Signed in on this device (lane publishing and lane state need a token). */
+export function isSignedIn(): boolean {
+  return !!getCookie('access_token')
 }
 
-export async function getTvSnapshot<T = Record<string, unknown> | null>(): Promise<T | null> {
-  const { data } = await http.get('/tv/snapshot')
-  return data ?? null
+/** A match as the lane and board views show it: names, not ids. */
+export interface LaneMatch {
+  match_id: string
+  player1: string
+  player2: string
+  stage: 'swiss' | 'bracket'
+  lane_id: string | null
+  lane_label: string
+}
+
+/** One lane: what is being thrown there and what is next. */
+export interface LaneState {
+  lane_id: string
+  lane_label: string
+  arena_name: string
+  arena_color: string
+  arena_text_color: string
+  venue: string
+  group: string | null
+  live: TvSnapshot | null
+  next: LaneMatch | null
+}
+
+export interface LaneLink {
+  lane_id: string
+  lane_uuid: string
+  label: string
+}
+
+export interface BoardLane {
+  lane_id: string
+  lane_label: string
+  arena_color: string
+  arena_text_color: string
+  now: LaneMatch | null
+  on_deck: LaneMatch | null
+}
+
+export interface BoardStanding extends SwissStanding {
+  name: string
+}
+
+export interface EventBoard {
+  event_id: string
+  event_name: string | null
+  event_type: EventType
+  is_finished: boolean
+  lanes: BoardLane[]
+  standings: BoardStanding[]
+  /** False while standings are worked out live from the scores so far */
+  standings_final: boolean
+}
+
+/** Publish the match on a lane of this account's floor, for its TV. */
+export async function publishLane(laneId: string, snapshot: TvSnapshot): Promise<void> {
+  await http.put(`/tv/lane/${encodeURIComponent(laneId)}`, snapshot)
+}
+
+export async function clearLane(laneId: string): Promise<void> {
+  await http.delete(`/tv/lane/${encodeURIComponent(laneId)}`)
+}
+
+/** A lane of this account's floor: its live match and what is next. */
+export async function getLaneState(laneId: string): Promise<LaneState> {
+  const { data } = await http.get(`/lanes/${encodeURIComponent(laneId)}/state`)
+  return data
+}
+
+export async function getLaneLinks(): Promise<LaneLink[]> {
+  const { data } = await http.get('/lanes/links')
+  return data
+}
+
+/** A lane TV's state by its link (public). */
+export async function getTvState(laneUuid: string): Promise<LaneState> {
+  const { data } = await http.get(`/tv/${laneUuid}`)
+  return data
+}
+
+/** The server-sent events URL a lane TV listens on. */
+export function tvStreamUrl(laneUuid: string): string {
+  return `${config.apiUrl}/tv/${laneUuid}/stream`
+}
+
+export async function getEventBoard(eventId: string): Promise<EventBoard> {
+  const { data } = await http.get(`/event/${eventId}/board`)
+  return data
 }

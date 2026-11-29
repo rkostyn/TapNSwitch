@@ -1,7 +1,9 @@
 // Pure helpers for an event's group-stage match list.
 
-import type { ApiMatch } from './api'
-import { GHOST_DISPLAY_NAME, GHOST_PLAYER_ID } from './ghost'
+import type { ApiMatch, RosterPlayer } from './api'
+import { displayPlayer } from './roster'
+
+export { displayPlayer }
 
 function involvesLate(match: ApiMatch, late: Set<string | null>): boolean {
   return late.has(match.player_1_id) || late.has(match.player_2_id)
@@ -22,13 +24,8 @@ export function isDelayedByLate(match: ApiMatch, latePlayers: string[]): boolean
   return !match.is_finished && involvesLate(match, new Set<string | null>(latePlayers))
 }
 
-export function displayPlayer(id: string | null): string {
-  if (!id) return 'TBD'
-  return id === GHOST_PLAYER_ID ? GHOST_DISPLAY_NAME : id
-}
-
-export function matchLabel(match: ApiMatch): string {
-  return `${displayPlayer(match.player_1_id)} vs ${displayPlayer(match.player_2_id)}`
+export function matchLabel(match: ApiMatch, roster: RosterPlayer[] = []): string {
+  return `${displayPlayer(match.player_1_id, roster)} vs ${displayPlayer(match.player_2_id, roster)}`
 }
 
 export function matchStatus(match: ApiMatch): 'finished' | 'locked' | 'open' {

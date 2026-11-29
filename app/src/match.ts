@@ -1,4 +1,4 @@
-import type { ApiEvent, ApiMatch } from './api'
+import type { ApiEvent, ApiMatch, RosterPlayer } from './api'
 
 /** Emitted up from EventDetail when a coach has locked a match to score it. */
 export interface SelectMatchPayload {
@@ -14,8 +14,12 @@ export interface MatchContext {
   eventId: string | null
   player1Id: string
   player2Id: string
+  /** The event's throwers, to name the players of its other matches */
+  roster: RosterPlayer[]
   eventName: string
   arenaIds: string[]
   arenaLabel: string
+  /** The lane the match was dealt onto (tournaments), e.g. "red-1" */
+  laneId: string | null
   isFinished: boolean
 }

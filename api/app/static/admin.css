@@ -456,3 +456,13 @@ header a:hover { color: #d4d4d4; }
     outline: none;
     border-color: #555;
 }
+
+.user-controls { display: flex; flex-direction: column; gap: 18px; margin: 18px 0; }
+.control-section { display: flex; flex-direction: column; gap: 8px; }
+.control-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; font-size: 0.8rem; }
+.control-row label, .control-grid label { display: flex; flex-direction: column; gap: 3px; font-size: 0.75rem; color: #888; }
+.control-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 10px; }
+.control-hint { margin: 0; font-size: 0.75rem; color: #888; }
+.control-hint.warn { color: #e0a040; }
+.control-hint code { color: #d4d4d4; }
+button[disabled] { opacity: 0.4; cursor: not-allowed; }

@@ -15,7 +15,9 @@ import {
   generateSwissScores,
   getEvent,
   getMatchesByEvent,
+  playerLeaves,
   removePlayer,
+  renamePlayer,
   setEventType,
   setPlayerLate,
   updateMatchRounds,
@@ -36,6 +38,8 @@ export interface EventDetailHooks {
   onLoaded: (event: ApiEvent) => void
   /** A match has been locked for this device and should open on the scoreboard. */
   onMatchSelected: (payload: SelectMatchPayload) => void
+  /** A thrower was added, renamed, left or removed. */
+  onRosterChanged: (event: ApiEvent) => void
   /** The event has been closed. */
   onClosed: () => void
 }
@@ -131,30 +135,62 @@ export function useEventDetail(eventId: () => string, hooks: EventDetailHooks) {
     }
   }
 
+  // The schedule may no longer match the roster: offer to update it
+  function offerRegen() {
+    if (swissGenerated.value && !bracketGenerated.value) needsRegen.value = true
+  }
+
+  function rosterChanged(updated: ApiEvent) {
+    event.value = updated
+    hooks.onRosterChanged(updated)
+  }
+
   async function submitAddPlayer() {
     const name = newPlayer.value.trim()
     if (!name) return
     await run(async () => {
-      event.value = await addPlayer(eventId(), name)
+      rosterChanged(await addPlayer(eventId(), name))
       newPlayer.value = ''
-      // A new player needs matches — surface the generate controls again.
-      if (swissGenerated.value) needsRegen.value = true
+      offerRegen()
     }, 'Failed to add player.')
   }
 
-  async function removePlayerFromEvent(player: string) {
+  // Resolves true on success, so the edit panel knows whether to close
+  async function renameEventPlayer(playerId: string, name: string): Promise<boolean> {
+    let renamed = false
     await run(async () => {
-      event.value = await removePlayer(eventId(), player)
-      // The schedule no longer matches the roster — offer to rebuild it.
-      if (swissGenerated.value) needsRegen.value = true
-    }, 'Failed to remove player.')
+      rosterChanged(await renamePlayer(eventId(), playerId, name))
+      renamed = true
+    }, 'Failed to rename player.')
+    return renamed
   }
 
-  async function toggleLate(player: string) {
-    if (!event.value) return
-    const late = !event.value.late_players.includes(player)
+  // Leaving or removing also changes matches, so reload them (without the
+  // full-screen loading state, which would collapse the player list)
+  async function depart(action: typeof playerLeaves, playerId: string, fallback: string) {
     await run(async () => {
-      event.value = await setPlayerLate(eventId(), player, late)
+      rosterChanged(await action(eventId(), playerId))
+      matches.value = await getMatchesByEvent(eventId())
+      offerRegen()
+    }, fallback)
+  }
+
+  const leaveEarly = (playerId: string) => depart(playerLeaves, playerId, 'Failed to update player.')
+  const removeFromEvent = (playerId: string) => depart(removePlayer, playerId, 'Failed to remove player.')
+
+  // Adding the name of someone who left brings them back under the same id
+  async function returnPlayer(name: string) {
+    await run(async () => {
+      rosterChanged(await addPlayer(eventId(), name))
+      offerRegen()
+    }, 'Failed to bring the player back.')
+  }
+
+  async function toggleLate(playerId: string) {
+    if (!event.value) return
+    const late = !event.value.late_players.includes(playerId)
+    await run(async () => {
+      event.value = await setPlayerLate(eventId(), playerId, late)
     }, 'Failed to update player.')
   }
 
@@ -293,7 +329,10 @@ export function useEventDetail(eventId: () => string, hooks: EventDetailHooks) {
     canChangeType,
     load,
     submitAddPlayer,
-    removePlayerFromEvent,
+    renameEventPlayer,
+    leaveEarly,
+    removeFromEvent,
+    returnPlayer,
     toggleLate,
     saveConfigAndGenerate,
     regenerateMatches,

@@ -2,8 +2,9 @@
   import { ref, nextTick, computed, useTemplateRef } from 'vue'
   import ScoreBoard from './components/ScoreBoard.vue'
   import AppHeader from './components/AppHeader.vue'
-  import TvScoreView from './components/TvScoreView.vue'
-  import { GHOST_PLAYER_ID, GHOST_DISPLAY_NAME } from './config'
+  import TvLaneView from './components/TvLaneView.vue'
+  import TournamentBoard from './components/TournamentBoard.vue'
+  import { displayPlayer } from './roster'
   import { arenaLabel } from './venue'
   import { useEventsModal } from './composables/useEventsModal'
   import { readDisplayRoute } from './displayRoute'
@@ -11,8 +12,6 @@
   import type { MatchContext, SelectMatchPayload } from './match'
 
   const displayRoute = readDisplayRoute()
-
-  const displayName = (id: string) => (id === GHOST_PLAYER_ID ? GHOST_DISPLAY_NAME : id)
 
   const totalRounds = ref(3)
   const player1Name = ref('Player 1')
@@ -64,20 +63,33 @@
       console.error('Selected match has an undecided player; not opening it', match)
       return
     }
-    player1Name.value = displayName(match.player_1_id)
-    player2Name.value = displayName(match.player_2_id)
+    const roster = event?.roster ?? []
+    player1Name.value = displayPlayer(match.player_1_id, roster)
+    player2Name.value = displayPlayer(match.player_2_id, roster)
     totalRounds.value = match.rounds_per_match
     matchContext.value = {
       matchId: match.match_id,
       eventId: match.event_id,
       player1Id: match.player_1_id,
       player2Id: match.player_2_id,
+      roster,
       eventName: event?.event_name ?? '',
       arenaIds: event?.arena_ids ?? [],
       arenaLabel: matchArenaLabel ?? '',
+      laneId: match.arena_id ?? null,
       isFinished: match.is_finished,
     }
     showConfig.value = false
+  }
+
+  // Keep what is already on screen in step with a rename or other roster edit
+  function onRosterChanged(event: ApiEvent) {
+    if (activeGroup.value?.event_id === event.event_id) activeGroup.value = event
+    const context = matchContext.value
+    if (!context || context.eventId !== event.event_id) return
+    context.roster = event.roster
+    player1Name.value = displayPlayer(context.player1Id, event.roster)
+    player2Name.value = displayPlayer(context.player2Id, event.roster)
   }
 
   function onMatchDone() {
@@ -92,9 +104,10 @@
 </script>
 
 <template>
-  <TvScoreView v-if="displayRoute.isDisplay" :arenaId="displayRoute.arenaId" />
+  <TvLaneView v-if="displayRoute.kind === 'tv'" :laneUuid="displayRoute.laneUuid" />
+  <TournamentBoard v-else-if="displayRoute.kind === 'board'" :eventId="displayRoute.eventId" />
   <div v-else class="page">
-    <AppHeader @openConfig="openConfig" @selectMatch="onSelectMatch" @selectGroup="onSelectGroup" />
+    <AppHeader @openConfig="openConfig" @selectMatch="onSelectMatch" @selectGroup="onSelectGroup" @rosterChanged="onRosterChanged" />
 
     <div class="content">
       <ScoreBoard

@@ -9,6 +9,10 @@ This app should be written with IPad's in mind.
 
 ## Admin
 
+A user is a venue account (e.g. Baltimore, Durham), not a thrower (users != players).
+  - Each user owns a floor (its events, lanes, and lane TV links) and its own Checkfront credentials, which may be absent.
+  - The admin panel can set a user's password, venue name, admin access, disabled state, Checkfront credentials, sign them out everywhere, and list/copy/regenerate their lane TV links.
+
 When a user puts in the wrong password and the API returns a 401, notify them of the password being wrong.
 When a user is successfully logged in, remove the login and register buttons and replace it with the users name.
 When a user logs in their token is valid for a week.  
@@ -20,10 +24,18 @@ Any event, throw, match, game is only stored in mongodb for a year.
 ## Events
 
 As a user I want a TV scoreboard that shows only the match (names on the correct sides, throws, and rounds) with no Lanes / Events / bookings chrome.
-  - Arena TVs are in the air, so staff AirPlay the iPad. The iPad scoring screen is what the TV shows.
-  - Lanes, Events, and bookings stay behind Menu so AirPlay is the scoreboard, not the admin bar.
+  - Staff can still AirPlay the iPad, so Lanes, Events, and bookings stay behind Menu.
+  - A lane TV is a deep link locked to one lane by the lane's UUID (`/#/tv/{lane uuid}`); it waits for the API to push the lane's state.
+  - TV mode has its own style, legible from 10-15 ft: the score only, no scoring buttons.
+  - Both the TV and the scoring screen show the next match on that lane.
+  - The scoring iPad publishes to the lane its tournament match was dealt onto, otherwise to the lane picked for that device.
 As a user I want the ability to add player to an event. 
 As a user I want to mark throwers as “late”, delaying the games until later.
+As a user I want to edit a thrower from an “Edit” button, even mid-event:
+  - Change their name, mark them late, have them leave early, or remove them completely
+  - Every thrower has a UUID; matches, throws and standings use it, never the name
+  - Leaving early keeps their scores in the standings; removing takes them out of the standings
+  - Either way opponents keep their scores, unthrown group matches become solo matches, and bracket opponents advance
 As a user I want to Automatically building a swiss/round robin bracket for the throwers in that group:
   - Default style is round robin (everyone plays everyone once)
   - Staff can switch a group to Swiss if they want fewer matches per thrower
@@ -91,3 +103,5 @@ As a coach I want to assign players from that bracket onto Baltimore lanes.
   - Each arena has 2 lanes, so two people can throw at the same time
 As a coach I want to score those tournament matches on the assigned lanes.
 As a coach I want the floor view to show which bracket match is on which color.
+As a coach I want a deep link per tournament showing who is on deck on each lane, plus standings (`/#/board/{event id}`).
+  - Bracket matches are dealt onto the event's lanes like the swiss stage.

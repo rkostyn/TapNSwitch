@@ -85,7 +85,7 @@ def test_assign_group_to_arena_and_see_it_on_the_board(client, auth_token):
     board = client.get("/lanes", headers=auth_headers(auth_token))
     assert board.status_code == 200
     data = board.json()
-    assert data["venue"] == "Baltimore Urban Axes"
+    assert data["venue"] == "testuser"  # the account's venue name, else its user name
     assert len(data["arenas"]) == 6
     red = next(arena for arena in data["arenas"] if arena["arena_id"] == "red")
     assert [lane["lane_id"] for lane in red["lanes"]] == ["red-1", "red-2"]
@@ -225,6 +225,7 @@ async def test_standard_and_tournament_events_coexist():
     from app.db.mongo import DB_NAME
     from app.models.event import EventCreate
     from app.repositories.match_repository import MatchRepository
+    from app.services import roster_edits
     from app.services.event_stages import generate_swiss_matches
     from app.services.lanes import assign_event_arenas, build_lane_board
     from app.tests.fakes import FakeRedisClient
@@ -254,14 +255,16 @@ async def test_standard_and_tournament_events_coexist():
     for event, matches in ((floor, floor_matches), (tourney, tourney_matches)):
         await throws.insert_one({
             "throw_id": f"t-{event.event_id}", "event_id": event.event_id,
-            "match_id": matches[0].match_id, "round_id": "r", "player_id": "Alex",
+            "match_id": matches[0].match_id, "round_id": "r", "player_id": event.roster[0].player_id,
             "points": 5, "timestamp": event.timestamp,
         })
-        await repo.add_player(event.event_id, "Eve")
+        await repo.update_roster(event.event_id, lambda roster, _late: roster_edits.add(roster, "Eve"))
     floor_all = await generate_swiss_matches(mongo, floor.event_id)
     tourney_all = await generate_swiss_matches(mongo, tourney.event_id)
-    floor_new = [m for m in floor_all if "Eve" in (m.player_1_id, m.player_2_id)]
-    tourney_new = [m for m in tourney_all if "Eve" in (m.player_1_id, m.player_2_id)]
+    floor_eve = (await repo.get_event(floor.event_id)).roster[-1].player_id
+    tourney_eve = (await repo.get_event(tourney.event_id)).roster[-1].player_id
+    floor_new = [m for m in floor_all if floor_eve in (m.player_1_id, m.player_2_id)]
+    tourney_new = [m for m in tourney_all if tourney_eve in (m.player_1_id, m.player_2_id)]
     assert len(floor_new) == 4 and all(m.arena_id is None for m in floor_new)
     assert len(tourney_new) == 2
     assert all(m.arena_id in {"blue-1", "blue-2", "green-1", "green-2"} for m in tourney_new)

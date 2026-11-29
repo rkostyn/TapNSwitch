@@ -1,8 +1,10 @@
 """Recompute match winners from throws and keep bracket progression in sync."""
 from app.db.mongo import MongoClient
 from app.logger import get_logger
+from app.models.event import Event
 from app.models.match import Match
 from app.models.throw import ThrowsGet
+from app.repositories.event_repository import EventRepository
 from app.repositories.match_repository import MatchRepository
 from app.repositories.throw_repository import ThrowRepository
 from app.services.tournament import compute_match_winner
@@ -19,16 +21,42 @@ async def update_match_winner(mongo_client: MongoClient, match: Match) -> str | 
     match_repo = MatchRepository(mongo_client)
     await match_repo.set_winner(match.match_id, winner)
 
-    if (
-        match.match_type == "bracket"
-        and match.event_id
-        and match.bracket_round is not None
-        and winner is not None
-    ):
-        next_match = await match_repo.get_bracket_match(
-            match.event_id, match.bracket_round + 1, match.bracket_slot // 2
-        )
-        if next_match and not next_match.is_finished:
-            await match_repo.set_bracket_player(next_match.match_id, match.bracket_slot % 2, winner)
-            logger.info("Advanced %s to bracket round %d", winner, match.bracket_round + 1)
+    if match.match_type == "bracket" and match.event_id and winner is not None:
+        await _advance(match_repo, match, winner)
+        event = await EventRepository(mongo_client).get_event(match.event_id)
+        if event:
+            await resolve_walkovers(mongo_client, event)
     return winner
+
+
+async def _advance(match_repo: MatchRepository, match: Match, winner: str) -> None:
+    if match.bracket_round is None:
+        return
+    next_match = await match_repo.get_bracket_match(
+        match.event_id, match.bracket_round + 1, match.bracket_slot // 2
+    )
+    if next_match and not next_match.is_finished:
+        await match_repo.set_bracket_player(next_match.match_id, match.bracket_slot % 2, winner)
+        logger.info("Advanced %s to bracket round %d", winner, match.bracket_round + 1)
+
+
+async def resolve_walkovers(mongo_client: MongoClient, event: Event) -> None:
+    """Decide every bracket match that is waiting on someone who left or was
+    removed: the opponent goes through. If both are gone, one is advanced
+    anyway so whoever they would have met next gets the walkover."""
+    gone = set(event.player_ids("left", "removed"))
+    if not gone:
+        return
+    match_repo = MatchRepository(mongo_client)
+    bracket = await match_repo.get_matches_by_event(event.event_id, match_type="bracket")
+    for stale in sorted(bracket, key=lambda m: m.bracket_round or 0):
+        # Re-read: an earlier walkover may have just filled this match
+        match = await match_repo.get_match(stale.match_id)
+        pair = (match.player_1_id, match.player_2_id)
+        if match.is_finished or not all(pair) or not gone.intersection(pair):
+            continue
+        winner = next((p for p in pair if p not in gone), pair[0])
+        await match_repo.finish_match(match.match_id)
+        await match_repo.set_winner(match.match_id, winner)
+        await _advance(match_repo, match, winner)
+        logger.info("Walkover in match %s of event %s", match.match_id, event.event_id)

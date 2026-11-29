@@ -7,6 +7,16 @@ EventType = Literal["standard", "tournament"]
 PairingStyle = Literal["round_robin", "swiss"]
 
 
+def legacy_owner(doc: dict) -> Optional[str]:
+    """Owner of an event stored before events had owners: its creator, or for a
+    Checkfront import, the CHECKFRONT_OWNER user."""
+    from app.settings import get_settings
+
+    if doc.get("source") == "checkfront":
+        return get_settings().checkfront_owner or None
+    return doc.get("created_by")
+
+
 def default_pairing_style(event_type: Optional[str]) -> PairingStyle:
     """Tournament events default to swiss; standard (everyday) events to round robin."""
     return "swiss" if event_type == "tournament" else "round_robin"
@@ -27,6 +37,25 @@ class EventTypeUpdate(BaseModel):
 
 class PlayerAdd(BaseModel):
     player_name: str = Field(min_length=1, max_length=128)
+
+
+class PlayerRename(BaseModel):
+    player_name: str = Field(min_length=1, max_length=128)
+
+
+# active: playing. left: left early, scores stay in the standings.
+# removed: taken out of the event; kept only so old matches can show a name.
+PlayerStatus = Literal["active", "left", "removed"]
+
+
+class RosterPlayer(BaseModel):
+    """One thrower in an event. ``player_id`` is what matches, throws, late
+    flags and standings refer to, so a rename never moves any scores."""
+
+    player_id: str
+    name: str
+    status: PlayerStatus = "active"
+    former_names: list[str] = []
 
 
 class LateUpdate(BaseModel):
@@ -55,9 +84,13 @@ class Event(BaseModel):
     event_id: str
     event_type: EventType = "standard"
     event_name: Optional[str] = None
-    players: list[str] = []
-    late_players: list[str] = []
+    players: list[str] = []  # names of the active players, derived from roster
+    roster: list[RosterPlayer] = []
+    roster_version: Optional[int] = None
+    late_players: list[str] = []  # player ids
     created_by: Optional[str] = None
+    # The user (venue account) the event belongs to: whose floor it is on
+    owner: Optional[str] = None
     source: Literal["manual", "checkfront"] = "manual"
     checkfront_booking_id: Optional[str] = None
     checkfront_booking_code: Optional[str] = None
@@ -93,6 +126,19 @@ class Event(BaseModel):
             data = dict(data)
             if data.get("event_type") is None:
                 data["event_type"] = "standard"
+            if not data.get("owner"):
+                data["owner"] = legacy_owner(data)
             if data.get("pairing_style") is None:
                 data["pairing_style"] = default_pairing_style(data["event_type"])
+            # Events stored before players had ids: their matches and throws
+            # refer to players by name, so the name is the id.
+            if not data.get("roster"):
+                data["roster"] = [
+                    {"player_id": name, "name": name} for name in dict.fromkeys(data.get("players") or [])
+                ]
         return data
+
+    def player_ids(self, *statuses: PlayerStatus) -> list[str]:
+        """Ids of the players with one of ``statuses`` (default: active)."""
+        wanted = statuses or ("active",)
+        return [p.player_id for p in self.roster if p.status in wanted]

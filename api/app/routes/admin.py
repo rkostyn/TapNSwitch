@@ -8,10 +8,12 @@ from datetime import datetime
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+from pydantic import BaseModel, Field
 
 from app.db.mongo import DB_NAME
 from app.db.redis import RedisClient
-from app.dependencies import create_access_token, get_mongo_client, get_redis_client
+from app.dependencies import create_access_token, get_mongo_client, get_redis_client, revoke_user_tokens
+from app.integrations.checkfront.client import CheckfrontApiClient, CheckfrontApiError
 from app.logger import get_logger
 from app.models.event import EventCreate
 from app.models.match import MatchCreate
@@ -25,7 +27,9 @@ from app.repositories.player_repository import PlayerRepository
 from app.repositories.round_repository import RoundRepository
 from app.repositories.throw_repository import ThrowRepository
 from app.repositories.user_repository import UserRepository
-from app.services import cascade
+from app.services import cascade, checkfront_accounts
+from app.services.floors import ALL_LANE_IDS, delete_floor, lane_links, regenerate_lane
+from app.settings import get_settings
 from app.templates import templates
 
 logger = get_logger(__name__)
@@ -156,12 +160,13 @@ _COLLECTION_ID_FIELD = {
 
 
 _PATCH_ALLOWLIST: dict[str, set[str]] = {
-    "events":  {"event_name", "players", "start_timestamp", "is_locked", "locked_by", "locked_at", "is_finished", "finished_at"},
+    "events":  {"event_name", "start_timestamp", "is_locked", "locked_by", "locked_at", "is_finished", "finished_at"},
     "matches": {"event_id", "player_1_id", "player_2_id", "sequence", "is_locked", "locked_by", "locked_at", "is_finished", "finished_at"},
     "rounds":  {"match_id", "player_1_id", "player_2_id", "sequence", "is_locked", "locked_by", "locked_at"},
     "throws":  {"match_id", "round_id", "player_id", "event_id", "venue_id", "points", "clutch_called", "is_premier", "is_drop", "timestamp"},
     "players": {"player_name", "user_id"},
-    "users":   {"user_name", "email"},
+    # user_name is not editable: events and lanes belong to it
+    "users":   {"email", "venue_name"},
 }
 
 _REPO_DELETE = {
@@ -170,7 +175,7 @@ _REPO_DELETE = {
     "rounds":  lambda mc: RoundRepository(mc).delete_round,
     "throws":  lambda mc: ThrowRepository(mc).delete_throw,
     "players": lambda mc: PlayerRepository(mc).delete_player,
-    "users":   lambda mc: UserRepository(mc).delete_user,
+    "users":   lambda mc: functools.partial(_delete_user, mc),
 }
 
 
@@ -350,16 +355,11 @@ async def delete_admin_doc(
 
     delete_fn = _REPO_DELETE[collection](mongo_client)
 
-    # UserRepository.delete_user takes a UserDelete object; all others take a plain id string.
     if collection == "users":
-        id_field = _COLLECTION_ID_FIELD["users"]
-        db_collection = await mongo_client.get_collection(DB_NAME, "users")
-        user_doc = await db_collection.find_one({id_field: doc_id}, {"_id": 0})
+        user_doc = await UserRepository(mongo_client).get_user_doc(doc_id)
         if not user_doc:
             return JSONResponse(status_code=404, content={"detail": "User not found"})
-        deleted = await delete_fn(UserDelete(**user_doc))
-    else:
-        deleted = await delete_fn(doc_id)
+    deleted = await delete_fn(doc_id)
 
     if not deleted:
         return JSONResponse(status_code=404, content={"detail": "Document not found"})
@@ -383,7 +383,8 @@ async def get_admin_detail(
 
     id_field = _COLLECTION_ID_FIELD[collection]
     db_collection = await mongo_client.get_collection(DB_NAME, collection)
-    exclude = {"_id": 0, "password_hash": 0} if collection == "users" else {"_id": 0}
+    # Checkfront secrets are summarised by the user controls, never shown raw
+    exclude = {"_id": 0, "password_hash": 0, "checkfront": 0} if collection == "users" else {"_id": 0}
     doc = await db_collection.find_one({id_field: doc_id}, exclude)
 
     if not doc:
@@ -396,8 +397,196 @@ async def get_admin_detail(
 
     doc_js = {k: v.isoformat() if isinstance(v, datetime) else v for k, v in doc.items()}
 
-    return templates.TemplateResponse(
-        request=request,
-        name="admin/detail.html",
-        context={"doc": doc, "collection": collection, "doc_id": doc_id, "id_field": id_field, "doc_js": doc_js},
-    )
+    context = {"doc": doc, "collection": collection, "doc_id": doc_id, "id_field": id_field, "doc_js": doc_js}
+    if collection == "users":
+        context["user_admin"] = await _user_admin_context(mongo_client, doc_id)
+    return templates.TemplateResponse(request=request, name="admin/detail.html", context=context)
+
+
+# ---------------------------------------------------------------------------
+# User (venue account) controls
+# ---------------------------------------------------------------------------
+
+async def _delete_user(mongo_client, user_id: str) -> bool:
+    repo = UserRepository(mongo_client)
+    doc = await repo.get_user_doc(user_id)
+    if not doc or not await repo.delete_user(UserDelete(user_id=user_id, user_name=doc["user_name"], email=doc.get("email") or "")):
+        return False
+    await delete_floor(mongo_client, doc["user_name"])
+    return True
+
+
+def _app_link(path: str) -> str:
+    base = get_settings().app_url.rstrip("/")
+    return f"{base}/#{path}" if base else f"/#{path}"
+
+
+async def _user_admin_context(mongo_client, user_id: str) -> dict:
+    repo = UserRepository(mongo_client)
+    collection = await mongo_client.get_collection(DB_NAME, "users")
+    full = await collection.find_one({"user_id": user_id}, {"_id": 0, "password_hash": 0})
+    links = await lane_links(mongo_client, full["user_name"])
+    return {
+        "user_name": full["user_name"],
+        "venue_name": full.get("venue_name") or "",
+        "is_admin": bool(full.get("is_admin")),
+        "disabled": bool(full.get("disabled")),
+        "checkfront": checkfront_accounts.summary(full),
+        "webhook_path": f"/integrations/checkfront/webhook/{user_id}",
+        "lanes": [{**link, "url": _app_link(f"/tv/{link['lane_uuid']}")} for link in links],
+        "is_last_admin": bool(full.get("is_admin")) and await repo.count_active_admins() <= 1,
+        "secrets_key_set": bool(get_settings().secrets_key),
+    }
+
+
+async def _user_doc_or_404(mongo_client, user_id: str) -> dict:
+    doc = await UserRepository(mongo_client).get_user_doc(user_id)
+    if not doc:
+        raise HTTPException(status_code=404, detail="User not found")
+    return doc
+
+
+class PasswordSet(BaseModel):
+    password: str = Field(min_length=8, max_length=256)
+
+
+class FlagsSet(BaseModel):
+    is_admin: bool | None = None
+    disabled: bool | None = None
+
+
+class VenueSet(BaseModel):
+    venue_name: str = Field(max_length=128)
+
+
+class CheckfrontSet(BaseModel):
+    api_url: str = Field(default="", max_length=512)
+    api_key: str = Field(default="", max_length=256)
+    api_secret: str = Field(default="", max_length=256)
+    player_field_keys: str = Field(default="", max_length=512)
+    new_webhook_key: bool = False
+
+
+@router.post("/users/{user_id}/password", response_class=JSONResponse)
+async def admin_set_password(
+    user_id: str,
+    body: PasswordSet,
+    _: str = Depends(require_admin_api),
+    mongo_client=Depends(get_mongo_client),
+    redis_client: RedisClient = Depends(get_redis_client),
+):
+    doc = await _user_doc_or_404(mongo_client, user_id)
+    await UserRepository(mongo_client).set_password(user_id, body.password)
+    # A new password ends the sessions signed in with the old one
+    await revoke_user_tokens(doc["user_name"], redis_client)
+    logger.info("Admin set the password for %s", doc["user_name"])
+    return {"ok": True}
+
+
+@router.post("/users/{user_id}/flags", response_class=JSONResponse)
+async def admin_set_flags(
+    user_id: str,
+    body: FlagsSet,
+    admin_user: str = Depends(require_admin_api),
+    mongo_client=Depends(get_mongo_client),
+    redis_client: RedisClient = Depends(get_redis_client),
+):
+    repo = UserRepository(mongo_client)
+    doc = await _user_doc_or_404(mongo_client, user_id)
+    losing_admin = doc.get("is_admin") and not doc.get("disabled") and (body.is_admin is False or body.disabled is True)
+    if losing_admin and doc["user_name"] == admin_user:
+        raise HTTPException(status_code=409, detail="You cannot remove your own admin access")
+    if losing_admin and await repo.count_active_admins() <= 1:
+        raise HTTPException(status_code=409, detail="This is the last admin")
+    fields = {k: v for k, v in body.model_dump().items() if v is not None}
+    if fields:
+        await repo.update_fields(user_id, fields)
+    if body.disabled:
+        await revoke_user_tokens(doc["user_name"], redis_client)
+    logger.info("Admin %s set %s on %s", admin_user, fields, doc["user_name"])
+    return {"ok": True}
+
+
+@router.post("/users/{user_id}/signout", response_class=JSONResponse)
+async def admin_sign_out_everywhere(
+    user_id: str,
+    _: str = Depends(require_admin_api),
+    mongo_client=Depends(get_mongo_client),
+    redis_client: RedisClient = Depends(get_redis_client),
+):
+    doc = await _user_doc_or_404(mongo_client, user_id)
+    await revoke_user_tokens(doc["user_name"], redis_client)
+    return {"ok": True}
+
+
+@router.post("/users/{user_id}/venue", response_class=JSONResponse)
+async def admin_set_venue(
+    user_id: str,
+    body: VenueSet,
+    _: str = Depends(require_admin_api),
+    mongo_client=Depends(get_mongo_client),
+):
+    await _user_doc_or_404(mongo_client, user_id)
+    name = body.venue_name.strip()
+    repo = UserRepository(mongo_client)
+    if name:
+        await repo.update_fields(user_id, {"venue_name": name})
+    else:
+        await repo.update_fields(user_id, {}, unset=("venue_name",))
+    return {"ok": True}
+
+
+@router.put("/users/{user_id}/checkfront", response_class=JSONResponse)
+async def admin_set_checkfront(
+    user_id: str,
+    body: CheckfrontSet,
+    _: str = Depends(require_admin_api),
+    mongo_client=Depends(get_mongo_client),
+):
+    """Store the venue's Checkfront credentials. A blank secret keeps the
+    stored one. A webhook key is generated the first time (or on request) and
+    returned once."""
+    return await checkfront_accounts.save(mongo_client, user_id, body.model_dump())
+
+
+@router.delete("/users/{user_id}/checkfront", response_class=JSONResponse)
+async def admin_clear_checkfront(
+    user_id: str,
+    _: str = Depends(require_admin_api),
+    mongo_client=Depends(get_mongo_client),
+):
+    await checkfront_accounts.clear(mongo_client, user_id)
+    return {"ok": True}
+
+
+@router.post("/users/{user_id}/checkfront/test", response_class=JSONResponse)
+async def admin_test_checkfront(
+    user_id: str,
+    _: str = Depends(require_admin_api),
+    mongo_client=Depends(get_mongo_client),
+):
+    """Try the stored credentials by listing today's bookings."""
+    account = await checkfront_accounts.account_for_user_id(mongo_client, user_id)
+    client = CheckfrontApiClient.from_account(account)
+    if client is None:
+        raise HTTPException(status_code=409, detail="No Checkfront API credentials stored")
+    try:
+        bookings = await client.list_bookings(start_date="today")
+    except CheckfrontApiError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    return {"ok": True, "bookings_today": len(bookings)}
+
+
+@router.post("/users/{user_id}/lanes/{lane_id}/regenerate", response_class=JSONResponse)
+async def admin_regenerate_lane(
+    user_id: str,
+    lane_id: str,
+    _: str = Depends(require_admin_api),
+    mongo_client=Depends(get_mongo_client),
+):
+    """Give a lane a new TV link; the old link stops working."""
+    doc = await _user_doc_or_404(mongo_client, user_id)
+    if lane_id not in ALL_LANE_IDS:
+        raise HTTPException(status_code=404, detail="Unknown lane")
+    lane_uuid = await regenerate_lane(mongo_client, doc["user_name"], lane_id)
+    return {"lane_uuid": lane_uuid, "url": _app_link(f"/tv/{lane_uuid}")}

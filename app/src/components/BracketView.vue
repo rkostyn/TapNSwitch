@@ -1,8 +1,9 @@
 <script setup lang="ts">
   import { computed } from 'vue'
-  import type { ApiMatch } from '../api'
+  import type { ApiMatch, RosterPlayer } from '../api'
+  import { displayPlayer } from '../roster'
 
-  const props = defineProps<{ matches: ApiMatch[] }>()
+  const props = defineProps<{ matches: ApiMatch[]; roster: RosterPlayer[] }>()
   const emit = defineEmits<{
     select: [match: ApiMatch]
     updateRounds: [match: ApiMatch, rounds: number]
@@ -27,9 +28,7 @@
     return `Round ${round}`
   }
 
-  function playerLabel(name: string | null) {
-    return name ?? 'TBD'
-  }
+  const playerLabel = (id: string | null) => displayPlayer(id, props.roster)
 
   function changeRounds(match: ApiMatch, event: Event) {
     const value = parseInt((event.target as HTMLInputElement).value)

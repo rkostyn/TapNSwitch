@@ -9,6 +9,7 @@ from collections.abc import Iterable
 from datetime import UTC, datetime
 
 from app.models.event import EventType, default_pairing_style
+from app.services.roster_edits import active_names, new_roster
 
 _UNSET = object()
 
@@ -25,18 +26,23 @@ def new_event_document(
     suggested_arena_ids: Iterable[str] = (),
     event_type: EventType = "standard",
     checkfront: dict | None = None,
+    owner: str | None = None,
     now: datetime | None = None,
 ) -> dict:
     """A new event. ``checkfront`` holds the ``checkfront_*`` fields for an
     imported booking; its presence makes the event's source ``checkfront``.
     The pairing style starts as the event type's default."""
+    roster = new_roster(players)
     return {
         "event_id": str(uuid.uuid4()),
         "event_type": event_type,
         "event_name": event_name,
-        "players": list(players),
+        "players": active_names(roster),
+        "roster": [p.model_dump() for p in roster],
+        "roster_version": 0,
         "late_players": [],
         "created_by": created_by,
+        "owner": owner,
         "source": "checkfront" if checkfront is not None else "manual",
         **(checkfront or {}),
         "suggested_arena_count": suggested_arena_count,

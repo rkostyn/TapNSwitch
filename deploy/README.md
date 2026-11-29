@@ -9,3 +9,10 @@ The frontend is served on port 8000 and the API on 8001. Set `FRONTEND_PORT`,
 
 Everyday groups and tournaments run in the same deployment; a tournament is an
 event type chosen when the event is created.
+
+Each user is a venue account with its own floor, Checkfront credentials and
+lane TV links, all managed on the user's page in the admin panel. Set
+`SECRETS_KEY` (a Fernet key) before saving Checkfront credentials, and
+`APP_URL` so the panel shows full TV links. An existing single-venue setup
+with `CHECKFRONT_API_*` in `.env` keeps working once `CHECKFRONT_OWNER` names
+the account those credentials (and its earlier imported events) belong to.

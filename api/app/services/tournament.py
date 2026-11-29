@@ -156,7 +156,12 @@ def build_late_entry_pairings(
     return new_pairs
 
 
-def compute_swiss_standings(players: list[str], swiss_match_ids: set[str], throws) -> list[dict]:
+def compute_swiss_standings(
+    players: list[str],
+    swiss_match_ids: set[str],
+    throws,
+    names: dict[str, str] | None = None,
+) -> list[dict]:
     """Aggregate throws into per-player standings, sorted by total points with
     rounds-won then highest-single-round as tiebreakers (player name last, for
     determinism)."""
@@ -189,7 +194,9 @@ def compute_swiss_standings(players: list[str], swiss_match_ids: set[str], throw
 
     return sorted(
         stats.values(),
-        key=lambda s: (-s["points"], -s["rounds_won"], -s["highest_round"], s["player"]),
+        key=lambda s: (
+            -s["points"], -s["rounds_won"], -s["highest_round"], (names or {}).get(s["player"], s["player"]),
+        ),
     )
 
 

@@ -26,10 +26,10 @@ async def test_token_stored_as_hash_not_plaintext(fake_redis):
     raw = await fake_redis.get(f"auth:token:{token}")
     assert raw is None
 
-    # The SHA-256 hash is the key that holds the subject
+    # The SHA-256 hash is the key that holds the subject and its sign-out epoch
     token_hash = hashlib.sha256(token.encode()).hexdigest()
-    subject = await fake_redis.get(f"auth:token:{token_hash}")
-    assert subject == "testsubject"
+    stored = await fake_redis.get(f"auth:token:{token_hash}")
+    assert stored == "testsubject|0"
 
 
 async def test_expired_token_returns_401(client):

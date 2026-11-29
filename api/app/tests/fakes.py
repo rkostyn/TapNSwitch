@@ -228,6 +228,9 @@ def _apply_update_ops(doc: dict, update: dict) -> dict:
         if op == "$set":
             for k, v in fields.items():
                 doc[k] = copy.deepcopy(v)
+        elif op == "$unset":
+            for k in fields:
+                doc.pop(k, None)
         elif op == "$addToSet":
             for k, v in fields.items():
                 arr = _array_field(doc, k, op)
