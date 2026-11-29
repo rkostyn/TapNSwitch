@@ -3,6 +3,7 @@
   import { getLaneBoard, assignEventArenas, apiErrorMessage, type ArenaCard, type LaneBoard, type LaneGroup } from '../api'
   import { arenaLabel } from '../venue'
   import { eventTypeOf } from '../eventType'
+  import { tvUrl } from '../displayRoute'
 
   const emit = defineEmits<{
     close: []
@@ -17,6 +18,7 @@
 
   const waiting = computed(() => board.value?.waiting ?? [])
   const arenas = computed(() => board.value?.arenas ?? [])
+  const laneCount = computed(() => arenas.value.reduce((sum, arena) => sum + arena.lanes.length, 0))
   const needsMore = computed(() => {
     const seen = new Set<string>()
     const extra: LaneGroup[] = []
@@ -132,14 +134,15 @@
         <div class="modal-header">
           <div>
             <h2 class="modal-title">Lanes</h2>
-            <p class="venue-line">{{ board?.venue ?? 'Baltimore Urban Axes' }} · 6 arenas · 2 lanes each</p>
+            <p class="venue-line">{{ board?.venue ?? 'Venue' }} · {{ arenas.length }} arena{{ arenas.length === 1 ? '' : 's' }} · {{ laneCount }} lane{{ laneCount === 1 ? '' : 's' }}</p>
           </div>
           <button class="modal-cancel back-btn" @click="emit('close')">Close</button>
         </div>
 
         <p class="help">
-          Each color is an arena. Each arena has two lanes so two people can throw at the same time.
+          Each color is an arena, and each of its lanes can have a match going at once.
           Sync Checkfront, pick a group, then tap a color to send them there.
+          Open a lane's <strong>TV</strong> link on that lane's TV.
         </p>
 
         <p v-if="error" class="modal-error">{{ error }}</p>
@@ -190,9 +193,8 @@
           </section>
 
           <section class="floor">
+            <div v-for="arena in arenas" :key="arena.arena_id" class="arena-slot">
             <button
-              v-for="arena in arenas"
-              :key="arena.arena_id"
               class="arena-card"
               :class="{
                 open: !arena.group,
@@ -220,6 +222,19 @@
                 {{ needsLabel(arena.group) }}
               </span>
             </button>
+            <!-- Outside the card: links can't sit inside its button -->
+            <span class="tv-links">
+              <a
+                v-for="lane in arena.lanes.filter(l => l.lane_uuid)"
+                :key="lane.lane_id"
+                class="tv-link"
+                :href="tvUrl(lane.lane_uuid!)"
+                target="_blank"
+                rel="noopener"
+                :aria-label="`Open the TV for ${arena.name} ${lane.label}`"
+              >TV · {{ lane.label }}</a>
+            </span>
+            </div>
           </section>
         </div>
       </div>
@@ -360,6 +375,36 @@
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 12px;
 }
+
+.arena-slot {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.arena-slot .arena-card { flex: 1; }
+
+.tv-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.tv-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--touch-min);
+  padding: 0 12px;
+  font-size: 0.75rem;
+  font-weight: bold;
+  color: #93c5fd;
+  border: 1px solid #334155;
+  border-radius: 999px;
+  text-decoration: none;
+}
+
+.tv-link:hover { background: #1e293b; }
 
 .arena-card {
   display: flex;

@@ -13,6 +13,8 @@ class ArenaAssign(BaseModel):
 class LaneInfo(BaseModel):
     lane_id: str
     label: str
+    # The lane TV's link (/#/tv/{lane_uuid}); empty in the public default layout
+    lane_uuid: str = ""
 
 
 class LaneGroup(BaseModel):
