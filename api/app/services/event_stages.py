@@ -16,6 +16,7 @@ from app.repositories.event_repository import EventRepository, event_type_condit
 from app.repositories.match_repository import MatchRepository
 from app.repositories.throw_repository import ThrowRepository
 from app.services.errors import ConflictError, LockedError, NotFoundError
+from app.services.lane_dealing import deal_onto_lanes
 from app.services.tournament import (
     GHOST_PLAYER_ID,
     build_bracket_matches,
@@ -24,17 +25,8 @@ from app.services.tournament import (
     compute_swiss_standings,
     late_entry_quota,
 )
-from app.venue import lanes_for_arena_ids
 
 logger = get_logger(__name__)
-
-
-def swiss_lane_ids(event: Event) -> list[str] | None:
-    """Which lanes group-stage matches are dealt onto, or None to leave them
-    unassigned. Tournament events deal them onto the event's lanes; standard
-    (everyday) events do not.
-    """
-    return lanes_for_arena_ids(event.arena_ids) if event.event_type == "tournament" else None
 
 
 async def get_event_or_404(repo: EventRepository, event_id: str) -> Event:
@@ -156,7 +148,7 @@ async def generate_swiss_matches(mongo_client: MongoClient, event_id: str) -> li
         event.pairing_style, event.player_ids(), event.late_players, event.swiss_matches_per_player
     )
     docs = swiss_match_docs(
-        event_id, pairings, event.swiss_rounds_per_match, now, lane_ids=swiss_lane_ids(event),
+        event_id, pairings, event.swiss_rounds_per_match, now,
     )
     matches = await match_repo.insert_matches(docs)
     # Conditional on the type the schedule was built for: if the type was
@@ -169,8 +161,9 @@ async def generate_swiss_matches(mongo_client: MongoClient, event_id: str) -> li
     if marked is None:
         await match_repo.delete_matches([m.match_id for m in matches])
         raise ConflictError("Event type changed while generating matches; try again")
+    await deal_onto_lanes(mongo_client, event)
     logger.info("Generated %d swiss matches for event %s", len(matches), event_id)
-    return matches
+    return await match_repo.get_matches_by_event(event_id, match_type="swiss")
 
 
 async def _schedule_late_entrants(
@@ -198,16 +191,16 @@ async def _schedule_late_entrants(
     start_sequence = max((m.sequence for m in existing), default=0) + 1
     docs = swiss_match_docs(
         event.event_id, pairings, event.swiss_rounds_per_match, now, start_sequence,
-        swiss_lane_ids(event),
     )
     added = await match_repo.insert_matches(docs)
     # New games make the stored standings stale until recomputed.
     await repo.update_event_fields(
         event.event_id, {"swiss_standings": None, "standings_generated_at": None}
     )
+    await deal_onto_lanes(repo.mongo_client, event)
     logger.info("Added %d swiss matches for %d late entrant(s) in event %s",
                 len(added), len(new_players), event.event_id)
-    return existing + added
+    return await match_repo.get_matches_by_event(event.event_id, match_type="swiss")
 
 
 async def generate_swiss_standings(mongo_client: MongoClient, event_id: str) -> list[dict]:
@@ -252,19 +245,14 @@ async def generate_bracket(mongo_client: MongoClient, event_id: str, rounds_per_
     if len(seeds) < 2:
         raise ConflictError("At least 2 players are required")
     docs = build_bracket_matches(seeds, event_id, rounds_per_match, start_sequence=len(existing) + 1)
-    lane_ids = swiss_lane_ids(event)
-    if lane_ids:
-        # Tournament: deal the playable matches round the lanes, as for swiss
-        playable = [d for d in docs if not d["is_finished"]]
-        for i, doc in enumerate(playable):
-            doc["arena_id"] = lane_ids[i % len(lane_ids)]
     matches = await match_repo.insert_matches(docs)
     await repo.update_event_fields(
         event_id,
         {"bracket_generated_at": datetime.now(UTC), "bracket_rounds_per_match": rounds_per_match},
     )
+    await deal_onto_lanes(mongo_client, event)
     logger.info("Generated bracket with %d matches for event %s", len(matches), event_id)
-    return matches
+    return await match_repo.get_matches_by_event(event_id, match_type="bracket")
 
 
 async def get_bracket(mongo_client: MongoClient, event_id: str) -> list[Match]:

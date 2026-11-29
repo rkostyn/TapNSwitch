@@ -20,8 +20,8 @@ def _ids(event):
     return {p["name"]: p["player_id"] for p in event["roster"]}
 
 
-def _matches(client, event_id):
-    return client.get(f"/match/event/{event_id}").json()
+def _matches(client, auth_token, event_id):
+    return client.get(f"/match/event/{event_id}", headers={"Authorization": f"Bearer {auth_token}"}).json()
 
 
 def _generate(client, token, event_id):
@@ -89,7 +89,7 @@ def test_leaving_early_keeps_scores_and_gives_opponents_solo_matches(client, aut
 
     assert response.status_code == 200
     assert "Alice" not in response.json()["players"]
-    after = _matches(client, event_id)
+    after = _matches(client, auth_token, event_id)
     assert [m["match_id"] for m in after if alice in (m["player_1_id"], m["player_2_id"])] == [played["match_id"]]
     # Everyone left still has three matches in the round robin
     for name in ("Bob", "Carol", "Dan"):
@@ -132,7 +132,7 @@ def test_leaving_mid_bracket_walks_the_opponent_through(client, auth_token):
     _play(client, auth_token, first, first["player_1_id"])
     client.post(f"/event/{event_id}/player/{leaver}/leave", headers=_headers(auth_token))
 
-    after = {m["match_id"]: m for m in _matches(client, event_id)}
+    after = {m["match_id"]: m for m in _matches(client, auth_token, event_id)}
     assert after[second["match_id"]]["is_finished"]
     assert after[second["match_id"]]["winner_id"] == other
     assert after[final["match_id"]]["player_2_id"] == other

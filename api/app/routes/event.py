@@ -20,6 +20,7 @@ from app.models.event import (
 )
 from app.models.match import Match
 from app.repositories.event_repository import EventRepository
+from app.routes.guards import event_guard
 from app.services import cascade, event_stages, roster
 from app.services.event_board import event_board
 from app.services.event_filters import venue_timezone
@@ -72,20 +73,12 @@ async def list_active_checkfront_events(
     return await repo.get_active_checkfront_events(booking_date=booking_date, search=q)
 
 
-@router.get("/{event_id}", response_model=Event, dependencies=[Depends(rate_limit(60))])
-async def get_event(
-    event_id: str,
-    mongo_client: MongoClient = Depends(get_mongo_client),
-):
-    logger.info("Fetching event %s", event_id)
-    repo = EventRepository(mongo_client)
-    result = await repo.get_event(event_id)
-    if not result:
-        raise HTTPException(status_code=404, detail="Event not found")
-    return result
+@router.get("/{event_id}", response_model=Event, dependencies=[Depends(event_guard), Depends(rate_limit(60))])
+async def get_event(event: Event = Depends(event_guard)):
+    return event
 
 
-@router.delete("/{event_id}", status_code=204)
+@router.delete("/{event_id}", status_code=204, dependencies=[Depends(event_guard)])
 async def delete_event(
     event_id: str,
     current_user: str = Depends(get_current_user),
@@ -95,7 +88,7 @@ async def delete_event(
         raise HTTPException(status_code=404, detail="Event not found")
 
 
-@router.post("/{event_id}/finish", response_model=Event)
+@router.post("/{event_id}/finish", response_model=Event, dependencies=[Depends(event_guard)])
 async def finish_event(
     event_id: str,
     current_user: str = Depends(get_current_user),
@@ -113,7 +106,7 @@ async def finish_event(
     return result
 
 
-@router.post("/{event_id}/player", response_model=Event)
+@router.post("/{event_id}/player", response_model=Event, dependencies=[Depends(event_guard)])
 async def add_player(
     event_id: str,
     body: PlayerAdd,
@@ -123,7 +116,7 @@ async def add_player(
     return await roster.add_player(mongo_client, event_id, body.player_name)
 
 
-@router.patch("/{event_id}/player/{player_id}", response_model=Event)
+@router.patch("/{event_id}/player/{player_id}", response_model=Event, dependencies=[Depends(event_guard)])
 async def rename_player(
     event_id: str,
     player_id: str,
@@ -134,7 +127,7 @@ async def rename_player(
     return await roster.rename_player(mongo_client, event_id, player_id, body.player_name)
 
 
-@router.put("/{event_id}/player/{player_id}/late", response_model=Event)
+@router.put("/{event_id}/player/{player_id}/late", response_model=Event, dependencies=[Depends(event_guard)])
 async def set_player_late(
     event_id: str,
     player_id: str,
@@ -145,7 +138,7 @@ async def set_player_late(
     return await roster.set_player_late(mongo_client, event_id, player_id, body.late)
 
 
-@router.post("/{event_id}/player/{player_id}/leave", response_model=Event)
+@router.post("/{event_id}/player/{player_id}/leave", response_model=Event, dependencies=[Depends(event_guard)])
 async def player_leaves(
     event_id: str,
     player_id: str,
@@ -155,7 +148,7 @@ async def player_leaves(
     return await roster.player_leaves(mongo_client, event_id, player_id)
 
 
-@router.delete("/{event_id}/player/{player_id}", response_model=Event)
+@router.delete("/{event_id}/player/{player_id}", response_model=Event, dependencies=[Depends(event_guard)])
 async def remove_player(
     event_id: str,
     player_id: str,
@@ -165,7 +158,7 @@ async def remove_player(
     return await roster.remove_player(mongo_client, event_id, player_id)
 
 
-@router.put("/{event_id}/type", response_model=Event)
+@router.put("/{event_id}/type", response_model=Event, dependencies=[Depends(event_guard)])
 async def set_event_type(
     event_id: str,
     body: EventTypeUpdate,
@@ -175,7 +168,7 @@ async def set_event_type(
     return await event_stages.set_event_type(mongo_client, event_id, body.event_type)
 
 
-@router.put("/{event_id}/swiss-config", response_model=Event)
+@router.put("/{event_id}/swiss-config", response_model=Event, dependencies=[Depends(event_guard)])
 async def update_swiss_config(
     event_id: str,
     body: SwissConfigUpdate,
@@ -185,7 +178,7 @@ async def update_swiss_config(
     return await event_stages.update_swiss_config(mongo_client, event_id, body.model_dump(exclude_none=True))
 
 
-@router.post("/{event_id}/swiss/generate", response_model=list[Match])
+@router.post("/{event_id}/swiss/generate", response_model=list[Match], dependencies=[Depends(event_guard)])
 async def generate_swiss_matches(
     event_id: str,
     current_user: str = Depends(get_current_user),
@@ -194,7 +187,7 @@ async def generate_swiss_matches(
     return await event_stages.generate_swiss_matches(mongo_client, event_id)
 
 
-@router.post("/{event_id}/swiss/scores", response_model=list[SwissStanding])
+@router.post("/{event_id}/swiss/scores", response_model=list[SwissStanding], dependencies=[Depends(event_guard)])
 async def generate_swiss_scores(
     event_id: str,
     current_user: str = Depends(get_current_user),
@@ -203,7 +196,7 @@ async def generate_swiss_scores(
     return await event_stages.generate_swiss_standings(mongo_client, event_id)
 
 
-@router.get("/{event_id}/standings", response_model=list[SwissStanding], dependencies=[Depends(rate_limit(60))])
+@router.get("/{event_id}/standings", response_model=list[SwissStanding], dependencies=[Depends(event_guard), Depends(rate_limit(60))])
 async def get_standings(
     event_id: str,
     mongo_client: MongoClient = Depends(get_mongo_client),
@@ -211,7 +204,7 @@ async def get_standings(
     return await event_stages.get_standings(mongo_client, event_id)
 
 
-@router.post("/{event_id}/bracket/generate", response_model=list[Match])
+@router.post("/{event_id}/bracket/generate", response_model=list[Match], dependencies=[Depends(event_guard)])
 async def generate_bracket(
     event_id: str,
     body: BracketGenerate,
@@ -221,7 +214,7 @@ async def generate_bracket(
     return await event_stages.generate_bracket(mongo_client, event_id, body.rounds_per_match)
 
 
-@router.get("/{event_id}/bracket", response_model=list[Match], dependencies=[Depends(rate_limit(60))])
+@router.get("/{event_id}/bracket", response_model=list[Match], dependencies=[Depends(event_guard), Depends(rate_limit(60))])
 async def get_bracket(
     event_id: str,
     mongo_client: MongoClient = Depends(get_mongo_client),
@@ -239,7 +232,7 @@ async def get_event_board(
     return await event_board(mongo_client, redis_client, event_id)
 
 
-@router.post("/{event_id}/lock", response_model=Event)
+@router.post("/{event_id}/lock", response_model=Event, dependencies=[Depends(event_guard)])
 async def lock_event(
     event_id: str,
     current_user: str = Depends(get_current_user),
@@ -256,7 +249,7 @@ async def lock_event(
     return result
 
 
-@router.post("/{event_id}/unlock", response_model=Event)
+@router.post("/{event_id}/unlock", response_model=Event, dependencies=[Depends(event_guard)])
 async def unlock_event(
     event_id: str,
     current_user: str = Depends(get_current_user),

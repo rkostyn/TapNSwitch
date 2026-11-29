@@ -7,9 +7,18 @@ from app.repositories.event_repository import EventRepository
 from app.repositories.match_repository import MatchRepository
 from app.repositories.throw_repository import ThrowRepository
 from app.services.event_stages import get_event_or_404
-from app.services.lane_status import describe, next_on_lane, now_on_lane, snapshot_key
+from app.services.floors import get_floor
+from app.services.lane_status import (
+    DEFAULT_TV_IDLE_MINUTES,
+    describe,
+    live_or_idle,
+    next_on_lane,
+    now_on_lane,
+    snapshot_key,
+    tv_idle_minutes,
+)
 from app.services.tournament import compute_swiss_standings
-from app.venue import ARENA_BY_ID, lane_label, lanes_for_arena_ids
+from app.venue import default_floor
 
 
 async def event_board(mongo_client: MongoClient, redis_client: RedisClient, event_id: str) -> dict:
@@ -19,22 +28,25 @@ async def event_board(mongo_client: MongoClient, redis_client: RedisClient, even
 
     lanes = []
     claimed: set[str] = set()
-    for lane_id in lanes_for_arena_ids(event.arena_ids):
-        live = await redis_client.get(snapshot_key(event.owner, lane_id)) if event.owner else None
+    floor = await get_floor(mongo_client, event.owner) if event.owner else default_floor()
+    idle = await tv_idle_minutes(mongo_client, event.owner) if event.owner else DEFAULT_TV_IDLE_MINUTES
+    for lane_id in floor.lanes_for(event.arena_ids):
+        stored = await redis_client.get(snapshot_key(event.owner, lane_id)) if event.owner else None
+        live = live_or_idle(stored, idle)
         now = now_on_lane(matches, lane_id, live)
         if now:
             claimed.add(now.match_id)
         on_deck = next_on_lane(event, matches, lane_id, claimed)
         if on_deck:
             claimed.add(on_deck.match_id)
-        arena = ARENA_BY_ID.get(lane_id.rsplit("-", 1)[0])
+        arena = floor.lane(lane_id)[0]
         lanes.append({
             "lane_id": lane_id,
-            "lane_label": lane_label(lane_id),
-            "arena_color": arena.color if arena else "#333333",
-            "arena_text_color": arena.text_color if arena else "#ffffff",
-            "now": describe(event, now),
-            "on_deck": describe(event, on_deck),
+            "lane_label": floor.lane_label(lane_id),
+            "arena_color": arena.color,
+            "arena_text_color": arena.text_color,
+            "now": describe(event, now, floor),
+            "on_deck": describe(event, on_deck, floor),
         })
 
     if event.standings_generated_at and event.swiss_standings is not None:

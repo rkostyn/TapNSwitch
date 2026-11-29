@@ -112,9 +112,10 @@
         </div>
       </main>
 
+      <!-- Nothing being thrown, or no score for the account's TV timeout -->
       <main v-else class="tv-idle">
         <div class="tv-idle-lane">{{ state.lane_label }}</div>
-        <div class="tv-idle-note">{{ state.next ? 'Up next' : 'Lane open' }}</div>
+        <div class="tv-idle-note">Waiting for match</div>
       </main>
 
       <section v-if="live" class="tv-status">
@@ -130,7 +131,7 @@
         <template v-if="state.next">
           <span class="tv-next-label">Next</span> {{ state.next.player1 }} <span class="tv-vs">vs</span> {{ state.next.player2 }}
         </template>
-        <template v-else-if="!live">Waiting for the next match</template>
+        <template v-else-if="!live">No match scheduled on this lane</template>
       </footer>
       <div v-if="problem === 'offline'" class="tv-offline">Reconnecting…</div>
     </template>

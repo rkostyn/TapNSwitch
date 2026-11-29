@@ -479,12 +479,6 @@ export interface LaneState {
   next: LaneMatch | null
 }
 
-export interface LaneLink {
-  lane_id: string
-  lane_uuid: string
-  label: string
-}
-
 export interface BoardLane {
   lane_id: string
   lane_label: string
@@ -524,8 +518,80 @@ export async function getLaneState(laneId: string): Promise<LaneState> {
   return data
 }
 
-export async function getLaneLinks(): Promise<LaneLink[]> {
-  const { data } = await http.get('/lanes/links')
+// --- The signed-in account: settings and floor -----------------------------
+
+export interface AccountSettings {
+  user_id: string
+  user_name: string
+  venue_name: string
+  /** A lane TV shows "waiting for match" after this long without a score; 0 = never */
+  tv_idle_minutes: number
+  is_admin: boolean
+}
+
+export interface FloorLane {
+  lane_id: string
+  label: string
+  /** The lane TV's link: /#/tv/{lane_uuid} */
+  lane_uuid: string
+}
+
+export interface FloorArena {
+  arena_id: string
+  name: string
+  color: string
+  text_color: string
+  lanes: FloorLane[]
+}
+
+export interface Floor {
+  venue_name: string | null
+  arenas: FloorArena[]
+}
+
+export async function getAccount(): Promise<AccountSettings> {
+  const { data } = await http.get('/account')
+  return data
+}
+
+export async function updateAccount(changes: { venue_name?: string; tv_idle_minutes?: number }): Promise<AccountSettings> {
+  const { data } = await http.put('/account', changes)
+  return data
+}
+
+export async function getFloor(): Promise<Floor> {
+  const { data } = await http.get('/floor')
+  return data
+}
+
+export async function addArena(name: string, color: string, lanes: number): Promise<Floor> {
+  const { data } = await http.post('/floor/arenas', { name, color, lanes })
+  return data
+}
+
+export async function updateArena(arenaId: string, changes: { name?: string; color?: string }): Promise<Floor> {
+  const { data } = await http.patch(`/floor/arenas/${encodeURIComponent(arenaId)}`, changes)
+  return data
+}
+
+export async function removeArena(arenaId: string): Promise<Floor> {
+  const { data } = await http.delete(`/floor/arenas/${encodeURIComponent(arenaId)}`)
+  return data
+}
+
+export async function addLane(arenaId: string): Promise<Floor> {
+  const { data } = await http.post(`/floor/arenas/${encodeURIComponent(arenaId)}/lanes`)
+  return data
+}
+
+export async function removeLane(laneId: string): Promise<Floor> {
+  const { data } = await http.delete(`/floor/lanes/${encodeURIComponent(laneId)}`)
+  return data
+}
+
+/** A new TV link for the lane; the old one stops working. */
+export async function regenerateLaneLink(laneId: string): Promise<Floor> {
+  const { data } = await http.post(`/floor/lanes/${encodeURIComponent(laneId)}/regenerate`)
   return data
 }
 

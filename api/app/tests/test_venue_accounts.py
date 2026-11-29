@@ -71,7 +71,7 @@ def test_each_account_sees_only_its_own_events_and_floor(client):
     b, d = _headers(client, baltimore), _headers(client, durham)
     event = _event(client, b)
 
-    assert event["owner"] == baltimore["name"]
+    assert event["owner"] == baltimore["user_id"]
     assert event["event_id"] in [e["event_id"] for e in client.get("/event", headers=b).json()]
     assert event["event_id"] not in [e["event_id"] for e in client.get("/event", headers=d).json()]
 
@@ -209,7 +209,7 @@ def test_account_webhook_imports_onto_that_account_only(client, secrets_key, mon
     response = client.post(url, json=SAMPLE_BOOKING, headers={"X-Checkfront-Webhook-Key": key})
     assert response.status_code == 200
     event = response.json()
-    assert event["owner"] == baltimore["name"]
+    assert event["owner"] == baltimore["user_id"]
 
     params = {"date": event["start_timestamp"][:10]} if event.get("start_timestamp") else {}
     seen = lambda account: [  # noqa: E731
@@ -235,7 +235,8 @@ def test_environment_credentials_belong_to_the_checkfront_owner(client, monkeypa
 # ---------------------------------------------------------------------------
 
 def _links(client, headers):
-    return {link["lane_id"]: link["lane_uuid"] for link in client.get("/lanes/links", headers=headers).json()}
+    floor = client.get("/floor", headers=headers).json()
+    return {lane["lane_id"]: lane["lane_uuid"] for arena in floor["arenas"] for lane in arena["lanes"]}
 
 
 def test_every_lane_has_a_stable_uuid_per_account(client):
@@ -284,7 +285,7 @@ async def test_tv_stream_pushes_changes_and_ends_when_the_link_is_regenerated(cl
     monkeypatch.setattr("app.routes.display.STREAM_POLL_SECONDS", 0)
     account = _new_account("stream")
     headers = _headers(client, account)
-    link = next(item for item in client.get("/lanes/links", headers=headers).json() if item["lane_id"] == "green-1")
+    link = {"lane_uuid": _links(client, headers)["green-1"], "lane_id": "green-1", "owner": account["user_id"]}
 
     async def never():
         return False
@@ -296,7 +297,7 @@ async def test_tv_stream_pushes_changes_and_ends_when_the_link_is_regenerated(cl
 
     client.put("/tv/lane/green-1", json={"leftName": "Ann"}, headers=headers)
     pushed = json.loads((await anext(stream))[len("data: "):])
-    assert pushed["live"] == {"leftName": "Ann"}
+    assert pushed["live"]["leftName"] == "Ann" and pushed["live"]["scored_at"]
 
     client.post(f"/admin/users/{account['user_id']}/lanes/green-1/regenerate", cookies=admin_cookies())
     assert (await anext(stream)).startswith("event: gone")
@@ -372,4 +373,268 @@ def test_tournament_bracket_is_dealt_onto_the_lanes(client):
     client.post(f"/event/{event_id}/swiss/scores", headers=headers)
     bracket = client.post(f"/event/{event_id}/bracket/generate", json={}, headers=headers).json()
     playable = [m for m in bracket if not m["is_finished"]]
-    assert [m["arena_id"] for m in playable] == ["yellow-1", "yellow-2"][: len(playable)]
+    assert playable and all(m["arena_id"] in {"yellow-1", "yellow-2"} for m in playable)
+
+
+# ---------------------------------------------------------------------------
+# Events are locked to their account
+# ---------------------------------------------------------------------------
+
+def test_another_account_cannot_see_or_change_an_event(client):
+    owner, other = _new_account("lock-owner"), _new_account("lock-other")
+    mine, theirs = _headers(client, owner), _headers(client, other)
+    event = _event(client, mine)
+    event_id = event["event_id"]
+    match = client.post(f"/event/{event_id}/swiss/generate", headers=mine).json()[0]
+    round_ = client.post("/round", json={k: match[k] for k in ("match_id", "player_1_id", "player_2_id")} | {"sequence": 1},
+                         headers=mine).json()
+    throw = {"player_id": match["player_1_id"], "round_id": round_["round_id"], "match_id": match["match_id"],
+             "event_id": event_id, "points": 3}
+    throw_id = client.post("/throw/submit", json=throw, headers=mine).json()["throw_id"]
+    player = event["roster"][0]["player_id"]
+
+    attempts = [
+        client.get(f"/event/{event_id}", headers=theirs),
+        client.get(f"/event/{event_id}/standings", headers=theirs),
+        client.post(f"/event/{event_id}/player", json={"player_name": "Zed"}, headers=theirs),
+        client.patch(f"/event/{event_id}/player/{player}", json={"player_name": "Zed"}, headers=theirs),
+        client.post(f"/event/{event_id}/finish", headers=theirs),
+        client.delete(f"/event/{event_id}", headers=theirs),
+        client.get(f"/match/event/{event_id}", headers=theirs),
+        client.get(f"/match/{match['match_id']}", headers=theirs),
+        client.post(f"/match/{match['match_id']}/lock", headers=theirs),
+        client.post(f"/match/{match['match_id']}/finish", headers=theirs),
+        client.post("/match", json={"event_id": event_id, "player_1_id": "a", "player_2_id": "b", "sequence": 9}, headers=theirs),
+        client.get(f"/round/match/{match['match_id']}", headers=theirs),
+        client.get(f"/round/{round_['round_id']}", headers=theirs),
+        client.post("/round", json={k: match[k] for k in ("match_id", "player_1_id", "player_2_id")} | {"sequence": 2},
+                    headers=theirs),
+        client.post("/throw/submit", json=throw, headers=theirs),
+        client.get("/throw/search", params={"event_id": event_id}, headers=theirs),
+        client.get("/throw/search", params={"match_id": match["match_id"]}, headers=theirs),
+        client.get(f"/throw/{throw_id}", headers=theirs),
+        client.delete(f"/throw/{throw_id}", headers=theirs),
+        client.put(f"/event/{event_id}/arenas", json={"arena_ids": ["red"]}, headers=theirs),
+    ]
+    assert [r.status_code for r in attempts] == [404] * len(attempts)
+    # Nothing changed, and the owner still sees it all
+    assert client.get(f"/event/{event_id}", headers=mine).json()["players"] == event["players"]
+    assert client.get(f"/throw/{throw_id}", headers=mine).status_code == 200
+    assert len(client.get("/throw/search", params={"event_id": event_id}, headers=mine).json()) == 1
+    # Private reads need a token; the board stays public
+    assert client.get(f"/event/{event_id}").status_code in (401, 403)
+    assert client.get(f"/event/{event_id}/board").status_code == 200
+
+
+def test_a_throw_cannot_be_filed_under_another_event(client):
+    owner, other = _new_account("file-owner"), _new_account("file-other")
+    mine, theirs = _headers(client, owner), _headers(client, other)
+    their_event = _event(client, theirs)
+    match = client.post(f"/event/{_event(client, mine)['event_id']}/swiss/generate", headers=mine).json()[0]
+    round_id = client.post("/round", json={k: match[k] for k in ("match_id", "player_1_id", "player_2_id")} | {"sequence": 1},
+                           headers=mine).json()["round_id"]
+    throw = {"player_id": match["player_1_id"], "round_id": round_id, "match_id": match["match_id"],
+             "event_id": their_event["event_id"], "points": 5}
+    throw_id = client.post("/throw/submit", json=throw, headers=mine).json()["throw_id"]
+    assert client.get(f"/throw/{throw_id}", headers=mine).json()["event_id"] == match["event_id"]
+
+
+def test_a_match_outside_any_event_belongs_to_its_creator(client):
+    owner, other = _new_account("solo-owner"), _new_account("solo-other")
+    body = {"player_1_id": "a", "player_2_id": "b", "sequence": 1}
+    match_id = client.post("/match", json=body, headers=_headers(client, owner)).json()["match_id"]
+    assert client.get(f"/match/{match_id}", headers=_headers(client, owner)).status_code == 200
+    assert client.get(f"/match/{match_id}", headers=_headers(client, other)).status_code == 404
+
+
+# ---------------------------------------------------------------------------
+# Users are ids: renaming keeps sessions, events and lanes
+# ---------------------------------------------------------------------------
+
+def test_renaming_a_user_keeps_sessions_events_and_lanes(client):
+    account = _new_account("rename")
+    headers = _headers(client, account)
+    event = _event(client, headers)
+    links = _links(client, headers)
+
+    new_name = f"renamed-{uuid.uuid4().hex[:6]}"
+    response = client.patch(f"/admin/users/{account['user_id']}", json={"user_name": new_name}, cookies=admin_cookies())
+    assert response.status_code == 200
+
+    assert client.get("/auth/user", headers=headers).json()["user_name"] == new_name
+    assert event["event_id"] in [e["event_id"] for e in client.get("/event", headers=headers).json()]
+    assert _links(client, headers) == links
+    assert _login(client, {**account, "name": new_name}).status_code == 200
+
+
+def test_renaming_to_a_taken_name_is_refused(client):
+    first, second = _new_account("taken-a"), _new_account("taken-b")
+    response = client.patch(f"/admin/users/{second['user_id']}", json={"user_name": first["name"]}, cookies=admin_cookies())
+    assert response.status_code == 409
+
+
+async def test_startup_moves_owners_from_names_to_ids(monkeypatch):
+    from app.bootstrap.migrate_owners import migrate_owners
+    from app.tests.fakes import FakeMongoClient
+
+    mongo = FakeMongoClient()
+    users = await mongo.get_collection(DB_NAME, "users")
+    await users.insert_one({"user_id": "id-b", "user_name": "baltimore"})
+    await users.insert_one({"user_id": "id-d", "user_name": "durham"})
+    events = await mongo.get_collection(DB_NAME, "events")
+    for doc in (
+        {"event_id": "manual", "created_by": "durham", "source": "manual"},
+        {"event_id": "imported", "created_by": "checkfront", "source": "checkfront"},
+        {"event_id": "named", "owner": "baltimore", "created_by": "x"},
+        {"event_id": "done", "owner": "id-d", "created_by": "x"},
+        {"event_id": "orphan", "created_by": "nobody", "source": "manual"},
+    ):
+        await events.insert_one(doc)
+    links = await mongo.get_collection(DB_NAME, "lane_links")
+    await links.insert_one({"lane_uuid": "u1", "owner": "baltimore", "lane_id": "red-1"})
+    monkeypatch.setenv("CHECKFRONT_OWNER", "baltimore")
+
+    await migrate_owners(mongo)
+    await migrate_owners(mongo)  # idempotent
+
+    owners = {d["event_id"]: d.get("owner") for d in events._docs}
+    assert owners == {"manual": "id-d", "imported": "id-b", "named": "id-b", "done": "id-d", "orphan": None}
+    assert links._docs[0]["owner"] == "id-b"
+
+
+# ---------------------------------------------------------------------------
+# Each account edits its own floor
+# ---------------------------------------------------------------------------
+
+def test_an_account_adds_and_removes_arenas_and_lanes(client):
+    account, other = _new_account("floor"), _new_account("floor-other")
+    headers = _headers(client, account)
+
+    floor = client.post("/floor/arenas", json={"name": "Axe Pit", "color": "#fde047", "lanes": 3}, headers=headers).json()
+    pit = next(a for a in floor["arenas"] if a["name"] == "Axe Pit")
+    assert pit["arena_id"] == "axe-pit" and pit["text_color"] == "#111827"
+    assert [lane["lane_id"] for lane in pit["lanes"]] == ["axe-pit-1", "axe-pit-2", "axe-pit-3"]
+    assert all(uuid.UUID(lane["lane_uuid"]) for lane in pit["lanes"])
+
+    floor = client.delete("/floor/lanes/axe-pit-2", headers=headers).json()
+    pit = next(a for a in floor["arenas"] if a["arena_id"] == "axe-pit")
+    assert [(lane["lane_id"], lane["label"]) for lane in pit["lanes"]] == [("axe-pit-1", "Lane 1"), ("axe-pit-3", "Lane 2")]
+    floor = client.post("/floor/arenas/axe-pit/lanes", headers=headers).json()
+    assert [lane["lane_id"] for lane in next(a for a in floor["arenas"] if a["arena_id"] == "axe-pit")["lanes"]] == [
+        "axe-pit-1", "axe-pit-3", "axe-pit-2",
+    ]
+
+    renamed = client.patch("/floor/arenas/axe-pit", json={"name": "The Pit", "color": "#111111"}, headers=headers).json()
+    pit = next(a for a in renamed["arenas"] if a["arena_id"] == "axe-pit")
+    assert (pit["name"], pit["text_color"]) == ("The Pit", "#ffffff")
+
+    # The new lanes work for TVs and the lane board; another account's floor is untouched
+    assert client.put("/tv/lane/axe-pit-1", json={"leftName": "Ann"}, headers=headers).status_code == 200
+    assert "axe-pit" in [a["arena_id"] for a in client.get("/lanes", headers=headers).json()["arenas"]]
+    assert "axe-pit" not in [a["arena_id"] for a in client.get("/floor", headers=_headers(client, other)).json()["arenas"]]
+
+    removed_uuid = _links(client, headers)["axe-pit-1"]
+    assert client.delete("/floor/arenas/axe-pit", headers=headers).status_code == 200
+    assert client.get(f"/tv/{removed_uuid}").status_code == 404
+    assert client.put("/tv/lane/axe-pit-1", json={}, headers=headers).status_code == 404
+
+
+def test_arenas_in_use_cannot_be_removed(client):
+    account = _new_account("in-use")
+    headers = _headers(client, account)
+    event = _event(client, headers)
+    client.put(f"/event/{event['event_id']}/arenas", json={"arena_ids": ["green"]}, headers=headers)
+    assert client.delete("/floor/arenas/green", headers=headers).status_code == 409
+    assert client.delete("/floor/lanes/green-1", headers=headers).status_code == 409
+    assert client.post("/floor/arenas/green/lanes", headers=headers).status_code == 409
+    client.post(f"/event/{event['event_id']}/finish", headers=headers)
+    assert client.delete("/floor/lanes/green-1", headers=headers).status_code == 200
+    assert client.delete("/floor/lanes/green-2", headers=headers).status_code == 409  # last lane
+    assert client.delete("/floor/lanes/nope-1", headers=headers).status_code == 404
+
+
+def test_floor_edits_and_tv_links_from_the_app(client):
+    account = _new_account("regen-app")
+    headers = _headers(client, account)
+    old = _links(client, headers)["red-1"]
+    client.post("/floor/lanes/red-1/regenerate", headers=headers)
+    assert _links(client, headers)["red-1"] != old
+    assert client.get(f"/tv/{old}").status_code == 404
+
+
+# ---------------------------------------------------------------------------
+# Matches follow their group onto its lanes
+# ---------------------------------------------------------------------------
+
+def test_matches_are_dealt_when_a_group_is_put_on_arenas(client):
+    account = _new_account("deal")
+    headers = _headers(client, account)
+    event_id = _event(client, headers)["event_id"]
+    matches = client.post(f"/event/{event_id}/swiss/generate", headers=headers).json()
+    assert all(m["arena_id"] is None for m in matches)  # not on a color yet
+
+    client.put(f"/event/{event_id}/arenas", json={"arena_ids": ["red"]}, headers=headers)
+    by_seq = sorted(client.get(f"/match/event/{event_id}", headers=headers).json(), key=lambda m: m["sequence"])
+    assert [m["arena_id"] for m in by_seq] == ["red-1", "red-2"] * 3
+
+    # A match open on a device keeps its lane when the group moves
+    client.post(f"/match/{by_seq[0]['match_id']}/lock", headers=headers)
+    client.put(f"/event/{event_id}/arenas", json={"arena_ids": ["blue", "green"]}, headers=headers)
+    after = {m["match_id"]: m["arena_id"] for m in client.get(f"/match/event/{event_id}", headers=headers).json()}
+    assert after[by_seq[0]["match_id"]] == "red-1"
+    rest = [after[m["match_id"]] for m in by_seq[1:]]
+    assert rest == ["blue-1", "blue-2", "green-1", "green-2", "blue-1"]
+
+    # And next-up on each lane is exactly its own queue
+    state = client.get("/lanes/blue-2/state", headers=headers).json()
+    assert state["next"]["match_id"] == by_seq[2]["match_id"]
+
+
+# ---------------------------------------------------------------------------
+# Lane TV timeout
+# ---------------------------------------------------------------------------
+
+def test_score_time_only_moves_when_the_score_changes():
+    from app.services.lane_status import live_or_idle, stamp_snapshot
+
+    first = stamp_snapshot({"leftScores": [3], "leftName": "Ann"}, None, now=1000)
+    renamed = stamp_snapshot({"leftScores": [3], "leftName": "Annie"}, first, now=2000)
+    scored = stamp_snapshot({"leftScores": [3, 5], "leftName": "Annie"}, renamed, now=3000)
+    assert (first["scored_at"], renamed["scored_at"], scored["scored_at"]) == (1000, 1000, 3000)
+
+    assert live_or_idle(scored, 60, now=3000 + 59 * 60)["leftName"] == "Annie"
+    assert "score_sig" not in live_or_idle(scored, 60, now=3000)
+    assert live_or_idle(scored, 60, now=3000 + 61 * 60) is None
+    assert live_or_idle(scored, 0, now=3000 + 10**6) is not None  # 0: never times out
+
+
+def test_tv_falls_back_to_waiting_after_the_accounts_timeout(client, redis_client):
+    from app.services.lane_status import snapshot_key
+
+    account = _new_account("idle")
+    headers = _headers(client, account)
+    link = _links(client, headers)["black-1"]
+    assert client.get("/account", headers=headers).json()["tv_idle_minutes"] == 60
+
+    client.put("/tv/lane/black-1", json={"leftScores": [5]}, headers=headers)
+    assert client.get(f"/tv/{link}").json()["live"] is not None
+
+    # Last score 90 minutes ago
+    key = snapshot_key(account["user_id"], "black-1")
+    stored = json.loads(_fake_redis._store[key])
+    _fake_redis._store[key] = json.dumps({**stored, "scored_at": stored["scored_at"] - 90 * 60})
+    assert client.get(f"/tv/{link}").json()["live"] is None
+
+    settings = client.put("/account", json={"tv_idle_minutes": 120}, headers=headers).json()
+    assert settings["tv_idle_minutes"] == 120
+    assert client.get(f"/tv/{link}").json()["live"] is not None
+    assert client.put("/account", json={"tv_idle_minutes": -1}, headers=headers).status_code == 422
+
+
+def test_account_sets_its_venue_name(client):
+    account = _new_account("own-venue")
+    headers = _headers(client, account)
+    client.put("/account", json={"venue_name": "Durham Urban Axes"}, headers=headers)
+    assert client.get("/floor", headers=headers).json()["venue_name"] == "Durham Urban Axes"
+    client.put("/account", json={"venue_name": ""}, headers=headers)
+    assert client.get("/account", headers=headers).json()["venue_name"] == ""

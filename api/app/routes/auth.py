@@ -81,11 +81,12 @@ async def login(body: LoginRequest, mongo_client: MongoClient = Depends(get_mong
     username, password = decoded.split(":", 1)
     logger.info("Login attempt")
     repo = UserRepository(mongo_client)
-    if not await repo.verify_user(username, password):
+    user_id = await repo.verify_user_id(username, password)
+    if not user_id:
         logger.warning("Failed login attempt")
         raise HTTPException(status_code=401, detail="Invalid username or password")
 
-    token = await create_access_token(subject=username, redis_client=redis_client, expires_seconds=TOKEN_TTL_SECONDS)
+    token = await create_access_token(subject=user_id, redis_client=redis_client, expires_seconds=TOKEN_TTL_SECONDS)
     logger.info("Login successful")
     return TokenResponse(access_token=token, expires_in=TOKEN_TTL_SECONDS)
 
@@ -123,7 +124,7 @@ async def get_user(
     Retrieve information about the currently authenticated user
     """
     repo = UserRepository(mongo_client)
-    user = await repo.get_user(current_user)
+    user = await repo.get_user_by_id(current_user)
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
     return user

@@ -11,7 +11,11 @@ from app.integrations.checkfront.parser import parse_checkfront_body
 from app.logger import get_logger
 from app.models.event import Event
 from app.repositories.event_repository import EventRepository
-from app.services.checkfront_accounts import CheckfrontAccount, account_for, account_for_user_id
+from app.services.checkfront_accounts import (
+    CheckfrontAccount,
+    account_for,
+    checkfront_owner_id,
+)
 from app.services.checkfront_events import sync_checkfront_booking
 from app.services.checkfront_pull import pull_checkfront_bookings
 from app.settings import get_settings
@@ -71,7 +75,7 @@ async def checkfront_webhook(request: Request, mongo_client: MongoClient = Depen
         logger.error("CHECKFRONT_WEBHOOK_SECRET is not configured")
         raise HTTPException(status_code=503, detail="Checkfront integration is not configured")
     _check_webhook_key(request, expected)
-    owner = get_settings().checkfront_owner
+    owner = await checkfront_owner_id(mongo_client)
     account = CheckfrontAccount(owner=owner, player_field_keys=get_settings().player_field_key_list) if owner else None
     return await _handle_webhook(request, mongo_client, account)
 
@@ -83,7 +87,7 @@ async def checkfront_user_webhook(
     mongo_client: MongoClient = Depends(get_mongo_client),
 ):
     """A venue's own webhook. The key is shown once in the admin panel."""
-    account = await account_for_user_id(mongo_client, user_id)
+    account = await account_for(mongo_client, user_id)
     if account is None or not account.webhook_key:
         raise HTTPException(status_code=404, detail="Checkfront webhook not configured")
     _check_webhook_key(request, account.webhook_key)

@@ -16,7 +16,7 @@ def test_create_event(client, auth_token):
     assert data["event_id"]
     assert data["event_name"] == EVENT_PAYLOAD["event_name"]
     assert data["players"] == EVENT_PAYLOAD["players"]
-    assert data["created_by"] == "testuser"
+    assert data["created_by"] == "test-user-id-fixed"
     assert data["is_locked"] is False
     assert data["locked_by"] is None
 
@@ -29,7 +29,7 @@ def test_list_events(client, auth_token):
     data = response.json()
     assert isinstance(data, list)
     created = next(e for e in data if e["event_id"] == event_id)
-    assert created["created_by"] == "testuser"
+    assert created["created_by"] == "test-user-id-fixed"
 
 
 def test_list_events_unauthenticated(client):
@@ -147,13 +147,13 @@ def test_create_event_unauthenticated(client):
 
 def test_get_event(client, auth_token):
     event_id = client.post("/event", json=EVENT_PAYLOAD, headers=auth_headers(auth_token)).json()["event_id"]
-    response = client.get(f"/event/{event_id}")
+    response = client.get(f"/event/{event_id}", headers={"Authorization": f"Bearer {auth_token}"})
     assert response.status_code == 200
     assert response.json()["event_id"] == event_id
 
 
-def test_get_event_not_found(client):
-    response = client.get("/event/nonexistent-event-id")
+def test_get_event_not_found(client, auth_token):
+    response = client.get("/event/nonexistent-event-id", headers={"Authorization": f"Bearer {auth_token}"})
     assert response.status_code == 404
 
 
@@ -163,7 +163,7 @@ def test_lock_event(client, auth_token):
     assert response.status_code == 200
     data = response.json()
     assert data["is_locked"] is True
-    assert data["locked_by"] == "testuser"
+    assert data["locked_by"] == "test-user-id-fixed"
     assert data["locked_at"] is not None
 
 
@@ -229,7 +229,7 @@ def test_delete_event(client, auth_token):
     event_id = client.post("/event", json=EVENT_PAYLOAD, headers=auth_headers(auth_token)).json()["event_id"]
     response = client.delete(f"/event/{event_id}", headers=auth_headers(auth_token))
     assert response.status_code == 204
-    assert client.get(f"/event/{event_id}").status_code == 404
+    assert client.get(f"/event/{event_id}", headers={"Authorization": f"Bearer {auth_token}"}).status_code == 404
 
 
 def test_delete_event_not_found(client, auth_token):
@@ -466,13 +466,13 @@ def test_tournament_event_round_robin_still_selectable(client, auth_token):
 def test_create_event_defaults_to_standard(client, auth_token):
     event = _create_event(client, auth_token)
     assert event["event_type"] == "standard"
-    fetched = client.get(f"/event/{event['event_id']}").json()
+    fetched = client.get(f"/event/{event['event_id']}", headers={"Authorization": f"Bearer {auth_token}"}).json()
     assert (fetched["event_type"], fetched["pairing_style"]) == ("standard", "round_robin")
 
 
 def test_create_event_with_type_round_trips(client, auth_token):
     event = _tournament(client, auth_token)
-    fetched = client.get(f"/event/{event['event_id']}").json()
+    fetched = client.get(f"/event/{event['event_id']}", headers={"Authorization": f"Bearer {auth_token}"}).json()
     assert (fetched["event_type"], fetched["pairing_style"]) == ("tournament", "swiss")
 
 
@@ -506,10 +506,11 @@ async def test_legacy_event_without_type_reads_as_standard(client, auth_token, m
     events = await mongo_client.get_collection(DB_NAME, "events")
     # A document from before event types (and before pairing styles) existed.
     await events.insert_one({
+        "owner": "test-user-id-fixed",
         "event_id": "legacy-event-1", "event_name": "Old group", "players": ["A", "B", "C"],
         "created_by": "u", "timestamp": datetime.now(UTC), "is_finished": False,
     })
-    fetched = client.get("/event/legacy-event-1").json()
+    fetched = client.get("/event/legacy-event-1", headers={"Authorization": f"Bearer {auth_token}"}).json()
     assert (fetched["event_type"], fetched["pairing_style"]) == ("standard", "round_robin")
     # The type switch's conditional write must treat the missing field as standard.
     switched = client.put(
@@ -530,7 +531,7 @@ def test_set_type_standard_to_tournament_resets_style(client, auth_token):
     response = _set_type(client, auth_token, event_id, "tournament")
     assert response.status_code == 200
     assert (response.json()["event_type"], response.json()["pairing_style"]) == ("tournament", "swiss")
-    assert client.get(f"/event/{event_id}").json()["event_type"] == "tournament"
+    assert client.get(f"/event/{event_id}", headers={"Authorization": f"Bearer {auth_token}"}).json()["event_type"] == "tournament"
 
 
 def test_set_type_tournament_to_standard_resets_style(client, auth_token):
@@ -577,7 +578,7 @@ def test_set_type_after_swiss_generation_is_409(client, auth_token):
     response = _set_type(client, auth_token, event_id, "tournament")
     assert response.status_code == 409
     assert isinstance(response.json()["detail"], str)
-    assert client.get(f"/event/{event_id}").json()["event_type"] == "standard"
+    assert client.get(f"/event/{event_id}", headers={"Authorization": f"Bearer {auth_token}"}).json()["event_type"] == "standard"
 
 
 def test_set_type_after_manual_match_is_409(client, auth_token):
@@ -602,7 +603,7 @@ def test_set_type_unauthenticated(client, auth_token):
     event_id = _create_event(client, auth_token)["event_id"]
     response = client.put(f"/event/{event_id}/type", json={"event_type": "tournament"})
     assert response.status_code == 401
-    assert client.get(f"/event/{event_id}").json()["event_type"] == "standard"
+    assert client.get(f"/event/{event_id}", headers={"Authorization": f"Bearer {auth_token}"}).json()["event_type"] == "standard"
 
 
 def test_generate_swiss_matches(client, auth_token):
@@ -723,8 +724,18 @@ def test_generate_swiss_late_players_last(client, auth_token):
 # Swiss scores / standings / bracket
 # ---------------------------------------------------------------------------
 
+_TOKEN: dict = {}
+
+
+@pytest.fixture(autouse=True)
+def _remember_token(auth_token):
+    """Helpers below read with the test user's token."""
+    _TOKEN["value"] = auth_token
+
+
 def _pid(client, event_id, name):
-    roster = client.get(f"/event/{event_id}").json()["roster"]
+    auth_token = _TOKEN["value"]
+    roster = client.get(f"/event/{event_id}", headers={"Authorization": f"Bearer {auth_token}"}).json()["roster"]
     return next(p["player_id"] for p in roster if p["name"] == name and p["status"] != "removed")
 
 
@@ -775,14 +786,14 @@ def test_swiss_scores_and_standings(client, auth_token):
     assert standings[1]["player"] == _pid(client, event_id, "Bob")
 
     # Stored standings are retrievable
-    response = client.get(f"/event/{event_id}/standings")
+    response = client.get(f"/event/{event_id}/standings", headers={"Authorization": f"Bearer {auth_token}"})
     assert response.status_code == 200
     assert response.json()[0]["player"] == _pid(client, event_id, "Alice")
 
 
 def test_standings_before_scores_404(client, auth_token):
     event = _create_event(client, auth_token)
-    response = client.get(f"/event/{event['event_id']}/standings")
+    response = client.get(f"/event/{event['event_id']}/standings", headers={"Authorization": f"Bearer {auth_token}"})
     assert response.status_code == 404
 
 
@@ -821,7 +832,7 @@ def test_generate_bracket_default_three_rounds(client, auth_token):
     assert all(m["rounds_per_match"] == 3 for m in matches)
     assert all(m["match_type"] == "bracket" for m in matches)
 
-    bracket = client.get(f"/event/{event_id}/bracket").json()
+    bracket = client.get(f"/event/{event_id}/bracket", headers={"Authorization": f"Bearer {auth_token}"}).json()
     assert len(bracket) == 3
 
 
@@ -852,5 +863,5 @@ def test_bracket_winner_advances(client, auth_token):
     assert response.status_code == 200
     assert response.json()["winner_id"] == semi["player_1_id"]
 
-    updated_final = client.get(f"/match/{final['match_id']}").json()
+    updated_final = client.get(f"/match/{final['match_id']}", headers={"Authorization": f"Bearer {auth_token}"}).json()
     assert updated_final["player_1_id"] == semi["player_1_id"]

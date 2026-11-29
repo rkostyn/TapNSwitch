@@ -15,7 +15,8 @@
   import { getOrCreateClientId } from '../clientId'
   import EventsModal from './EventsModal.vue'
   import LanesBoard from './LanesBoard.vue'
-  import { arenaLabel } from '../venue'
+  import SettingsModal from './SettingsModal.vue'
+  import { arenaLabel, reloadVenue } from '../venue'
   import { useEventsModal } from '../composables/useEventsModal'
 
   const clientId = getOrCreateClientId()
@@ -37,6 +38,7 @@
   const loggedInUser = ref(getCookie('username') ?? '')
   const { showEvents, eventsInitialId, openEvents, closeEvents } = useEventsModal()
   const showLanes = ref(false)
+  const showSettings = ref(false)
 
   const checkfrontGroups = ref<ApiEvent[]>([])
   const selectedGroupId = ref('')
@@ -214,6 +216,7 @@
     deleteCookie('username')
     deleteCookie('token_issued_at')
     loggedInUser.value = ''
+    void reloadVenue()
   }
 
   async function submitLogin() {
@@ -227,6 +230,8 @@
       setCookie('token_issued_at', String(Date.now()), data.expires_in)
       loggedInUser.value = username.value
       showLogin.value = false
+      // This account's own floor replaces the default layout
+      void reloadVenue()
     } catch (e) {
       const status = errorStatus(e)
       if (status === 401) {
@@ -267,6 +272,7 @@
         <h2 id="staff-menu-title" class="modal-title">Staff</h2>
         <button class="modal-submit" type="button" @click="showMenu = false; openLanes()">Lanes</button>
         <button class="modal-submit" type="button" @click="showMenu = false; openEvents()">Events</button>
+        <button class="modal-submit" type="button" @click="showMenu = false; showSettings = true">Settings</button>
         <label class="group-picker">
           <span class="group-picker-label" :title="`Bookings for ${todayLabel}`">Today</span>
           <input
@@ -316,6 +322,7 @@
     @rosterChanged="emit('rosterChanged', $event)"
   />
   <LanesBoard v-if="showLanes" @close="onLanesClose" @openEvent="openEventFromLanes" />
+  <SettingsModal v-if="showSettings" @close="showSettings = false" />
 
   <Teleport to="body">
     <div v-if="showLogin" class="modal-overlay" @click.self="showLogin = false">

@@ -35,3 +35,5 @@ class Match(BaseModel):
     is_finished: bool = False
     finished_at: Optional[datetime] = None
     arena_id: Optional[str] = None
+    # Who a match outside any event belongs to (an event's matches belong to its owner)
+    owner: Optional[str] = None

@@ -149,7 +149,7 @@
         <button class="outline-pill-btn board-btn" @click="copyBoardLink">{{ boardCopied ? 'Copied' : 'Copy Board Link' }}</button>
         <span class="style-hint">Lanes, who is on deck, and standings, for a TV or phones.</span>
       </div>
-      <p v-if="!event.arena_ids?.length && !event.is_finished" class="lane-note">Not on a lane yet. Open Lanes to put this group on a color.</p>
+      <p v-if="!event.arena_ids?.length && !event.is_finished" class="lane-note">Not on a lane yet. Open Lanes to put this group on a color; its matches are then dealt onto that color's lanes.</p>
       <p v-if="error" class="modal-error">{{ error }}</p>
 
       <!-- Stage tabs once the bracket exists, so users can go back to swiss -->
@@ -176,7 +176,7 @@
           >{{ option.label }}</button>
         </div>
         <p class="style-hint">
-          <template v-if="eventType === 'tournament'">Swiss by default, and generated matches are dealt onto the group's lanes. Locks once matches are generated.</template>
+          <template v-if="eventType === 'tournament'">Swiss by default. Locks once matches are generated.</template>
           <template v-else>Everyday floor group. Switch to Tournament for a tournament day; this locks once matches are generated.</template>
         </p>
       </section>
@@ -285,8 +285,8 @@
             >{{ option.label }}</button>
           </div>
           <p class="style-hint">
-            <template v-if="rules.tournament && pairingStyle === 'swiss'">Each thrower gets a set number of matches, then we deal those games onto the group's lanes.</template>
-            <template v-else-if="rules.tournament">Everyone plays everyone once, dealt onto the group's lanes.</template>
+            <template v-if="rules.tournament && pairingStyle === 'swiss'">Each thrower gets a set number of matches.</template>
+            <template v-else-if="rules.tournament">Everyone plays everyone once.</template>
             <template v-else-if="pairingStyle === 'swiss'">Each thrower gets a set number of matches. Use this if the group wants a shorter Swiss night.</template>
             <template v-else>Everyone plays everyone once. The usual floor style.</template>
           </p>

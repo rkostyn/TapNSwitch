@@ -11,8 +11,10 @@
         <p class="control-hint">Setting a password also signs the account out everywhere.</p>
         <div class="control-row">
             <label>venue name <input class="edit-input" id="uc-venue" value="{{ u.venue_name }}" placeholder="{{ u.user_name }}" maxlength="128"></label>
+            <label>TV timeout (minutes, 0 = never) <input class="edit-input" id="uc-idle" type="number" min="0" max="1440" value="{{ u.tv_idle_minutes }}"></label>
             <button class="btn-save" onclick="setVenue()">save</button>
         </div>
+        <p class="control-hint">A lane TV goes back to "waiting for match" after this long without a new score. The account can also change these, and its lanes, under Settings in the app.</p>
         <div class="control-row">
             <span>admin: <strong>{{ 'yes' if u.is_admin else 'no' }}</strong></span>
             <button class="btn-cancel" onclick="setFlags({is_admin: {{ 'false' if u.is_admin else 'true' }}})"
@@ -109,7 +111,10 @@ function setPassword() {
 }
 
 function setVenue() {
-    run(() => call("POST", "/venue", {venue_name: document.getElementById("uc-venue").value}));
+    run(() => call("POST", "/venue", {
+        venue_name: document.getElementById("uc-venue").value,
+        tv_idle_minutes: Number(document.getElementById("uc-idle").value),
+    }));
 }
 
 function setFlags(flags) {

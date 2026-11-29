@@ -88,6 +88,13 @@ class UserRepository:
             logger.warning("Delete matched no documents for user_id: %s", user_delete.user_id)
             return False
 
+    async def verify_user_id(self, user_name: str, password: str) -> str | None:
+        """The user's id if the name and password match an enabled account."""
+        if not await self.verify_user(user_name, password):
+            return None
+        doc = await self.get_user_doc_by_name(user_name)
+        return doc["user_id"] if doc else None
+
     async def verify_user(self, user_name: str, password: str) -> bool:
         collection = await self._collection()
 
@@ -155,6 +162,10 @@ class UserRepository:
         """The stored document for ``user_id``, without the password hash."""
         collection = await self._collection()
         return await collection.find_one({"user_id": user_id}, {"_id": 0, "password_hash": 0})
+
+    async def get_user_by_id(self, user_id: str) -> User | None:
+        doc = await self.get_user_doc(user_id)
+        return _user(doc) if doc else None
 
     async def get_user_doc_by_name(self, user_name: str) -> dict | None:
         collection = await self._collection()

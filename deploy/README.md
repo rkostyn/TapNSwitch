@@ -16,3 +16,9 @@ lane TV links, all managed on the user's page in the admin panel. Set
 `APP_URL` so the panel shows full TV links. An existing single-venue setup
 with `CHECKFRONT_API_*` in `.env` keeps working once `CHECKFRONT_OWNER` names
 the account those credentials (and its earlier imported events) belong to.
+
+On first start after this change the API rewrites event owners from user
+names to user ids (accounts can then be renamed). Set `CHECKFRONT_OWNER`
+before that start so earlier Checkfront imports land on the right account;
+the migration is safe to run again if you set it later. Each account edits
+its arenas, lanes and lane TV timeout under Settings in the app.

@@ -28,3 +28,8 @@ export function readDisplayRoute(): DisplayRoute {
 export function boardUrl(eventId: string): string {
   return `${location.origin}${location.pathname}#/board/${eventId}`
 }
+
+/** The full link to a lane's TV, for setting up the TV. */
+export function tvUrl(laneUuid: string): string {
+  return `${location.origin}${location.pathname}#/tv/${laneUuid}`
+}

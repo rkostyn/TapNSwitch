@@ -15,10 +15,12 @@ from fastapi.staticfiles import StaticFiles
 from prometheus_fastapi_instrumentator import Instrumentator
 
 from app.bootstrap.initial_admin import ensure_initial_admin
+from app.bootstrap.migrate_owners import migrate_owners
 from app.db.mongo import DB_NAME, MongoClient
 from app.db.redis import RedisClient
 from app.logger import get_logger, request_id_var
 from app.repositories.event_repository import EventRepository
+from app.routes.account import router as account_router
 from app.routes.admin import AdminLoginRequired, admin_login_redirect
 from app.routes.admin import login_router as admin_login_router
 from app.routes.admin import router as admin_router
@@ -90,6 +92,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             expire_after_seconds=index.get("expireAfterSeconds")
         )
     await ensure_initial_admin(client)
+    await migrate_owners(client)
     sync_task = asyncio.create_task(_checkfront_sync_loop(client))
     logger.info("Startup complete")
     yield
@@ -183,6 +186,7 @@ app.add_exception_handler(DomainError, domain_error_handler)
 app.add_exception_handler(AdminLoginRequired, admin_login_redirect)
 
 app.include_router(auth_router)
+app.include_router(account_router)
 app.include_router(throw_router)
 app.include_router(round_router)
 app.include_router(match_router)

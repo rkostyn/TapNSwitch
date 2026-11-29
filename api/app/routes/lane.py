@@ -7,7 +7,6 @@ from app.logger import get_logger
 from app.models.event import Event
 from app.models.lane import ArenaAssign, LaneBoard, Venue
 from app.repositories.event_repository import EventRepository
-from app.services.floors import venue_name
 from app.services.lanes import ArenaOccupiedError, assign_event_arenas, build_lane_board, venue_layout
 
 logger = get_logger(__name__)
@@ -28,7 +27,7 @@ async def get_lane_board(
 ):
     """The caller's floor."""
     repo = EventRepository(mongo_client)
-    return await build_lane_board(repo, current_user, await venue_name(mongo_client, current_user))
+    return await build_lane_board(repo, current_user)
 
 
 @router.put("/event/{event_id}/arenas", response_model=Event)
@@ -41,7 +40,7 @@ async def set_event_arenas(
 ):
     repo = EventRepository(mongo_client)
     event = await repo.get_event(event_id)
-    if not event or event.owner not in (None, current_user):
+    if not event or event.owner != current_user:
         raise HTTPException(status_code=404, detail="Event not found")
     if event.is_finished:
         raise HTTPException(status_code=423, detail="Event is finished")

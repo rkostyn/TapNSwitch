@@ -208,7 +208,7 @@
             >{{ option.label }}</button>
           </div>
           <p class="type-hint">
-            <template v-if="eventType === 'tournament'">Swiss by default, with matches dealt onto the group's lanes.</template>
+            <template v-if="eventType === 'tournament'">Swiss by default.</template>
             <template v-else>Everyday floor group, round robin by default.</template>
           </p>
 

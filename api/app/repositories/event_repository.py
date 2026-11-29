@@ -15,7 +15,6 @@ from app.services.event_filters import (
     merge_mongo_filters,
 )
 from app.services.roster_edits import active_names
-from app.settings import get_settings
 from app.venue import suggested_arena_count
 
 logger = get_logger(__name__)
@@ -38,12 +37,8 @@ def event_type_condition(event_type: EventType) -> dict:
 
 
 def owner_condition(owner: str) -> dict:
-    """Query condition for the events that belong to ``owner``, including
-    events stored before events had owners (see ``legacy_owner``)."""
-    legacy: list[dict] = [{"created_by": owner, "source": {"$ne": "checkfront"}}]
-    if owner == get_settings().checkfront_owner:
-        legacy.append({"source": "checkfront"})
-    return {"$or": [{"owner": owner}, {"$and": [{"owner": None}, {"$or": legacy}]}]}
+    """Query condition for the events that belong to the user ``owner`` (an id)."""
+    return {"owner": owner}
 
 
 def _scoped(owner: str | None) -> list[dict]:

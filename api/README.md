@@ -58,19 +58,25 @@ All variables are read through one `Settings` class in `app/settings.py` (pydant
 
 ## Venue accounts
 
-A user is a venue account (Baltimore, Durham, ...), not a thrower. Each account owns:
+A user is a venue account (Baltimore, Durham, ...), not a thrower. Accounts are identified by `user_id` (a UUID): tokens, event owners, floors and lane links all use it, so an account can be renamed (admin panel) without losing anything. On startup, events and lane links stored with a user *name* as owner are rewritten to the id; Checkfront events stored before owners existed go to `CHECKFRONT_OWNER` (an event whose owner matches no user is logged and stays hidden).
 
-- **A floor:** the six colored arenas, two lanes each. Its events, lane board and arena assignments are its own, so two venues can both use Red. Events stored before events had owners belong to their creator (Checkfront imports: to `CHECKFRONT_OWNER`).
+Each account owns:
+
+- **Its events.** Only the owning account can see or change an event, its matches, rounds and throws: any other account gets 404, as if it did not exist. Reading them needs a token too (`GET /event/{id}`, `/match/...`, `/round/...`, `/throw/...`; throw search needs a `match_id`, `round_id` or `event_id`). A match outside any event belongs to whoever created it. Only lane TVs and the tournament board are public.
+- **A floor:** its colored arenas and their lanes, starting from the Baltimore layout (6 arenas, 2 lanes each) and edited under **Settings** in the app (`/floor` routes below). An arena that an open group is on cannot be removed or have lanes added or removed until the group moves or closes; an arena keeps at least one lane.
 - **Checkfront credentials,** set from the admin panel: API URL, key and secret (encrypted with `SECRETS_KEY`), optional thrower field keys, and a generated webhook key. Its webhook is `POST /integrations/checkfront/webhook/{user_id}` with the key in `X-Checkfront-Webhook-Key`; the background sync pulls every account that has credentials.
-- **Lane TV links:** every lane has a UUID. A TV opens `{APP_URL}/#/tv/{lane_uuid}` and stays on that lane; the admin panel lists, copies and regenerates them (the old link then stops working).
+- **Lane TV links:** every lane has a UUID. A TV opens `{APP_URL}/#/tv/{lane_uuid}` and stays on that lane. Links are listed, copied and replaced under Settings and in the admin panel; removing a lane or replacing its link retires the old one.
+- **A lane TV timeout** (`tv_idle_minutes`, default 60, `0` = never): a TV goes back to "Waiting for match" once its lane has had no new score for that long.
 
-The admin panel's user page also sets the password (which signs the account out everywhere), the venue name, admin access and disabled state, and has **sign out everywhere**. Tokens carry the account's sign-out epoch, so bumping it ends every token at once.
+The admin panel's user page also sets the password (which signs the account out everywhere), the venue name and TV timeout, admin access and disabled state, and has **sign out everywhere**. Tokens carry the account's sign-out epoch, so bumping it ends every token at once.
 
-## Lane TVs and the tournament board
+## Lanes, lane TVs and the tournament board
 
-The scoring iPad publishes the live match to its lane with `PUT /tv/lane/{lane_id}`: the lane a tournament match was dealt onto, otherwise the lane picked for that device on the scoreboard. A lane TV listens on `GET /tv/{lane_uuid}/stream` (server-sent events: the lane's state each time it changes, a keep-alive comment every 15 s, and `event: gone` once the link is regenerated). The state includes the next match on the lane: the first open match dealt onto it, or for everyday groups whose matches are not dealt onto lanes, the group's upcoming matches shared out across its lanes in order. If a reverse proxy sits in front of the API, turn off response buffering for `/tv/` (the API sends `X-Accel-Buffering: no` for nginx).
+When a group is put on one or more arenas, its matches not yet started are dealt round those arenas' lanes in the order they will be played (group stage first, then the bracket round by round; late throwers' matches last). They are dealt again when the schedule changes (generation, late entries, the bracket) or the group moves; a match open on a device keeps its lane. Each lane therefore has a fixed queue, and "next on this lane" is the first match in it.
 
-`GET /event/{event_id}/board` (public) is the tournament board: each of the event's lanes with the match on it and the one on deck, plus standings (live from the scores until swiss scores are generated). The app shows it at `/#/board/{event_id}`. Tournament brackets are dealt onto the event's lanes like the swiss stage.
+The scoring iPad publishes the live match to its lane with `PUT /tv/lane/{lane_id}`: the lane the match was dealt onto, otherwise the lane picked for that device on the scoreboard. A lane TV listens on `GET /tv/{lane_uuid}/stream` (server-sent events: the lane's state each time it changes, a keep-alive comment every 15 s, and `event: gone` once the link is replaced or the lane removed). `live` is null, and the TV shows "Waiting for match", when nothing is published or the score has not changed for the account's TV timeout. If a reverse proxy sits in front of the API, turn off response buffering for `/tv/` (the API sends `X-Accel-Buffering: no` for nginx).
+
+`GET /event/{event_id}/board` (public, so anyone can open it on a phone) is the tournament board: each of the event's lanes with the match on it and the one on deck, plus standings (live from the scores until swiss scores are generated). The app shows it at `/#/board/{event_id}`.
 
 ## Event types
 
@@ -139,7 +145,7 @@ Login and register expect `credentials` as a base64-encoded `username:password` 
 | Method | Path | Auth | Description |
 |---|---|---|---|
 | `POST` | `/event` | Yes | Create an event |
-| `GET` | `/event/{event_id}` | No | Get event by ID |
+| `GET` | `/event/{event_id}` | Yes | Get event by ID (owning account only) |
 | `DELETE` | `/event/{event_id}` | Yes | Delete event |
 | `POST` | `/event/{event_id}/lock` | Yes | Lock event |
 | `POST` | `/event/{event_id}/unlock` | Yes | Unlock event |
@@ -187,10 +193,16 @@ Login and register expect `credentials` as a base64-encoded `username:password` 
 
 | Method | Path | Auth | Description |
 |---|---|---|---|
-| `GET` | `/venue` | No | Static floor layout: `{"venue", "arenas": [{"arena_id", "name", "color", "text_color", "lanes": [{"lane_id", "label"}]}]}` |
+| `GET` | `/venue` | No | The default floor layout (signed-out screens): `{"venue", "arenas": [{"arena_id", "name", "color", "text_color", "lanes": [{"lane_id", "label"}]}]}` |
 | `GET` | `/lanes` | Yes | The caller's lane board: arenas with the group on each, plus waiting groups |
 | `PUT` | `/event/{event_id}/arenas` | Yes | Put a group on one or more arenas |
-| `GET` | `/lanes/links` | Yes | The caller's lanes with their TV link UUIDs |
+| `GET` | `/account` · `PUT` `/account` | Yes | The caller's settings: venue name, TV timeout (`tv_idle_minutes`, 0–1440) |
+| `GET` | `/floor` | Yes | The caller's arenas and lanes, each lane with its TV link UUID |
+| `POST` | `/floor/arenas` | Yes | Add an arena: `{"name", "color": "#rrggbb", "lanes": 1-8}` |
+| `PATCH` / `DELETE` | `/floor/arenas/{arena_id}` | Yes | Rename / recolor, or remove an arena |
+| `POST` | `/floor/arenas/{arena_id}/lanes` | Yes | Add a lane |
+| `DELETE` | `/floor/lanes/{lane_id}` | Yes | Remove a lane |
+| `POST` | `/floor/lanes/{lane_id}/regenerate` | Yes | Replace a lane's TV link |
 | `GET` | `/lanes/{lane_id}/state` | Yes | A lane of the caller's floor: live match and next match |
 | `PUT` / `DELETE` | `/tv/lane/{lane_id}` | Yes | Publish / clear the live match on a lane |
 | `GET` | `/tv/{lane_uuid}` | No | A lane TV's state (fallback for clients without server-sent events) |
@@ -220,7 +232,7 @@ python create_admin_user.py --username admin --email admin@example.com
 ## Code Layout
 
 - `app/routes/` parses input, calls a service or repository, and turns errors into HTTP responses. Services raise the domain errors in `app/services/errors.py`; `app/routes/errors.py` maps them to status codes.
-- `app/services/` holds the logic: `tournament.py` (pure pairing, standings, brackets), `event_stages.py` (swiss schedule, late entries, standings and bracket for an event), `match_guards.py` (checks before scoring a match), `roster.py` and `roster_edits.py` (thrower edits and what they do to matches), `cascade.py` (deleting an event or match with its children), `lanes.py` (lane board, arena assignment, venue layout), `floors.py` (lane TV links), `lane_status.py` (live and next match per lane), `event_board.py` (tournament board), `checkfront_accounts.py` (per-account Checkfront credentials).
+- `app/services/` holds the logic: `tournament.py` (pure pairing, standings, brackets), `event_stages.py` (swiss schedule, late entries, standings and bracket for an event), `match_guards.py` (checks before scoring a match), `roster.py` and `roster_edits.py` (thrower edits and what they do to matches), `cascade.py` (deleting an event or match with its children), `lanes.py` (lane board, arena assignment, venue layout), `floors.py` (each account's floor and lane TV links), `lane_dealing.py` (dealing matches onto lanes), `access.py` (which account may touch an event), `lane_status.py` (live and next match per lane), `event_board.py` (tournament board), `checkfront_accounts.py` (per-account Checkfront credentials).
 - `app/repositories/` talks to MongoDB, one class per collection; `documents.py` is the single builder for new event and match documents.
 - `app/settings.py` reads the environment; `app/db/mongo.py` defines `DB_NAME`.
 

@@ -1,11 +1,13 @@
 from app.integrations.checkfront.models import CheckfrontBooking
 from app.logger import get_logger
 from app.models.event import Event, EventCreate
+from app.models.floor import Floor
 from app.repositories.event_repository import EventRepository
 from app.services.event_filters import is_placeholder_event_doc
+from app.services.floors import get_floor
 from app.services.roster_edits import merge_imported
 from app.settings import get_settings
-from app.venue import guess_arena_ids, suggested_arena_count
+from app.venue import default_floor, suggested_arena_count
 
 logger = get_logger(__name__)
 
@@ -20,17 +22,19 @@ def _group_mode() -> str:
     return get_settings().checkfront_group_mode
 
 
-def _lane_hints(booking: CheckfrontBooking, players: list[str]) -> dict:
+def _lane_hints(booking: CheckfrontBooking, players: list[str], floor: Floor | None = None) -> dict:
     size = max(booking.qty, len(players))
     return {
         "checkfront_item_skus": booking.item_skus,
         "checkfront_qty": booking.qty,
         "suggested_arena_count": suggested_arena_count(size),
-        "suggested_arena_ids": guess_arena_ids(*booking.item_skus, booking.event_name),
+        "suggested_arena_ids": (floor or default_floor()).guess(*booking.item_skus, booking.event_name),
     }
 
 
-async def _update_imported(repo: EventRepository, event: Event, booking: CheckfrontBooking, fields: dict) -> Event | None:
+async def _update_imported(
+    repo: EventRepository, event: Event, booking: CheckfrontBooking, fields: dict, floor: Floor | None
+) -> Event | None:
     """Merge the booking's names into the roster, then store ``fields`` and
     lane hints sized for the result."""
     merged = await repo.update_roster(
@@ -38,7 +42,7 @@ async def _update_imported(repo: EventRepository, event: Event, booking: Checkfr
     )
     if not merged:
         return None
-    return await repo.update_event_fields(event.event_id, {**fields, **_lane_hints(booking, merged.players)})
+    return await repo.update_event_fields(event.event_id, {**fields, **_lane_hints(booking, merged.players, floor)})
 
 
 def is_placeholder_booking(booking: CheckfrontBooking) -> bool:
@@ -55,6 +59,7 @@ async def sync_checkfront_booking(
 ) -> Event | None:
     """Create or update the event for a booking on ``owner``'s floor (None: the
     legacy CHECKFRONT_OWNER, unscoped lookups)."""
+    floor = await get_floor(repo.mongo_client, owner) if owner else None
     if is_placeholder_booking(booking):
         logger.info("Skipping Checkfront booking %s: placeholder item", booking.code)
         return None
@@ -80,14 +85,14 @@ async def sync_checkfront_booking(
             }
             if booking.start_date:
                 fields["start_timestamp"] = booking.start_date
-            return await _update_imported(repo, existing, booking, fields)
+            return await _update_imported(repo, existing, booking, fields, floor)
 
         event_create = EventCreate(
             event_name=booking.event_name,
             players=players,
             start_timestamp=booking.start_date,
         )
-        hints = _lane_hints(booking, players)
+        hints = _lane_hints(booking, players, floor)
         return await repo.create_checkfront_event(
             event_create,
             booking_id=booking.booking_id,
@@ -113,7 +118,7 @@ async def sync_checkfront_booking(
                 "event_name": booking.event_name,
                 "checkfront_booking_ids": booking_ids,
                 "checkfront_booking_code": booking.code,
-            })
+            }, floor)
 
     existing = await repo.get_event_by_checkfront_booking_id(booking.booking_id, owner)
     if existing:
@@ -122,14 +127,14 @@ async def sync_checkfront_booking(
         return await _update_imported(repo, existing, booking, {
             "event_name": booking.event_name,
             "checkfront_booking_code": booking.code,
-        })
+        }, floor)
 
     event_create = EventCreate(
         event_name=booking.event_name,
         players=players,
         start_timestamp=booking.start_date,
     )
-    hints = _lane_hints(booking, players)
+    hints = _lane_hints(booking, players, floor)
     return await repo.create_checkfront_event(
         event_create,
         booking_id=booking.booking_id,

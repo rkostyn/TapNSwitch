@@ -37,13 +37,13 @@ def test_create_round_unauthenticated(client, auth_token):
 def test_get_round(client, auth_token):
     match_id = make_match(client, auth_token)
     round_id = client.post("/round", json={**ROUND_PAYLOAD, "match_id": match_id}, headers=auth_headers(auth_token)).json()["round_id"]
-    response = client.get(f"/round/{round_id}")
+    response = client.get(f"/round/{round_id}", headers={"Authorization": f"Bearer {auth_token}"})
     assert response.status_code == 200
     assert response.json()["round_id"] == round_id
 
 
-def test_get_round_not_found(client):
-    response = client.get("/round/nonexistent-round-id")
+def test_get_round_not_found(client, auth_token):
+    response = client.get("/round/nonexistent-round-id", headers={"Authorization": f"Bearer {auth_token}"})
     assert response.status_code == 404
 
 
@@ -52,7 +52,7 @@ def test_get_rounds_by_match(client, auth_token):
     client.post("/round", json={**ROUND_PAYLOAD, "match_id": match_id, "sequence": 1}, headers=auth_headers(auth_token))
     client.post("/round", json={**ROUND_PAYLOAD, "match_id": match_id, "sequence": 2}, headers=auth_headers(auth_token))
     client.post("/round", json={**ROUND_PAYLOAD, "match_id": match_id, "sequence": 3}, headers=auth_headers(auth_token))
-    response = client.get(f"/round/match/{match_id}")
+    response = client.get(f"/round/match/{match_id}", headers={"Authorization": f"Bearer {auth_token}"})
     assert response.status_code == 200
     data = response.json()
     assert len(data) == 3
@@ -66,7 +66,7 @@ def test_lock_round(client, auth_token):
     assert response.status_code == 200
     data = response.json()
     assert data["is_locked"] is True
-    assert data["locked_by"] == "testuser"
+    assert data["locked_by"] == "test-user-id-fixed"
     assert data["locked_at"] is not None
 
 
@@ -153,7 +153,7 @@ def test_delete_round(client, auth_token):
     round_id = client.post("/round", json={**ROUND_PAYLOAD, "match_id": match_id}, headers=auth_headers(auth_token)).json()["round_id"]
     response = client.delete(f"/round/{round_id}", headers=auth_headers(auth_token))
     assert response.status_code == 204
-    assert client.get(f"/round/{round_id}").status_code == 404
+    assert client.get(f"/round/{round_id}", headers={"Authorization": f"Bearer {auth_token}"}).status_code == 404
 
 
 def test_delete_round_not_found(client, auth_token):

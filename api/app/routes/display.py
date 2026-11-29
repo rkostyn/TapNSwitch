@@ -10,8 +10,8 @@ from fastapi.responses import StreamingResponse
 from app.db.mongo import MongoClient
 from app.db.redis import RedisClient
 from app.dependencies import get_current_user, get_mongo_client, get_redis_client, rate_limit
-from app.services.floors import ALL_LANE_IDS, lane_links, resolve_lane
-from app.services.lane_status import SNAPSHOT_TTL_SECONDS, lane_state, snapshot_key
+from app.services.floors import get_floor, resolve_lane
+from app.services.lane_status import SNAPSHOT_TTL_SECONDS, lane_state, snapshot_key, stamp_snapshot
 
 router = APIRouter(tags=["Display"])
 
@@ -21,8 +21,8 @@ STREAM_HEARTBEAT_SECONDS = 15.0
 MAX_SNAPSHOT_BYTES = 32_000
 
 
-def _check_lane(lane_id: str) -> None:
-    if lane_id not in ALL_LANE_IDS:
+async def _check_lane(mongo_client: MongoClient, owner: str, lane_id: str) -> None:
+    if not (await get_floor(mongo_client, owner)).lane(lane_id):
         raise HTTPException(status_code=404, detail="Unknown lane")
 
 
@@ -31,13 +31,18 @@ async def publish_lane(
     lane_id: str,
     snapshot: dict = Body(...),
     current_user: str = Depends(get_current_user),
+    mongo_client: MongoClient = Depends(get_mongo_client),
     redis_client: RedisClient = Depends(get_redis_client),
 ):
-    """The scoring iPad publishes the match on its lane."""
-    _check_lane(lane_id)
+    """The scoring iPad publishes the match on its lane. The lane's TV falls
+    back to "waiting for match" once the score stops changing for the
+    account's TV timeout."""
+    await _check_lane(mongo_client, current_user, lane_id)
     if len(json.dumps(snapshot)) > MAX_SNAPSHOT_BYTES:
         raise HTTPException(status_code=413, detail="Snapshot too large")
-    await redis_client.set(snapshot_key(current_user, lane_id), snapshot, expire=SNAPSHOT_TTL_SECONDS)
+    key = snapshot_key(current_user, lane_id)
+    stored = stamp_snapshot(snapshot, await redis_client.get(key))
+    await redis_client.set(key, stored, expire=SNAPSHOT_TTL_SECONDS)
     return {"ok": True}
 
 
@@ -45,19 +50,11 @@ async def publish_lane(
 async def clear_lane(
     lane_id: str,
     current_user: str = Depends(get_current_user),
+    mongo_client: MongoClient = Depends(get_mongo_client),
     redis_client: RedisClient = Depends(get_redis_client),
 ):
-    _check_lane(lane_id)
+    await _check_lane(mongo_client, current_user, lane_id)
     await redis_client.delete(snapshot_key(current_user, lane_id))
-
-
-@router.get("/lanes/links")
-async def get_lane_links(
-    current_user: str = Depends(get_current_user),
-    mongo_client: MongoClient = Depends(get_mongo_client),
-):
-    """The TV link (UUID) of every lane on the caller's floor."""
-    return await lane_links(mongo_client, current_user)
 
 
 @router.get("/lanes/{lane_id}/state")
@@ -68,7 +65,7 @@ async def get_own_lane_state(
     redis_client: RedisClient = Depends(get_redis_client),
 ):
     """A lane of the caller's floor: what is on it and what is next (scoreboard)."""
-    _check_lane(lane_id)
+    await _check_lane(mongo_client, current_user, lane_id)
     return await lane_state(mongo_client, redis_client, current_user, lane_id)
 
 

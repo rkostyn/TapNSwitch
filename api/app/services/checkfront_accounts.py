@@ -17,7 +17,7 @@ from app.settings import get_settings
 
 @dataclass
 class CheckfrontAccount:
-    owner: str
+    owner: str  # user id
     api_url: str = ""
     api_key: str = ""
     api_secret: str = ""
@@ -30,12 +30,18 @@ class CheckfrontAccount:
         return bool(self.api_url and self.api_key and self.api_secret)
 
 
-def _env_account(owner: str) -> CheckfrontAccount | None:
+def is_checkfront_owner(doc: dict) -> bool:
+    """Whether CHECKFRONT_OWNER (a user name or id) names this user."""
+    owner = get_settings().checkfront_owner
+    return bool(owner) and owner in (doc.get("user_name"), doc.get("user_id"))
+
+
+def _env_account(doc: dict) -> CheckfrontAccount | None:
     settings = get_settings()
-    if not owner or owner != settings.checkfront_owner:
+    if not is_checkfront_owner(doc):
         return None
     account = CheckfrontAccount(
-        owner=owner,
+        owner=doc["user_id"],
         api_url=settings.checkfront_api_url.rstrip("/"),
         api_key=settings.checkfront_api_key,
         api_secret=settings.checkfront_api_secret,
@@ -49,9 +55,9 @@ def _env_account(owner: str) -> CheckfrontAccount | None:
 def _from_doc(doc: dict) -> CheckfrontAccount | None:
     stored = doc.get("checkfront")
     if not stored:
-        return _env_account(doc["user_name"])
+        return _env_account(doc)
     return CheckfrontAccount(
-        owner=doc["user_name"],
+        owner=doc["user_id"],
         api_url=stored.get("api_url", ""),
         api_key=stored.get("api_key", ""),
         api_secret=decrypt(stored["api_secret"]) or "" if stored.get("api_secret") else "",
@@ -60,14 +66,17 @@ def _from_doc(doc: dict) -> CheckfrontAccount | None:
     )
 
 
-async def account_for(mongo_client: MongoClient, user_name: str) -> CheckfrontAccount | None:
-    doc = await UserRepository(mongo_client).get_user_doc_by_name(user_name)
-    if doc is None or doc.get("disabled"):
+async def checkfront_owner_id(mongo_client: MongoClient) -> str | None:
+    """The id of the CHECKFRONT_OWNER user, if one is set and exists."""
+    owner = get_settings().checkfront_owner
+    if not owner:
         return None
-    return _from_doc(doc)
+    repo = UserRepository(mongo_client)
+    doc = await repo.get_user_doc_by_name(owner) or await repo.get_user_doc(owner)
+    return doc["user_id"] if doc else None
 
 
-async def account_for_user_id(mongo_client: MongoClient, user_id: str) -> CheckfrontAccount | None:
+async def account_for(mongo_client: MongoClient, user_id: str) -> CheckfrontAccount | None:
     doc = await UserRepository(mongo_client).get_user_doc(user_id)
     if doc is None or doc.get("disabled"):
         return None
@@ -78,7 +87,7 @@ async def pollable_accounts(mongo_client: MongoClient) -> list[CheckfrontAccount
     """Every enabled account with API credentials, for the background sync."""
     repo = UserRepository(mongo_client)
     accounts = [_from_doc(doc) for doc in await repo.users_with_checkfront() if not doc.get("disabled")]
-    owner = get_settings().checkfront_owner
+    owner = await checkfront_owner_id(mongo_client)
     if owner and all(a.owner != owner for a in accounts):
         accounts.append(await account_for(mongo_client, owner))
     return [a for a in accounts if a and a.api_configured]

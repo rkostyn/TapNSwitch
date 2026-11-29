@@ -12,10 +12,17 @@ from pydantic import BaseModel, Field
 
 from app.db.mongo import DB_NAME
 from app.db.redis import RedisClient
-from app.dependencies import create_access_token, get_mongo_client, get_redis_client, revoke_user_tokens
+from app.dependencies import (
+    create_access_token,
+    get_mongo_client,
+    get_redis_client,
+    resolve_subject,
+    revoke_user_tokens,
+)
 from app.integrations.checkfront.client import CheckfrontApiClient, CheckfrontApiError
 from app.logger import get_logger
 from app.models.event import EventCreate
+from app.models.floor import AccountUpdate
 from app.models.match import MatchCreate
 from app.models.player import PlayerCreate
 from app.models.round import RoundCreate
@@ -27,8 +34,10 @@ from app.repositories.player_repository import PlayerRepository
 from app.repositories.round_repository import RoundRepository
 from app.repositories.throw_repository import ThrowRepository
 from app.repositories.user_repository import UserRepository
+from app.routes.account import update_account
 from app.services import cascade, checkfront_accounts
-from app.services.floors import ALL_LANE_IDS, delete_floor, lane_links, regenerate_lane
+from app.services.floors import delete_floor, get_floor, regenerate_lane
+from app.services.lane_status import tv_idle_minutes
 from app.settings import get_settings
 from app.templates import templates
 
@@ -38,11 +47,13 @@ _COOKIE_NAME = "admin_session"
 _ADMIN_TOKEN_PREFIX = "auth:admin_token"
 
 
-async def _get_admin_user(request: Request, redis_client: RedisClient) -> str | None:
+async def _get_admin_user(request: Request, redis_client: RedisClient, mongo_client) -> str | None:
+    """The signed-in admin's user id."""
     token = request.cookies.get(_COOKIE_NAME)
     if not token:
         return None
-    return await redis_client.get(f"{_ADMIN_TOKEN_PREFIX}:{hashlib.sha256(token.encode()).hexdigest()}")
+    stored = await redis_client.get(f"{_ADMIN_TOKEN_PREFIX}:{hashlib.sha256(token.encode()).hexdigest()}")
+    return await resolve_subject(stored, mongo_client) if stored else None
 
 
 class AdminLoginRequired(Exception):
@@ -54,20 +65,24 @@ async def admin_login_redirect(request: Request, exc: AdminLoginRequired) -> Red
 
 
 async def require_admin_page(
-    request: Request, redis_client: RedisClient = Depends(get_redis_client)
+    request: Request,
+    redis_client: RedisClient = Depends(get_redis_client),
+    mongo_client=Depends(get_mongo_client),
 ) -> str:
     """Admin user for HTML pages; unauthenticated visitors go to the login page."""
-    user = await _get_admin_user(request, redis_client)
+    user = await _get_admin_user(request, redis_client, mongo_client)
     if not user:
         raise AdminLoginRequired()
     return user
 
 
 async def require_admin_api(
-    request: Request, redis_client: RedisClient = Depends(get_redis_client)
+    request: Request,
+    redis_client: RedisClient = Depends(get_redis_client),
+    mongo_client=Depends(get_mongo_client),
 ) -> str:
     """Admin user for JSON endpoints; unauthenticated callers get 401."""
-    user = await _get_admin_user(request, redis_client)
+    user = await _get_admin_user(request, redis_client, mongo_client)
     if not user:
         raise HTTPException(status_code=401, detail="Unauthorized")
     return user
@@ -115,7 +130,8 @@ async def post_login(
 
     username, password = decoded.split(":", 1)
     repo = UserRepository(mongo_client)
-    if not await repo.verify_user(username, password):
+    user_id = await repo.verify_user_id(username, password)
+    if not user_id:
         logger.warning("Failed admin login attempt")
         return templates.TemplateResponse(
             request=request, name="admin/login.html", context={"error": "Invalid username or password"}
@@ -127,7 +143,7 @@ async def post_login(
             request=request, name="admin/login.html", context={"error": "Invalid username or password"}
         )
 
-    token = await create_access_token(subject=username, redis_client=redis_client, expires_seconds=3600, key_prefix=_ADMIN_TOKEN_PREFIX)
+    token = await create_access_token(subject=user_id, redis_client=redis_client, expires_seconds=3600, key_prefix=_ADMIN_TOKEN_PREFIX)
     logger.info("Admin login successful for %s", username)
     response = RedirectResponse(url="/admin/", status_code=302)
     response.set_cookie(_COOKIE_NAME, token, httponly=True, samesite="strict", secure=True)
@@ -166,7 +182,8 @@ _PATCH_ALLOWLIST: dict[str, set[str]] = {
     "throws":  {"match_id", "round_id", "player_id", "event_id", "venue_id", "points", "clutch_called", "is_premier", "is_drop", "timestamp"},
     "players": {"player_name", "user_id"},
     # user_name is not editable: events and lanes belong to it
-    "users":   {"email", "venue_name"},
+    # Events, floors and tokens refer to users by id, so the name can change
+    "users":   {"user_name", "email", "venue_name"},
 }
 
 _REPO_DELETE = {
@@ -328,6 +345,12 @@ async def patch_admin_doc(
     existing = await db_collection.find_one({id_field: doc_id}, {"_id": 0})
     if not existing:
         return JSONResponse(status_code=404, content={"detail": "Document not found"})
+    if collection == "users" and "user_name" in body:
+        name = str(body["user_name"] or "").strip()
+        clash = await db_collection.find_one({"user_name": name}, {"_id": 0, "user_id": 1})
+        if not name or (clash and clash["user_id"] != doc_id):
+            return JSONResponse(status_code=409, content={"detail": "That user name is taken"})
+        body["user_name"] = name
 
     # Coerce ISO strings back to datetime for fields that were originally datetimes
     for key, value in body.items():
@@ -412,7 +435,7 @@ async def _delete_user(mongo_client, user_id: str) -> bool:
     doc = await repo.get_user_doc(user_id)
     if not doc or not await repo.delete_user(UserDelete(user_id=user_id, user_name=doc["user_name"], email=doc.get("email") or "")):
         return False
-    await delete_floor(mongo_client, doc["user_name"])
+    await delete_floor(mongo_client, user_id)
     return True
 
 
@@ -425,12 +448,17 @@ async def _user_admin_context(mongo_client, user_id: str) -> dict:
     repo = UserRepository(mongo_client)
     collection = await mongo_client.get_collection(DB_NAME, "users")
     full = await collection.find_one({"user_id": user_id}, {"_id": 0, "password_hash": 0})
-    links = await lane_links(mongo_client, full["user_name"])
+    floor = await get_floor(mongo_client, user_id)
+    links = [
+        {"lane_id": lane.lane_id, "lane_uuid": lane.lane_uuid, "label": f"{arena.name} · {lane.label}"}
+        for arena in floor.arenas for lane in arena.lanes
+    ]
     return {
         "user_name": full["user_name"],
         "venue_name": full.get("venue_name") or "",
         "is_admin": bool(full.get("is_admin")),
         "disabled": bool(full.get("disabled")),
+        "tv_idle_minutes": await tv_idle_minutes(mongo_client, user_id),
         "checkfront": checkfront_accounts.summary(full),
         "webhook_path": f"/integrations/checkfront/webhook/{user_id}",
         "lanes": [{**link, "url": _app_link(f"/tv/{link['lane_uuid']}")} for link in links],
@@ -457,6 +485,7 @@ class FlagsSet(BaseModel):
 
 class VenueSet(BaseModel):
     venue_name: str = Field(max_length=128)
+    tv_idle_minutes: int | None = Field(default=None, ge=0, le=1440)
 
 
 class CheckfrontSet(BaseModel):
@@ -478,7 +507,7 @@ async def admin_set_password(
     doc = await _user_doc_or_404(mongo_client, user_id)
     await UserRepository(mongo_client).set_password(user_id, body.password)
     # A new password ends the sessions signed in with the old one
-    await revoke_user_tokens(doc["user_name"], redis_client)
+    await revoke_user_tokens(user_id, redis_client)
     logger.info("Admin set the password for %s", doc["user_name"])
     return {"ok": True}
 
@@ -494,7 +523,7 @@ async def admin_set_flags(
     repo = UserRepository(mongo_client)
     doc = await _user_doc_or_404(mongo_client, user_id)
     losing_admin = doc.get("is_admin") and not doc.get("disabled") and (body.is_admin is False or body.disabled is True)
-    if losing_admin and doc["user_name"] == admin_user:
+    if losing_admin and user_id == admin_user:
         raise HTTPException(status_code=409, detail="You cannot remove your own admin access")
     if losing_admin and await repo.count_active_admins() <= 1:
         raise HTTPException(status_code=409, detail="This is the last admin")
@@ -502,7 +531,7 @@ async def admin_set_flags(
     if fields:
         await repo.update_fields(user_id, fields)
     if body.disabled:
-        await revoke_user_tokens(doc["user_name"], redis_client)
+        await revoke_user_tokens(user_id, redis_client)
     logger.info("Admin %s set %s on %s", admin_user, fields, doc["user_name"])
     return {"ok": True}
 
@@ -514,8 +543,8 @@ async def admin_sign_out_everywhere(
     mongo_client=Depends(get_mongo_client),
     redis_client: RedisClient = Depends(get_redis_client),
 ):
-    doc = await _user_doc_or_404(mongo_client, user_id)
-    await revoke_user_tokens(doc["user_name"], redis_client)
+    await _user_doc_or_404(mongo_client, user_id)
+    await revoke_user_tokens(user_id, redis_client)
     return {"ok": True}
 
 
@@ -527,12 +556,7 @@ async def admin_set_venue(
     mongo_client=Depends(get_mongo_client),
 ):
     await _user_doc_or_404(mongo_client, user_id)
-    name = body.venue_name.strip()
-    repo = UserRepository(mongo_client)
-    if name:
-        await repo.update_fields(user_id, {"venue_name": name})
-    else:
-        await repo.update_fields(user_id, {}, unset=("venue_name",))
+    await update_account(mongo_client, user_id, AccountUpdate(**body.model_dump()))
     return {"ok": True}
 
 
@@ -566,7 +590,7 @@ async def admin_test_checkfront(
     mongo_client=Depends(get_mongo_client),
 ):
     """Try the stored credentials by listing today's bookings."""
-    account = await checkfront_accounts.account_for_user_id(mongo_client, user_id)
+    account = await checkfront_accounts.account_for(mongo_client, user_id)
     client = CheckfrontApiClient.from_account(account)
     if client is None:
         raise HTTPException(status_code=409, detail="No Checkfront API credentials stored")
@@ -585,8 +609,6 @@ async def admin_regenerate_lane(
     mongo_client=Depends(get_mongo_client),
 ):
     """Give a lane a new TV link; the old link stops working."""
-    doc = await _user_doc_or_404(mongo_client, user_id)
-    if lane_id not in ALL_LANE_IDS:
-        raise HTTPException(status_code=404, detail="Unknown lane")
-    lane_uuid = await regenerate_lane(mongo_client, doc["user_name"], lane_id)
+    await _user_doc_or_404(mongo_client, user_id)
+    lane_uuid = await regenerate_lane(mongo_client, user_id, lane_id)
     return {"lane_uuid": lane_uuid, "url": _app_link(f"/tv/{lane_uuid}")}

@@ -10,7 +10,10 @@ This app should be written with IPad's in mind.
 ## Admin
 
 A user is a venue account (e.g. Baltimore, Durham), not a thrower (users != players).
+  - Users are identified by UUID, so they can be renamed. Events, floors and lane links belong to the user id.
   - Each user owns a floor (its events, lanes, and lane TV links) and its own Checkfront credentials, which may be absent.
+  - Events are locked to their user: no other user can see or change them, their matches, rounds or throws. Only lane TVs and tournament boards are public.
+  - Each user creates and removes its own arenas and lanes under Settings in the app, and sets its lane TV timeout there.
   - The admin panel can set a user's password, venue name, admin access, disabled state, Checkfront credentials, sign them out everywhere, and list/copy/regenerate their lane TV links.
 
 When a user puts in the wrong password and the API returns a 401, notify them of the password being wrong.
@@ -28,6 +31,8 @@ As a user I want a TV scoreboard that shows only the match (names on the correct
   - A lane TV is a deep link locked to one lane by the lane's UUID (`/#/tv/{lane uuid}`); it waits for the API to push the lane's state.
   - TV mode has its own style, legible from 10-15 ft: the score only, no scoring buttons.
   - Both the TV and the scoring screen show the next match on that lane.
+  - When a group is put on one or more colors, its matches are dealt onto those lanes, so each lane has a fixed queue.
+  - With nothing being thrown, the TV shows "Waiting for match"; it goes back to that after the user's TV timeout (default an hour) without a score.
   - The scoring iPad publishes to the lane its tournament match was dealt onto, otherwise to the lane picked for that device.
 As a user I want the ability to add player to an event. 
 As a user I want to mark throwers as “late”, delaying the games until later.
@@ -104,4 +109,5 @@ As a coach I want to assign players from that bracket onto Baltimore lanes.
 As a coach I want to score those tournament matches on the assigned lanes.
 As a coach I want the floor view to show which bracket match is on which color.
 As a coach I want a deep link per tournament showing who is on deck on each lane, plus standings (`/#/board/{event id}`).
+  - Anyone can open the board link (e.g. on their phone); it is the event id and needs no sign in.
   - Bracket matches are dealt onto the event's lanes like the swiss stage.

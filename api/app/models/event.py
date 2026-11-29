@@ -7,16 +7,6 @@ EventType = Literal["standard", "tournament"]
 PairingStyle = Literal["round_robin", "swiss"]
 
 
-def legacy_owner(doc: dict) -> Optional[str]:
-    """Owner of an event stored before events had owners: its creator, or for a
-    Checkfront import, the CHECKFRONT_OWNER user."""
-    from app.settings import get_settings
-
-    if doc.get("source") == "checkfront":
-        return get_settings().checkfront_owner or None
-    return doc.get("created_by")
-
-
 def default_pairing_style(event_type: Optional[str]) -> PairingStyle:
     """Tournament events default to swiss; standard (everyday) events to round robin."""
     return "swiss" if event_type == "tournament" else "round_robin"
@@ -89,7 +79,8 @@ class Event(BaseModel):
     roster_version: Optional[int] = None
     late_players: list[str] = []  # player ids
     created_by: Optional[str] = None
-    # The user (venue account) the event belongs to: whose floor it is on
+    # The id of the user (venue account) the event belongs to: whose floor it
+    # is on. Only that account can see or change the event.
     owner: Optional[str] = None
     source: Literal["manual", "checkfront"] = "manual"
     checkfront_booking_id: Optional[str] = None
@@ -126,8 +117,6 @@ class Event(BaseModel):
             data = dict(data)
             if data.get("event_type") is None:
                 data["event_type"] = "standard"
-            if not data.get("owner"):
-                data["owner"] = legacy_owner(data)
             if data.get("pairing_style") is None:
                 data["pairing_style"] = default_pairing_style(data["event_type"])
             # Events stored before players had ids: their matches and throws
