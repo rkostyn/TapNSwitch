@@ -1,5 +1,5 @@
 <script setup lang="ts">
-  import { ref, computed, onMounted } from 'vue'
+  import { ref, computed, onMounted, nextTick } from 'vue'
   import { getEvents, createEvent, apiErrorMessage, type ApiEvent, type EventType } from '../api'
   import { EVENT_TYPE_OPTIONS, eventTypeOf } from '../eventType'
   import type { SelectMatchPayload } from '../match'
@@ -69,8 +69,20 @@
   const createLoading = ref(false)
   const createError = ref('')
 
+  function focusPlayer(index: number) {
+    nextTick(() => document.getElementById(`new-event-player-${index}`)?.focus())
+  }
+
   function addPlayer() {
     players.value.push('')
+    focusPlayer(players.value.length - 1)
+  }
+
+  // Tab out of the last, filled-in player box adds the next box and moves to it
+  function onPlayerTab(index: number, event: KeyboardEvent) {
+    if (event.shiftKey || index !== players.value.length - 1 || !players.value[index]?.trim()) return
+    event.preventDefault()
+    addPlayer()
   }
 
   function removePlayer(index: number) {
@@ -216,8 +228,10 @@
           <div class="player-list">
             <div v-for="(_, i) in players" :key="i" class="player-row">
               <input
+                :id="`new-event-player-${i}`"
                 class="modal-input player-input"
                 v-model="players[i]"
+                @keydown.tab="onPlayerTab(i, $event)"
                 :placeholder="`Player ${i + 1}`"
                 :disabled="createLoading"
               />
