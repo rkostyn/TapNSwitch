@@ -228,6 +228,13 @@
           <button v-else-if="roundComplete && !gameOver && !matchContext?.isFinished" class="next-round-btn" @click="nextRound">
             Round {{ currentRound }} complete — Start Round {{ currentRound + 1 }}
           </button>
+          <!-- An event match ends here too, in the Next Round button's place (hidden while drawn: the tie breaker comes first) -->
+          <button
+            v-else-if="gameOver && matchContext && !matchContext.isFinished && !tieUnresolved"
+            class="next-round-btn"
+            :disabled="finishing"
+            @click="finishEventMatch"
+          >{{ finishing ? 'Finishing…' : 'Finish Match' }}</button>
           <button v-else-if="gameOver && !matchContext && !tieUnresolved" class="new-game-btn" @click="emit('requestConfig')">
             {{ gameWinner ? `${gameWinner} wins — New Game` : 'New Game' }}
           </button>
@@ -252,10 +259,6 @@
     <div class="results-section">
       <button v-if="matchContext?.isFinished" class="new-game-btn" @click="backToEvent">
         Done Editing — Back to Event
-      </button>
-      <!-- Hidden while drawn: the tie breaker button above the score is the next step -->
-      <button v-else-if="gameOver && matchContext && !tieUnresolved" class="next-round-btn" :disabled="finishing" @click="finishEventMatch">
-        {{ finishing ? 'Finishing…' : 'Finish Match' }}
       </button>
       <div class="results-table-wrap">
         <table class="results-table">
