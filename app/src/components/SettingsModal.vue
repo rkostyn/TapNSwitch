@@ -251,13 +251,14 @@
             />
             <label class="modal-label" for="cf-fields">Thrower name fields (optional)</label>
             <input id="cf-fields" class="modal-input" v-model="cfFields" placeholder="Comma-separated Checkfront field keys" :disabled="busy" />
-            <div class="row wrap">
-              <button class="modal-submit" :disabled="busy" @click="saveCheckfront()">Save</button>
-              <button class="outline-pill-btn" :disabled="busy || !checkfront?.configured" @click="runCheckfrontTest">Test Connection</button>
-              <button class="outline-pill-btn" :disabled="busy || !checkfront?.has_webhook_key" @click="saveCheckfront(true)">New Webhook Key</button>
-              <button class="outline-pill-btn danger" :disabled="busy || !(checkfront?.configured || checkfront?.has_webhook_key)" @click="removeCheckfront">Remove</button>
-              <span v-if="cfResult" class="saved">{{ cfResult }}</span>
+            <!-- One size for all four -->
+            <div class="cf-actions">
+              <button class="cf-btn primary" :disabled="busy" @click="saveCheckfront()">Save</button>
+              <button class="cf-btn" :disabled="busy || !checkfront?.configured" @click="runCheckfrontTest">Test Connection</button>
+              <button class="cf-btn" :disabled="busy || !checkfront?.has_webhook_key" @click="saveCheckfront(true)">New Webhook Key</button>
+              <button class="cf-btn danger" :disabled="busy || !(checkfront?.configured || checkfront?.has_webhook_key)" @click="removeCheckfront">Remove</button>
             </div>
+            <span v-if="cfResult" class="saved">{{ cfResult }}</span>
             <div v-if="newWebhookKey" class="webhook-key">
               <strong>Webhook key:</strong> <code>{{ newWebhookKey }}</code>
               <span class="hint">Copy it into Checkfront now (header <code>X-Checkfront-Webhook-Key</code>). It won't be shown again.</span>
@@ -354,8 +355,32 @@
 
 .hint { margin: 0; font-size: 0.8rem; color: var(--color-muted); line-height: 1.4; }
 .row { display: flex; align-items: center; gap: 10px; }
-.row.wrap { flex-wrap: wrap; }
-.row .outline-pill-btn { font-size: 0.8rem; padding: 8px 14px; }
+.cf-actions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 8px;
+}
+
+.cf-btn {
+  min-height: var(--touch-min);
+  padding: 0 12px;
+  font: inherit;
+  font-size: 0.85rem;
+  font-weight: bold;
+  color: var(--color-purple);
+  background: transparent;
+  border: 1px solid var(--color-purple);
+  border-radius: var(--radius-md);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.cf-btn:hover:not(:disabled) { background: var(--color-purple-soft); }
+.cf-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+.cf-btn.primary { color: #fff; background: var(--color-purple-strong); border-color: var(--color-purple-strong); }
+.cf-btn.primary:hover:not(:disabled) { background: var(--color-purple-strong-hover); }
+.cf-btn.danger { color: #f87171; border-color: #f87171; }
+.cf-btn.danger:hover:not(:disabled) { background: #3b1212; }
 .hint.warn { color: #fbbf24; }
 .hint code, .webhook-key code { color: var(--color-text); overflow-wrap: anywhere; }
 
