@@ -1,0 +1,211 @@
+"""Swiss: paired a round at a time by match record; standings by record first."""
+import random
+import uuid
+from types import SimpleNamespace
+
+from app.services.swiss import had_bye, match_wins, pair_round, played_pairs, strength_of_bracket
+from app.services.tournament import GHOST_PLAYER_ID, compute_swiss_standings
+
+GHOST = GHOST_PLAYER_ID
+
+
+def _m(p1, p2, winner=None, finished=True, match_id=None):
+    return SimpleNamespace(
+        match_id=match_id or uuid.uuid4().hex, player_1_id=p1, player_2_id=p2,
+        winner_id=winner, is_finished=finished,
+    )
+
+
+def _everyone_once(pairs, players):
+    seen = [p for pair in pairs for p in pair if p != GHOST]
+    return sorted(seen) == sorted(players)
+
+
+# ---------------------------------------------------------------------------
+# Pairing
+# ---------------------------------------------------------------------------
+
+def test_round_one_is_random_and_everyone_plays_once():
+    players = [f"p{i}" for i in range(8)]
+    seen = set()
+    for seed in range(20):
+        pairs = pair_round(players, dict.fromkeys(players, 0.0), set(), set(), random.Random(seed))
+        assert len(pairs) == 4 and _everyone_once(pairs, players)
+        seen.add(frozenset(frozenset(p) for p in pairs))
+    assert len(seen) > 5  # not the same draw every time
+
+
+def test_odd_count_gives_one_bye():
+    players = ["a", "b", "c", "d", "e"]
+    pairs = pair_round(players, dict.fromkeys(players, 0.0), set(), set(), random.Random(1))
+    assert _everyone_once(pairs, players)
+    assert sum(GHOST in pair for pair in pairs) == 1
+
+
+def test_round_two_puts_winners_against_winners():
+    winners, losers = ["w1", "w2", "w3", "w4"], ["l1", "l2", "l3", "l4"]
+    wins = {**dict.fromkeys(winners, 1.0), **dict.fromkeys(losers, 0.0)}
+    played = {frozenset(p) for p in zip(winners, losers, strict=True)}
+    for seed in range(20):
+        pairs = pair_round(winners + losers, wins, played, set(), random.Random(seed))
+        assert all(wins[a] == wins[b] for a, b in pairs), pairs
+
+
+def test_round_three_keeps_two_and_oh_together():
+    wins = {"a": 2, "b": 2, "c": 1, "d": 1, "e": 1, "f": 1, "g": 0, "h": 0}
+    played = {frozenset(p) for p in [("a", "c"), ("b", "d"), ("e", "g"), ("f", "h"),
+                                     ("a", "e"), ("b", "f"), ("c", "g"), ("d", "h")]}
+    for seed in range(20):
+        pairs = pair_round(list(wins), wins, played, set(), random.Random(seed))
+        assert ("a", "b") in pairs or ("b", "a") in pairs
+        assert all(wins[x] == wins[y] for x, y in pairs)
+
+
+def test_an_odd_group_floats_to_the_closest_record():
+    wins = {"a": 2, "b": 1, "c": 1, "d": 1, "e": 0, "f": 0}
+    pairs = pair_round(list(wins), wins, set(), set(), random.Random(3))
+    partner = {x: y for pair in pairs for x, y in (pair, pair[::-1])}
+    assert wins[partner["a"]] == 1  # nobody else has 2; the next record down
+    # a-b, then the 1-0s and 0-1s among themselves: the least mismatch possible
+    assert sum(abs(wins[x] - wins[y]) for x, y in pairs) == 1
+
+
+def test_rematches_are_avoided_until_they_cannot_be():
+    wins = {"a": 1, "b": 1, "c": 0, "d": 0}
+    pairs = pair_round(list(wins), wins, {frozenset(("a", "b"))}, set(), random.Random(0))
+    assert frozenset(("a", "b")) not in {frozenset(p) for p in pairs}
+    # Two throwers can only meet again
+    assert pair_round(["a", "b"], {"a": 1, "b": 0}, {frozenset(("a", "b"))}, set()) in ([("a", "b")], [("b", "a")])
+
+
+def test_the_bye_goes_to_the_lowest_record_without_one():
+    wins = {"a": 1, "b": 1, "c": 0, "d": 0, "e": 0}
+    pairs = pair_round(list(wins), wins, set(), {"e"}, random.Random(0))
+    bye = next(p for p, q in pairs if q == GHOST)
+    assert bye in {"c", "d"}  # lowest record, and e already had one
+
+
+# ---------------------------------------------------------------------------
+# Records and standings
+# ---------------------------------------------------------------------------
+
+def test_records_count_byes_as_wins_and_draws_as_halves():
+    matches = [
+        _m("a", "b", "a"),                       # a wins
+        _m("c", GHOST, "c"),                     # c's bye: a win
+        _m("b", "d", None),                      # finished level: half each
+        _m("d", "e", "e", finished=False),       # not finished: nothing yet
+    ]
+    wins = match_wins(["a", "b", "c", "d", "e"], matches)
+    assert wins == {"a": 1, "b": 0.5, "c": 1, "d": 0.5, "e": 0}
+    assert had_bye(matches) == {"c"}
+    assert frozenset(("a", "b")) in played_pairs(matches)
+
+
+def test_strength_of_bracket_adds_up_opponents_wins():
+    matches = [_m("a", "b", "a"), _m("c", "d", "c"), _m("a", "c", "a"), _m("b", "d", "b")]
+    wins = match_wins("abcd", matches)  # a 2, b 1, c 1, d 0
+    assert strength_of_bracket("abcd", matches, wins) == {"a": 2, "b": 2, "c": 2, "d": 2}
+
+
+def _throw(player, match_id, round_id, points):
+    return SimpleNamespace(player_id=player, match_id=match_id, round_id=round_id, points=points)
+
+
+def test_standings_rank_match_wins_before_axe_points():
+    m1, m2 = _m("a", "b", "a", match_id="m1"), _m("c", "d", "c", match_id="m2")
+    throws = [
+        _throw("a", "m1", "r1", 3), _throw("b", "m1", "r1", 2),   # a wins on a low score
+        _throw("c", "m2", "r2", 25), _throw("d", "m2", "r2", 24),  # d loses with lots of points
+    ]
+    order = [s["player"] for s in compute_swiss_standings(list("abcd"), [m1, m2], throws)]
+    assert order.index("a") < order.index("d")
+
+
+def test_standings_tiebreaks_in_order():
+    # All 1-0. Rounds won, then best round, then points, then strength of bracket.
+    ms = [_m("a", "x", "a", match_id="m1"), _m("b", "y", "b", match_id="m2"),
+          _m("c", "z", "c", match_id="m3"), _m("d", "w", "d", match_id="m4")]
+    throws = [
+        _throw("a", "m1", "r1", 10), _throw("x", "m1", "r1", 0), _throw("a", "m1", "r2", 10), _throw("x", "m1", "r2", 0),
+        _throw("b", "m2", "r3", 12), _throw("y", "m2", "r3", 0), _throw("b", "m2", "r4", 1), _throw("y", "m2", "r4", 5),
+        _throw("c", "m3", "r5", 9), _throw("z", "m3", "r5", 0), _throw("c", "m3", "r6", 9), _throw("z", "m3", "r6", 10),
+    ]
+    standings = compute_swiss_standings(list("abcd") + list("xyzw"), ms, throws)
+    top = [s["player"] for s in standings[:4]]
+    # a: 2 rounds won. b and c: 1 round won each; b's best round (12) beats c's (9). d: no rounds thrown.
+    assert top == ["a", "b", "c", "d"]
+
+
+def test_strength_of_bracket_is_the_last_tiebreak():
+    ms = [_m("a", "x", "a", match_id="m1"), _m("b", "y", "b", match_id="m2"), _m("x", "z", "x", match_id="m3")]
+    standings = compute_swiss_standings(["a", "b", "x", "y", "z"], ms, [])
+    order = [s["player"] for s in standings]
+    # a and b: 1 win each, no throws; a's opponent x has a win, b's opponent y doesn't
+    assert order.index("a") < order.index("b")
+    assert next(s for s in standings if s["player"] == "a")["strength"] == 1
+
+
+# ---------------------------------------------------------------------------
+# Through the API: a round at a time, on the coach's button
+# ---------------------------------------------------------------------------
+
+def _headers(token):
+    return {"Authorization": f"Bearer {token}"}
+
+
+def _finish(client, token, match, winner):
+    pair = {k: match[k] for k in ("match_id", "player_1_id", "player_2_id")}
+    round_id = client.post("/round", json={**pair, "sequence": 1}, headers=_headers(token)).json()["round_id"]
+    for player in (match["player_1_id"], match["player_2_id"]):
+        throw = {"player_id": player, "round_id": round_id, "match_id": match["match_id"],
+                 "event_id": match["event_id"], "points": 5 if player == winner else 1}
+        assert client.post("/throw/submit", json=throw, headers=_headers(token)).status_code == 200
+    assert client.post(f"/match/{match['match_id']}/finish", headers=_headers(token)).status_code == 200
+
+
+def test_swiss_rounds_are_paired_by_record_on_request(client, auth_token):
+    players = [f"T{i}" for i in range(8)]
+    body = {"event_name": "Swiss night", "players": players, "event_type": "tournament",
+            "swiss_matches_per_player": 3}
+    event = client.post("/event", json=body, headers=_headers(auth_token)).json()
+    event_id = event["event_id"]
+    url = f"/event/{event_id}/swiss"
+
+    round_matches = client.post(f"{url}/generate", headers=_headers(auth_token)).json()
+    assert len(round_matches) == 4 and {m["swiss_round"] for m in round_matches} == {1}
+    assert client.get(f"/event/{event_id}", headers=_headers(auth_token)).json()["swiss_round"] == 1
+
+    # Not until the round is finished
+    refused = client.post(f"{url}/next-round", headers=_headers(auth_token))
+    assert refused.status_code == 409 and "Round 1 isn't finished" in refused.json()["detail"]
+
+    for swiss_round in (1, 2, 3):
+        for match in round_matches:
+            _finish(client, auth_token, match, match["player_1_id"])
+        if swiss_round == 3:
+            break
+        everything = client.post(f"{url}/next-round", headers=_headers(auth_token)).json()
+        finished = [m for m in everything if m["is_finished"]]
+        wins = {r["player_id"]: sum(m["winner_id"] == r["player_id"] for m in finished) for r in event["roster"]}
+        round_matches = [m for m in everything if m["swiss_round"] == swiss_round + 1]
+        assert len(round_matches) == 4
+        # Equal records meet: winners v winners, 2-0 v 2-0, ...
+        assert all(wins[m["player_1_id"]] == wins[m["player_2_id"]] for m in round_matches)
+        # No rematches
+        earlier = {frozenset((m["player_1_id"], m["player_2_id"])) for m in finished}
+        assert not earlier & {frozenset((m["player_1_id"], m["player_2_id"])) for m in round_matches}
+
+    done = client.post(f"{url}/next-round", headers=_headers(auth_token))
+    assert done.status_code == 409 and "All 3 swiss rounds" in done.json()["detail"]
+
+    standings = client.post(f"{url}/scores", headers=_headers(auth_token)).json()
+    assert standings[0]["match_wins"] == 3
+    assert [s["match_wins"] for s in standings] == sorted((s["match_wins"] for s in standings), reverse=True)
+
+
+def test_round_robin_is_not_paired_by_round(client, auth_token):
+    event = client.post("/event", json={"event_name": "Floor", "players": ["A", "B", "C"]}, headers=_headers(auth_token)).json()
+    matches = client.post(f"/event/{event['event_id']}/swiss/generate", headers=_headers(auth_token)).json()
+    assert len(matches) == 3 and all(m["swiss_round"] is None for m in matches)
+    assert client.post(f"/event/{event['event_id']}/swiss/next-round", headers=_headers(auth_token)).status_code == 409

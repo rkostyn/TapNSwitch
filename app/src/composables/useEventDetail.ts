@@ -13,6 +13,7 @@ import {
   generateBracket,
   generateSwissMatches,
   generateSwissScores,
+  pairNextSwissRound,
   getEvent,
   getMatchesByEvent,
   playerLeaves,
@@ -216,6 +217,23 @@ export function useEventDetail(eventId: () => string, hooks: EventDetailHooks) {
     }, 'Failed to update matches.')
   }
 
+  // Swiss: which round is in play, and whether the next can be paired yet
+  const swissRound = computed(() => event.value?.swiss_round ?? 0)
+  const swissRounds = computed(() => event.value?.swiss_matches_per_player ?? 0)
+  const roundMatchesLeft = computed(() =>
+    swissMatches.value.filter(m => m.swiss_round === swissRound.value && !m.is_finished).length,
+  )
+  const canPairNextRound = computed(() =>
+    swissRound.value > 0 && swissRound.value < swissRounds.value && !bracketGenerated.value,
+  )
+
+  async function pairNextRound() {
+    await run(async () => {
+      await pairNextSwissRound(eventId())
+      await load()
+    }, 'Failed to pair the next round.')
+  }
+
   async function generateScores() {
     await run(async () => {
       const result = await generateSwissScores(eventId())
@@ -340,6 +358,11 @@ export function useEventDetail(eventId: () => string, hooks: EventDetailHooks) {
     saveConfigAndGenerate,
     regenerateMatches,
     generateScores,
+    swissRound,
+    swissRounds,
+    roundMatchesLeft,
+    canPairNextRound,
+    pairNextRound,
     confirmBracket,
     changeMatchRounds,
     selectMatch,

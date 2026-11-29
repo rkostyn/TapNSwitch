@@ -307,10 +307,17 @@ def test_tv_stream_route_answers_404_for_unknown_links(client):
     assert client.get(f"/tv/{uuid.uuid4()}/stream").status_code == 404
 
 
+def _round_robin(client, headers, event_id):
+    """A full schedule up front, so each lane has a queue (swiss pairs a round at a time)."""
+    config = {"swiss_matches_per_player": 2, "swiss_rounds_per_match": 2, "pairing_style": "round_robin"}
+    assert client.put(f"/event/{event_id}/swiss-config", json=config, headers=headers).status_code == 200
+
+
 def test_next_match_on_a_tournament_lane(client):
     account = _new_account("next")
     headers = _headers(client, account)
     event = _event(client, headers, event_type="tournament")
+    _round_robin(client, headers, event["event_id"])
     client.put(f"/event/{event['event_id']}/arenas", json={"arena_ids": ["red"]}, headers=headers)
     matches = client.post(f"/event/{event['event_id']}/swiss/generate", headers=headers).json()
     on_red_2 = [m for m in matches if m["arena_id"] == "red-2"]
@@ -346,6 +353,7 @@ def test_tournament_board_shows_lanes_on_deck_and_live_standings(client):
     headers = _headers(client, account)
     event = _event(client, headers, event_type="tournament")
     event_id = event["event_id"]
+    _round_robin(client, headers, event_id)
     client.put(f"/event/{event_id}/arenas", json={"arena_ids": ["blue"]}, headers=headers)
     matches = client.post(f"/event/{event_id}/swiss/generate", headers=headers).json()
     first = next(m for m in matches if m["arena_id"] == "blue-1")

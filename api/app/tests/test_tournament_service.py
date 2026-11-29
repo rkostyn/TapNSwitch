@@ -143,12 +143,19 @@ def test_late_entry_ghost_when_no_opponents_left():
 # Standings
 # ---------------------------------------------------------------------------
 
+def _m(match_id, p1="A", p2="B", winner=None, finished=False):
+    """A group match as standings and pairing read it."""
+    from types import SimpleNamespace
+
+    return SimpleNamespace(match_id=match_id, player_1_id=p1, player_2_id=p2, winner_id=winner, is_finished=finished)
+
+
 def test_standings_sorted_by_points():
     throws = [
         throw("A", "r1", 5), throw("B", "r1", 3),
         throw("A", "r2", 1), throw("B", "r2", 7),
     ]
-    standings = compute_swiss_standings(["A", "B"], {"m1"}, throws)
+    standings = compute_swiss_standings(["A", "B"], [_m("m1")], throws)
     assert standings[0]["player"] == "B"
     assert standings[0]["points"] == 10
     assert standings[1]["points"] == 6
@@ -162,7 +169,7 @@ def test_standings_tiebreak_rounds_won():
         throw("A", "r3", 0), throw("B", "r3", 4),
     ]
     # totals: A=10, B=10; rounds won: A=2, B=1
-    standings = compute_swiss_standings(["A", "B"], {"m1"}, throws)
+    standings = compute_swiss_standings(["A", "B"], [_m("m1")], throws)
     assert standings[0]["player"] == "A"
     assert standings[0]["rounds_won"] == 2
 
@@ -173,7 +180,7 @@ def test_standings_tiebreak_highest_round():
         throw("A", "r1", 4), throw("B", "r1", 6, match_id="m2"),
         throw("A", "r2", 4), throw("B", "r2", 2, match_id="m2"),
     ]
-    standings = compute_swiss_standings(["A", "B"], {"m1", "m2"}, throws)
+    standings = compute_swiss_standings(["A", "B"], [_m("m1"), _m("m2")], throws)
     assert standings[0]["player"] == "B"
     assert standings[0]["highest_round"] == 6
 
@@ -183,7 +190,7 @@ def test_standings_ignores_non_swiss_matches():
         throw("A", "r1", 5),
         throw("A", "r9", 50, match_id="bracket-match"),
     ]
-    standings = compute_swiss_standings(["A"], {"m1"}, throws)
+    standings = compute_swiss_standings(["A"], [_m("m1")], throws)
     assert standings[0]["points"] == 5
 
 

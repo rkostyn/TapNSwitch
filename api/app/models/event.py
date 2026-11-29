@@ -60,10 +60,13 @@ class SwissConfigUpdate(BaseModel):
 
 class SwissStanding(BaseModel):
     player: str
+    match_wins: float = 0
     points: int = 0
     rounds_won: int = 0
     highest_round: int = 0
     matches_played: int = 0
+    # Opponents' match wins added up (the last tiebreak)
+    strength: float = 0
 
 
 class BracketGenerate(BaseModel):
@@ -98,6 +101,8 @@ class Event(BaseModel):
     swiss_matches_per_player: int = 2
     swiss_rounds_per_match: int = 2
     swiss_generated_at: Optional[datetime] = None
+    # Swiss: the round paired most recently (0 before the first, and for round robin)
+    swiss_round: int = 0
     swiss_standings: Optional[list[SwissStanding]] = None
     standings_generated_at: Optional[datetime] = None
     bracket_rounds_per_match: int = 3

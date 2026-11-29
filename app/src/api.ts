@@ -76,10 +76,14 @@ export function apiErrorMessage(e: unknown, fallback: string): string {
 
 export interface SwissStanding {
   player: string
+  /** Match wins (a bye counts as one, a level match as half): the first ranking */
+  match_wins: number
   points: number
   rounds_won: number
   highest_round: number
   matches_played: number
+  /** Strength of bracket: opponents' match wins added up (the last tiebreak) */
+  strength: number
 }
 
 /** 'standard' (everyday floor group) or 'tournament'. Missing on older events means standard. */
@@ -113,6 +117,8 @@ export interface ApiEvent {
   swiss_matches_per_player: number
   swiss_rounds_per_match: number
   swiss_generated_at: string | null
+  /** Swiss: the round paired most recently (0 for round robin, or before matches) */
+  swiss_round?: number
   swiss_standings: SwissStanding[] | null
   standings_generated_at: string | null
   bracket_rounds_per_match: number
@@ -131,6 +137,8 @@ export interface ApiMatch {
   bracket_round: number | null
   bracket_slot: number | null
   arena_id?: string | null
+  /** Swiss round of a swiss-paired match */
+  swiss_round?: number | null
   winner_id: string | null
   timestamp: string
   is_locked: boolean
@@ -339,6 +347,12 @@ export async function updateSwissConfig(
 
 export async function generateSwissMatches(eventId: string): Promise<ApiMatch[]> {
   const { data } = await http.post(`/event/${eventId}/swiss/generate`)
+  return data
+}
+
+/** Pair the next swiss round from the results so far (409 until the round is finished). */
+export async function pairNextSwissRound(eventId: string): Promise<ApiMatch[]> {
+  const { data } = await http.post(`/event/${eventId}/swiss/next-round`)
   return data
 }
 

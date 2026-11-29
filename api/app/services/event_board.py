@@ -53,9 +53,9 @@ async def event_board(mongo_client: MongoClient, redis_client: RedisClient, even
         standings = [s.model_dump() for s in event.swiss_standings]
         final = True
     else:
-        swiss_ids = {m.match_id for m in matches if m.match_type == "swiss"}
-        throws = await ThrowRepository(mongo_client).get_throws_by_criteria(ThrowsGet(event_id=event_id)) if swiss_ids else []
-        standings = compute_swiss_standings(event.player_ids("active", "left"), swiss_ids, throws, names)
+        swiss = [m for m in matches if m.match_type == "swiss"]
+        throws = await ThrowRepository(mongo_client).get_throws_by_criteria(ThrowsGet(event_id=event_id)) if swiss else []
+        standings = compute_swiss_standings(event.player_ids("active", "left"), swiss, throws, names)
         final = False
     for row in standings:
         row["name"] = names.get(row["player"], row["player"])

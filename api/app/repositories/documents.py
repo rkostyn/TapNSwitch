@@ -54,6 +54,7 @@ def new_event_document(
         "swiss_matches_per_player": swiss_matches_per_player,
         "swiss_rounds_per_match": swiss_rounds_per_match,
         "swiss_generated_at": None,
+        "swiss_round": 0,
         "swiss_standings": None,
         "standings_generated_at": None,
         "bracket_rounds_per_match": 3,

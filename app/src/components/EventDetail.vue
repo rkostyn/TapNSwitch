@@ -66,6 +66,11 @@
     saveConfigAndGenerate,
     regenerateMatches,
     generateScores,
+    swissRound,
+    swissRounds,
+    roundMatchesLeft,
+    canPairNextRound,
+    pairNextRound,
     confirmBracket,
     changeMatchRounds,
     selectMatch,
@@ -304,13 +309,12 @@
             >{{ option.label }}</button>
           </div>
           <p class="style-hint">
-            <template v-if="rules.tournament && pairingStyle === 'swiss'">Each thrower gets a set number of matches.</template>
+            <template v-if="pairingStyle === 'swiss'">Everyone throws once a round. Round 1 is drawn at random; after that, throwers with the same record meet (winners against winners). Pair each round when the last one is finished.</template>
             <template v-else-if="rules.tournament">Everyone plays everyone once.</template>
-            <template v-else-if="pairingStyle === 'swiss'">Each thrower gets a set number of matches. Use this if the group wants a shorter Swiss night.</template>
             <template v-else>Everyone plays everyone once. The usual everyday style.</template>
           </p>
           <div v-if="pairingStyle === 'swiss'" class="config-row">
-            <label class="modal-label">Matches per thrower</label>
+            <label class="modal-label">Swiss rounds</label>
             <input class="modal-input config-input" type="number" min="1" max="20" v-model.number="configMatches" />
           </div>
           <div class="config-row">
@@ -354,7 +358,11 @@
             >
               <span class="match-name">
                 {{ matchLabel(match, roster) }}
-                <span v-if="match.arena_id" class="match-lane">{{ laneLabel(match.arena_id) }}</span>
+                <span v-if="match.arena_id || match.swiss_round" class="match-lane">
+                  <template v-if="match.swiss_round">Round {{ match.swiss_round }}</template>
+                  <template v-if="match.swiss_round && match.arena_id"> · </template>
+                  <template v-if="match.arena_id">{{ laneLabel(match.arena_id) }}</template>
+                </span>
               </span>
               <span class="match-status">
                 <template v-if="match.is_finished">{{ match.winner_id ? `Won: ${nameOf(match.winner_id)}` : 'Finished' }}</template>
@@ -371,6 +379,21 @@
             :aria-expanded="showMoreMatches"
             @click="showMoreMatches = !showMoreMatches"
           >{{ showMoreMatches ? 'Fewer matches' : `More matches (${otherMatches.length})` }}</button>
+          <!-- Swiss: the next round is paired from results, when a coach asks -->
+          <div v-if="swissRound > 0" class="swiss-round">
+            <p class="swiss-round-label">
+              Swiss round {{ swissRound }} of {{ swissRounds }}
+              <span v-if="roundMatchesLeft"> · {{ roundMatchesLeft }} match{{ roundMatchesLeft === 1 ? '' : 'es' }} left</span>
+              <span v-else-if="swissRound >= swissRounds"> · all rounds paired</span>
+            </p>
+            <button
+              v-if="canPairNextRound"
+              class="modal-submit full-btn"
+              :disabled="busy || roundMatchesLeft > 0"
+              :title="roundMatchesLeft ? 'Finish every match of this round first' : ''"
+              @click="pairNextRound"
+            >Pair Round {{ swissRound + 1 }}</button>
+          </div>
           <button class="modal-submit full-btn" :disabled="busy" @click="generateScores">
             Generate Scores
           </button>
@@ -382,15 +405,20 @@
         <h3 class="section-title">Standings</h3>
         <table class="standings-table">
           <thead>
-            <tr><th>#</th><th>Thrower</th><th>Points</th><th>Rounds Won</th><th>Best Round</th></tr>
+            <tr>
+              <th>#</th><th>Thrower</th><th title="Match wins">Wins</th><th>Rounds Won</th>
+              <th>Best Round</th><th>Points</th><th title="Strength of bracket: opponents' wins added up">SoB</th>
+            </tr>
           </thead>
           <tbody>
             <tr v-for="(s, i) in standings" :key="s.player">
               <td>{{ i + 1 }}</td>
               <td>{{ nameOf(s.player) }}</td>
-              <td>{{ s.points }}</td>
+              <td>{{ s.match_wins ?? 0 }}</td>
               <td>{{ s.rounds_won }}</td>
               <td>{{ s.highest_round }}</td>
+              <td>{{ s.points }}</td>
+              <td>{{ s.strength ?? 0 }}</td>
             </tr>
           </tbody>
         </table>
@@ -771,6 +799,19 @@
   min-height: var(--touch-min);
   padding: 0 18px;
   font-size: 0.85rem;
+}
+
+.swiss-round {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.swiss-round-label {
+  margin: 0;
+  font-size: 0.85rem;
+  font-weight: bold;
+  color: #a78bfa;
 }
 
 .board-links {

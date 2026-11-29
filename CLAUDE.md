@@ -45,16 +45,23 @@ As a user I want to edit a thrower from an “Edit” button, even mid-event:
 As a user I want to Automatically building a swiss/round robin bracket for the throwers in that group:
   - Default style is round robin (everyone plays everyone once)
   - Staff can switch a group to Swiss if they want fewer matches per thrower
+  - Swiss is paired one round at a time; every thrower plays once per round:
+    - Round 1 is random.
+    - Each later round pairs throwers with the same match record (winners against winners, 2-0 against 2-0); an odd one out meets the closest record. Avoid rematches unless nothing else works.
+    - With an odd number of throwers, one gets a bye (a solo match against the ghost, which counts as a win): the lowest record that hasn't had one.
+    - The next round is only paired when a coach presses "Pair Round N", once every match of the current round is finished.
   - Ability to control how many rounds and how many matches for the group
-  - Default should be 2 matches of 2 rounds per thrower
+  - Default should be 2 matches of 2 rounds per thrower (for Swiss: 2 Swiss rounds)
   - When a match is completed, move it to the bottom of the list, making it easier to know who is up next.
   - If player is late, shuffle their matches to the bottom but before the completed matches.
   - Ability to go back to previously played matches and rounds within those matches to adjust scoring
   - Users have a manual button to generate final swiss scores to allow the coach to go back and edit, if needed
-  - Following the end of the swiss round, a screen should show all throwers with their scores, sorted by highest points. 
-  - If tied in total points, use the following as tie breakers: 
-    - First, the number of rounds won
-    - Second, the person with the highest round takes it.
+  - Following the end of the swiss round, a screen should show all throwers with their scores, ranked by:
+    - First, match wins (2-0 above 1-1; a bye is a win, a level match half)
+    - Then the number of rounds won
+    - Then the highest single round
+    - Then total axe points
+    - Lastly, strength of bracket (the opponents' match wins added up)
   - A manual button to generate the single elimination tournament bracket
   - Ability to edit the number of rounds in the tournament matches at the start…I’d recommend immediately after clicking to start the bracket. The default should be 3 rounds per match.
   - Ability to modify the number of rounds from 3 to 1…this will help if the coach is running low on time during the tournament. 

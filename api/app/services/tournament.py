@@ -158,15 +158,23 @@ def build_late_entry_pairings(
 
 def compute_swiss_standings(
     players: list[str],
-    swiss_match_ids: set[str],
+    swiss_matches,
     throws,
     names: dict[str, str] | None = None,
 ) -> list[dict]:
-    """Aggregate throws into per-player standings, sorted by total points with
-    rounds-won then highest-single-round as tiebreakers (player name last, for
-    determinism)."""
+    """Group-stage standings, ranked by match wins, then rounds won, then the
+    best single round, then total axe points, then strength of bracket (the
+    opponents' match wins added up); name last, for a stable order."""
+    from app.services.swiss import match_wins, strength_of_bracket
+
+    swiss_match_ids = {m.match_id for m in swiss_matches}
+    wins = match_wins(players, swiss_matches)
+    strength = strength_of_bracket(players, swiss_matches, wins)
     stats = {
-        p: {"player": p, "points": 0, "rounds_won": 0, "highest_round": 0, "matches_played": 0}
+        p: {
+            "player": p, "match_wins": wins[p], "points": 0, "rounds_won": 0,
+            "highest_round": 0, "matches_played": 0, "strength": strength[p],
+        }
         for p in players
     }
     totals_by_round: dict[tuple[str, str], dict[str, int]] = {}
@@ -195,7 +203,8 @@ def compute_swiss_standings(
     return sorted(
         stats.values(),
         key=lambda s: (
-            -s["points"], -s["rounds_won"], -s["highest_round"], (names or {}).get(s["player"], s["player"]),
+            -s["match_wins"], -s["rounds_won"], -s["highest_round"], -s["points"], -s["strength"],
+            (names or {}).get(s["player"], s["player"]),
         ),
     )
 

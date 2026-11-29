@@ -64,15 +64,17 @@
           <h2>Standings <small v-if="!board.standings_final">live</small></h2>
           <table>
             <thead>
-              <tr><th>#</th><th>Thrower</th><th>Pts</th><th>Rds</th><th>Best</th></tr>
+              <tr><th>#</th><th>Thrower</th><th>W</th><th>Rds</th><th>Best</th><th>Pts</th><th>SoB</th></tr>
             </thead>
             <tbody>
               <tr v-for="(row, i) in board.standings" :key="row.player">
                 <td>{{ i + 1 }}</td>
                 <td class="standing-name">{{ row.name }}</td>
-                <td>{{ row.points }}</td>
+                <td>{{ row.match_wins ?? 0 }}</td>
                 <td>{{ row.rounds_won }}</td>
                 <td>{{ row.highest_round }}</td>
+                <td>{{ row.points }}</td>
+                <td>{{ row.strength ?? 0 }}</td>
               </tr>
             </tbody>
           </table>

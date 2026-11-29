@@ -431,24 +431,26 @@ def test_tournament_event_defaults_to_swiss(client, auth_token):
     response = client.post(f"/event/{event['event_id']}/swiss/generate", headers=auth_headers(auth_token))
     assert response.status_code == 200
     matches = response.json()
-    assert len(matches) == 4  # 4 players x 2 matches each / 2 players per match
+    assert len(matches) == 2  # swiss round 1 only: 4 players, each plays once
     counts = {}
     for m in matches:
         assert m["match_type"] == "swiss"
         assert m["rounds_per_match"] == 2
+        assert m["swiss_round"] == 1
         counts[m["player_1_id"]] = counts.get(m["player_1_id"], 0) + 1
         counts[m["player_2_id"]] = counts.get(m["player_2_id"], 0) + 1
-    assert all(c == 2 for c in counts.values())
+    assert len(counts) == 4 and all(c == 1 for c in counts.values())
 
 
-def test_tournament_event_late_entry_gets_swiss_quota(client, auth_token):
+def test_tournament_late_entrant_joins_the_round_in_progress(client, auth_token):
     event_id = _tournament(client, auth_token)["event_id"]
     matches = client.post(f"/event/{event_id}/swiss/generate", headers=auth_headers(auth_token)).json()
     _submit_round_throws(client, auth_token, matches[0], 1, 5, 1)
     client.post(f"/event/{event_id}/player", json={"player_name": "Eve"}, headers=auth_headers(auth_token))
     all_matches = client.post(f"/event/{event_id}/swiss/generate", headers=auth_headers(auth_token)).json()
     eve_matches = [m for m in all_matches if _pid(client, event_id, "Eve") in (m["player_1_id"], m["player_2_id"])]
-    assert len(eve_matches) == 2
+    # Alone in the round in progress: a bye, then paired with everyone next round
+    assert [(m["swiss_round"], m["player_2_id"]) for m in eve_matches] == [(1, "__ghost__")]
 
 
 def test_tournament_event_round_robin_still_selectable(client, auth_token):
@@ -612,14 +614,15 @@ def test_generate_swiss_matches(client, auth_token):
     response = client.post(f"/event/{event['event_id']}/swiss/generate", headers=auth_headers(auth_token))
     assert response.status_code == 200
     matches = response.json()
-    assert len(matches) == 4  # 4 players x 2 matches each / 2 players per match
+    assert len(matches) == 2  # swiss round 1 only: 4 players, each plays once
     counts = {}
     for m in matches:
         assert m["match_type"] == "swiss"
         assert m["rounds_per_match"] == 2
+        assert m["swiss_round"] == 1
         counts[m["player_1_id"]] = counts.get(m["player_1_id"], 0) + 1
         counts[m["player_2_id"]] = counts.get(m["player_2_id"], 0) + 1
-    assert all(c == 2 for c in counts.values())
+    assert len(counts) == 4 and all(c == 1 for c in counts.values())
 
 
 def test_regenerate_swiss_when_unplayed(client, auth_token):
@@ -651,9 +654,9 @@ def test_add_player_after_scores_appends_matches(client, auth_token):
 
     # Original scored match is still present and unchanged
     assert any(m["match_id"] == scored_id for m in all_matches)
-    # Eve now has her full quota of matches
+    # Eve throws in the round in progress (a bye, as the only new thrower)
     eve_matches = [m for m in all_matches if _pid(client, event_id, "Eve") in (m["player_1_id"], m["player_2_id"])]
-    assert len(eve_matches) == 2
+    assert [m["swiss_round"] for m in eve_matches] == [1]
 
 
 def test_regenerate_swiss_after_scores_without_new_players_is_noop(client, auth_token):
@@ -771,11 +774,19 @@ def test_swiss_scores_and_standings(client, auth_token):
     event = _create_event(client, auth_token, players=["Alice", "Bob"])
     event_id = event["event_id"]
     _set_swiss(client, auth_token, event_id)
-    matches = client.post(f"/event/{event_id}/swiss/generate", headers=auth_headers(auth_token)).json()
-    # Alice dominates both matches
-    for match in matches:
-        a_first = match["player_1_id"] == _pid(client, event_id, "Alice")
+    alice = _pid(client, event_id, "Alice")
+    # Alice wins both swiss rounds; round 2 is paired once round 1 is finished
+    for swiss_round in (1, 2):
+        if swiss_round == 1:
+            matches = client.post(f"/event/{event_id}/swiss/generate", headers=auth_headers(auth_token)).json()
+        else:
+            response = client.post(f"/event/{event_id}/swiss/next-round", headers=auth_headers(auth_token))
+            assert response.status_code == 200
+            matches = [m for m in response.json() if m["swiss_round"] == 2]
+        (match,) = matches
+        a_first = match["player_1_id"] == alice
         _submit_round_throws(client, auth_token, match, 1, 5 if a_first else 1, 1 if a_first else 5)
+        assert client.post(f"/match/{match['match_id']}/finish", headers=auth_headers(auth_token)).status_code == 200
 
     response = client.post(f"/event/{event_id}/swiss/scores", headers=auth_headers(auth_token))
     assert response.status_code == 200
@@ -783,6 +794,8 @@ def test_swiss_scores_and_standings(client, auth_token):
     assert standings[0]["player"] == _pid(client, event_id, "Alice")
     assert standings[0]["points"] == 10
     assert standings[0]["rounds_won"] == 2
+    assert standings[0]["match_wins"] == 2 and standings[1]["match_wins"] == 0
+    assert standings[1]["strength"] == 4  # Bob met Alice twice, and she has 2 wins
     assert standings[1]["player"] == _pid(client, event_id, "Bob")
 
     # Stored standings are retrievable
