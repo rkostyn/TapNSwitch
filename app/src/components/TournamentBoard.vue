@@ -109,28 +109,36 @@
 }
 .board-offline { background: #7f1d1d; color: #fecaca; }
 
+/* One column: the lanes top to bottom, then the standings */
 .board-body {
-  display: grid;
-  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
-  gap: 2vw;
-  min-height: 0;
-}
-
-@media (max-width: 900px) {
-  .board-body { grid-template-columns: 1fr; }
+  display: flex;
+  flex-direction: column;
+  gap: 3vh;
 }
 
 .board-lanes {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr));
-  gap: 1.5vw;
-  align-content: start;
+  display: flex;
+  flex-direction: column;
+  gap: 1vh;
 }
 
+/* A lane per row: name, then now and on deck side by side */
 .lane-card {
+  display: grid;
+  grid-template-columns: minmax(120px, 1fr) minmax(0, 2fr) minmax(0, 2fr);
+  align-items: stretch;
   background: #0f172a;
   border-radius: 12px;
   overflow: hidden;
+}
+
+.lane-card .lane-name {
+  display: flex;
+  align-items: center;
+}
+
+@media (max-width: 700px) {
+  .lane-card { grid-template-columns: 1fr; }
 }
 
 .lane-name {
