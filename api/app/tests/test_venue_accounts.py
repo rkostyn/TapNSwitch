@@ -638,12 +638,3 @@ def test_account_sets_its_venue_name(client):
     assert client.get("/floor", headers=headers).json()["venue_name"] == "Durham Urban Axes"
     client.put("/account", json={"venue_name": ""}, headers=headers)
     assert client.get("/account", headers=headers).json()["venue_name"] == ""
-
-
-def test_lane_board_links_each_lane_to_its_tv(client):
-    account = _new_account("board-links")
-    headers = _headers(client, account)
-    board = client.get("/lanes", headers=headers).json()
-    from_board = {lane["lane_id"]: lane["lane_uuid"] for arena in board["arenas"] for lane in arena["lanes"]}
-    assert from_board == _links(client, headers)
-    assert client.get(f"/tv/{from_board['red-1']}").json()["lane_id"] == "red-1"

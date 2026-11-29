@@ -232,8 +232,6 @@ export async function setEventType(eventId: string, eventType: EventType): Promi
 export interface LaneInfo {
   lane_id: string
   label: string
-  /** The lane TV's link (/#/tv/{lane_uuid}); empty in the signed-out default layout */
-  lane_uuid?: string
 }
 
 export interface LaneGroup {

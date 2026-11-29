@@ -3,7 +3,6 @@
   import { getLaneBoard, assignEventArenas, apiErrorMessage, type ArenaCard, type LaneBoard, type LaneGroup } from '../api'
   import { arenaLabel } from '../venue'
   import { eventTypeOf } from '../eventType'
-  import { tvUrl } from '../displayRoute'
 
   const emit = defineEmits<{
     close: []
@@ -142,7 +141,6 @@
         <p class="help">
           Each color is an arena, and each of its lanes can have a match going at once.
           Sync Checkfront, pick a group, then tap a color to send them there.
-          Open a lane's <strong>TV</strong> link on that lane's TV.
         </p>
 
         <p v-if="error" class="modal-error">{{ error }}</p>
@@ -193,8 +191,9 @@
           </section>
 
           <section class="floor">
-            <div v-for="arena in arenas" :key="arena.arena_id" class="arena-slot">
             <button
+              v-for="arena in arenas"
+              :key="arena.arena_id"
               class="arena-card"
               :class="{
                 open: !arena.group,
@@ -222,19 +221,6 @@
                 {{ needsLabel(arena.group) }}
               </span>
             </button>
-            <!-- Outside the card: links can't sit inside its button -->
-            <span class="tv-links">
-              <a
-                v-for="lane in arena.lanes.filter(l => l.lane_uuid)"
-                :key="lane.lane_id"
-                class="tv-link"
-                :href="tvUrl(lane.lane_uuid!)"
-                target="_blank"
-                rel="noopener"
-                :aria-label="`Open the TV for ${arena.name} ${lane.label}`"
-              >TV · {{ lane.label }}</a>
-            </span>
-            </div>
           </section>
         </div>
       </div>
@@ -341,19 +327,6 @@
   vertical-align: middle;
 }
 
-.tv-link {
-  display: inline-block;
-  margin-top: 6px;
-  padding: 2px 8px;
-  font-size: 0.7rem;
-  font-weight: bold;
-  letter-spacing: 0.08em;
-  color: #93c5fd;
-  border: 1px solid #1d4ed8;
-  border-radius: 999px;
-  text-decoration: none;
-}
-
 .selected-hint {
   margin: 10px 0 0;
   font-size: 0.8rem;
@@ -375,36 +348,6 @@
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 12px;
 }
-
-.arena-slot {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  min-width: 0;
-}
-
-.arena-slot .arena-card { flex: 1; }
-
-.tv-links {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.tv-link {
-  display: inline-flex;
-  align-items: center;
-  min-height: var(--touch-min);
-  padding: 0 12px;
-  font-size: 0.75rem;
-  font-weight: bold;
-  color: #93c5fd;
-  border: 1px solid #334155;
-  border-radius: 999px;
-  text-decoration: none;
-}
-
-.tv-link:hover { background: #1e293b; }
 
 .arena-card {
   display: flex;

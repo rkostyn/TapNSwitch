@@ -56,7 +56,7 @@ def venue_arenas(floor: Floor | None = None) -> list[VenueArena]:
             name=arena.name,
             color=arena.color,
             text_color=arena.text_color,
-            lanes=[LaneInfo(lane_id=lane.lane_id, label=lane.label, lane_uuid=lane.lane_uuid) for lane in arena.lanes],
+            lanes=[LaneInfo(lane_id=lane.lane_id, label=lane.label) for lane in arena.lanes],
         )
         for arena in floor.arenas
     ]

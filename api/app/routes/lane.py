@@ -14,13 +14,7 @@ logger = get_logger(__name__)
 router = APIRouter(tags=["Lanes"])
 
 
-@router.get(
-    "/venue",
-    response_model=Venue,
-    # TV links belong to an account's floor, never the public layout
-    response_model_exclude={"arenas": {"__all__": {"lanes": {"__all__": {"lane_uuid"}}}}},
-    dependencies=[Depends(rate_limit(60))],
-)
+@router.get("/venue", response_model=Venue, dependencies=[Depends(rate_limit(60))])
 async def get_venue():
     """The venue's arenas and lanes. Public: the layout is static, not live data."""
     return venue_layout()
