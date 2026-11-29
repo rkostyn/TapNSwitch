@@ -156,7 +156,7 @@ Login and register expect `credentials` as a base64-encoded `username:password` 
 
 | Method | Path | Auth | Description |
 |---|---|---|---|
-| `POST` | `/event` | Yes | Create an event; optional `arena_ids` puts it on those colors at once (409, and nothing created, if one is taken); `tiebreakers: false` lets group-stage draws finish as draws |
+| `POST` | `/event` | Yes | Create an event; optional `arena_ids` puts it on those colors at once (409, and nothing created, if one is taken); scoring options `tiebreakers` (on: a match level on rounds goes to big axe; off: the higher total wins, level totals tie, bracket matches still go to big axe), `out_of_reach` (off), `play_all_rounds` (on), `finals_rounds_per_match` (quarterfinals, semifinals and final) |
 | `GET` | `/event/{event_id}` | Yes | Get event by ID (owning account only) |
 | `DELETE` | `/event/{event_id}` | Yes | Delete event |
 | `POST` | `/event/{event_id}/lock` | Yes | Lock event |
