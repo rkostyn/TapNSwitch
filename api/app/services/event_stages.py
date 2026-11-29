@@ -299,6 +299,7 @@ async def get_standings(mongo_client: MongoClient, event_id: str) -> list[SwissS
 
 async def generate_bracket(
     mongo_client: MongoClient, event_id: str, rounds_per_match: int, players: int | None = None,
+    finals_rounds_per_match: int | None = None,
 ) -> list[Match]:
     """Single elimination for the top ``players`` of the standings (default:
     the event's bracket_size, else everyone). Seeded opposite: 1 v N, 2 v N-1,
@@ -319,7 +320,10 @@ async def generate_bracket(
         seeds = seeds[:size]
     if len(seeds) < 2:
         raise ConflictError("At least 2 players are required")
-    docs = build_bracket_matches(seeds, event_id, rounds_per_match, start_sequence=len(existing) + 1)
+    finals = finals_rounds_per_match or event.finals_rounds_per_match
+    docs = build_bracket_matches(
+        seeds, event_id, rounds_per_match, start_sequence=len(existing) + 1, finals_rounds_per_match=finals,
+    )
     matches = await match_repo.insert_matches(docs)
     await repo.update_event_fields(
         event_id,
@@ -327,6 +331,7 @@ async def generate_bracket(
             "bracket_generated_at": datetime.now(UTC),
             "bracket_rounds_per_match": rounds_per_match,
             "bracket_size": len(seeds),
+            "finals_rounds_per_match": finals,
         },
     )
     await deal_onto_lanes(mongo_client, event)

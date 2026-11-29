@@ -285,3 +285,47 @@ def test_a_coach_can_pair_the_next_round_with_matches_still_open(client, auth_to
     # The open match is still there to finish
     still_open = next(m for m in matches if m["match_id"] == second["match_id"])
     assert not still_open["is_finished"]
+
+
+# ---------------------------------------------------------------------------
+# Scoring options
+# ---------------------------------------------------------------------------
+
+def test_without_tie_breakers_the_higher_total_wins_a_match_level_on_rounds():
+    from app.services.tournament import compute_match_winner
+
+    throws = [_throw("a", "m", "r1", 20), _throw("b", "m", "r1", 10),   # a takes round 1
+              _throw("a", "m", "r2", 9), _throw("b", "m", "r2", 12)]    # b takes round 2
+    assert compute_match_winner("a", "b", throws) is None               # big axe decides
+    assert compute_match_winner("a", "b", throws, tiebreakers=False) == "a"  # 29 v 22
+    level = [_throw("a", "m", "r1", 10), _throw("b", "m", "r1", 9),
+             _throw("a", "m", "r2", 9), _throw("b", "m", "r2", 10)]
+    assert compute_match_winner("a", "b", level, tiebreakers=False) is None  # a tie
+
+
+def test_quarterfinals_and_finals_can_be_longer():
+    from app.services.tournament import build_bracket_matches
+
+    matches = build_bracket_matches([f"s{i}" for i in range(16)], "e", 3, finals_rounds_per_match=5)
+    by_round = {}
+    for m in matches:
+        by_round.setdefault(m["bracket_round"], set()).add(m["rounds_per_match"])
+    # 16 seeds: round of 16, quarterfinals, semifinals, final
+    assert by_round == {1: {3}, 2: {5}, 3: {5}, 4: {5}}
+
+
+def test_event_settings_carry_into_the_bracket_and_board(client, auth_token):
+    event, order = _standings_event(client, auth_token, [f"F{i}" for i in range(4)],
+                                    finals_rounds_per_match=5, tiebreakers=False,
+                                    out_of_reach=True, play_all_rounds=False)
+    assert (event["tiebreakers"], event["out_of_reach"], event["play_all_rounds"]) == (False, True, False)
+    event_id = event["event_id"]
+    assert client.get(f"/event/{event_id}/board").json()["bracket"] == []
+    bracket = client.post(f"/event/{event_id}/bracket/generate", json={"rounds_per_match": 3},
+                          headers=_headers(auth_token)).json()
+    assert {m["rounds_per_match"] for m in bracket} == {5}  # 4 seeds: semifinals and final
+    board = client.get(f"/event/{event_id}/board").json()["bracket"]
+    assert [(m["round"], m["slot"]) for m in board] == [(1, 0), (1, 1), (2, 0)]
+    assert {m["player1"] for m in board if m["round"] == 1} <= set(
+        r["name"] for r in client.get(f"/event/{event_id}", headers=_headers(auth_token)).json()["roster"]
+    )

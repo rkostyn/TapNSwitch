@@ -125,8 +125,14 @@ export interface ApiEvent {
   bracket_rounds_per_match: number
   /** How many of the top of the standings make the bracket; null: everyone */
   bracket_size?: number | null
-  /** Group-stage draws go to a tie breaker (missing on older events: on) */
+  /** A match level on rounds goes to big axe; off, the higher total wins (missing on older events: on) */
   tiebreakers?: boolean
+  /** A round ends early once the trailing side can't catch up (default off) */
+  out_of_reach?: boolean
+  /** Every round is played; off, a match ends once someone has won most rounds (default on) */
+  play_all_rounds?: boolean
+  /** Rounds per quarterfinal, semifinal and final (null: as the rest of the bracket) */
+  finals_rounds_per_match?: number | null
   bracket_generated_at: string | null
   is_finished: boolean
 }
@@ -234,8 +240,14 @@ export interface NewEventOptions {
   bracketSize?: number | null
   /** Colors to put the group on now; a taken one refuses the whole request (409) */
   arenaIds?: string[]
-  /** Group-stage draws go to a tie breaker (default on) */
+  /** A match level on rounds goes to big axe (default on); off, the higher total wins */
   tiebreakers?: boolean
+  /** End a round early once the trailing side can't catch up (default off) */
+  outOfReach?: boolean
+  /** Play every round (default on); off, stop once someone has won most rounds */
+  playAllRounds?: boolean
+  /** Rounds per quarterfinal, semifinal and final (null: as the rest of the bracket) */
+  finalsRounds?: number | null
   /** Axe rounds in each group match */
   roundsPerMatch?: number
   /** Swiss rounds (Swiss), or matches per thrower */
@@ -250,6 +262,9 @@ export async function createEvent(name: string, players: string[], options: NewE
     bracket_size: options.bracketSize ?? null,
     arena_ids: options.arenaIds ?? [],
     tiebreakers: options.tiebreakers ?? true,
+    out_of_reach: options.outOfReach ?? false,
+    play_all_rounds: options.playAllRounds ?? true,
+    finals_rounds_per_match: options.finalsRounds ?? null,
     ...(options.roundsPerMatch ? { swiss_rounds_per_match: options.roundsPerMatch } : {}),
     ...(options.swissRounds ? { swiss_matches_per_player: options.swissRounds } : {}),
   })
@@ -398,9 +413,20 @@ export async function getStandings(eventId: string): Promise<SwissStanding[]> {
   return data
 }
 
-/** `players`: the top of the standings that go through (omit: the event's bracket size, else everyone). */
-export async function generateBracket(eventId: string, roundsPerMatch: number, players: number | null = null): Promise<ApiMatch[]> {
-  const { data } = await http.post(`/event/${eventId}/bracket/generate`, { rounds_per_match: roundsPerMatch, players })
+/**
+ * `players`: the top of the standings that go through (omit: the event's bracket
+ * size, else everyone). `finalsRounds`: rounds for the quarterfinals, semifinals
+ * and final (omit: the event's setting, else `roundsPerMatch`).
+ */
+export async function generateBracket(
+  eventId: string,
+  roundsPerMatch: number,
+  players: number | null = null,
+  finalsRounds: number | null = null,
+): Promise<ApiMatch[]> {
+  const { data } = await http.post(`/event/${eventId}/bracket/generate`, {
+    rounds_per_match: roundsPerMatch, players, finals_rounds_per_match: finalsRounds,
+  })
   return data
 }
 

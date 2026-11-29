@@ -23,9 +23,16 @@ class EventCreate(BaseModel):
     bracket_size: Optional[int] = Field(default=None, ge=2, le=128)
     # Arenas (colors) to put the group on straight away
     arena_ids: list[str] = Field(default=[], max_length=12)
-    # Group-stage draws go to a tie breaker; off, they finish as a draw (half a
-    # win each). Bracket matches always need a winner, so always use one.
+    # A match level on rounds goes to big axe (a tie breaker). Off: the higher
+    # total score wins it, and level totals too make it a tie (a bracket match,
+    # which needs a winner, still goes to big axe then).
     tiebreakers: bool = True
+    # End a round early once the trailing thrower can't catch up
+    out_of_reach: bool = False
+    # Play every round; off, a match ends once someone has won most of them
+    play_all_rounds: bool = True
+    # Rounds per match for the quarterfinals, semifinals and final (None: as the rest of the bracket)
+    finals_rounds_per_match: Optional[int] = Field(default=None, ge=1, le=10)
 
 
 class EventTypeUpdate(BaseModel):
@@ -81,6 +88,8 @@ class BracketGenerate(BaseModel):
     rounds_per_match: int = Field(default=3, ge=1, le=10)
     # Top of the standings that go through; omitted: the event's bracket_size (else everyone)
     players: Optional[int] = Field(default=None, ge=2, le=128)
+    # Quarterfinals, semifinals and final; omitted: the event's setting (else rounds_per_match)
+    finals_rounds_per_match: Optional[int] = Field(default=None, ge=1, le=10)
 
 
 class Event(BaseModel):
@@ -118,8 +127,11 @@ class Event(BaseModel):
     bracket_rounds_per_match: int = 3
     # How many of the top of the standings make the bracket; None: everyone
     bracket_size: Optional[int] = None
-    # Group-stage draws go to a tie breaker (see EventCreate)
+    # Scoring options (see EventCreate)
     tiebreakers: bool = True
+    out_of_reach: bool = False
+    play_all_rounds: bool = True
+    finals_rounds_per_match: Optional[int] = None
     bracket_generated_at: Optional[datetime] = None
     is_locked: bool = False
     locked_by: Optional[str] = None

@@ -17,6 +17,22 @@ export const BULL = 5
 /** Consecutive both-missed clutch attempts before the tie breaker drops back to bulls. */
 export const MISSED_CLUTCH_LIMIT = 3
 
+/** The most one axe can score: a bullseye, or a clutch on a side's last throw. */
+export const MAX_AXE = 5
+export const MAX_CLUTCH = 7
+
+/** An event's scoring options (casual games use the defaults). */
+export interface MatchRules {
+  /** A match level on rounds goes to big axe; off, the higher total wins (level totals: a tie) */
+  tiebreakers: boolean
+  /** A round ends early once the trailing side can't catch up */
+  outOfReach: boolean
+  /** Every round is played; off, the match ends once someone has won most rounds */
+  playAllRounds: boolean
+}
+
+export const DEFAULT_RULES: MatchRules = { tiebreakers: true, outOfReach: false, playAllRounds: true }
+
 export function emptyRound(): Slot[] {
   return Array<Slot>(THROWS).fill(null)
 }
@@ -31,6 +47,24 @@ export function throwCount(slots: Slot[]): number {
 
 export function isRoundComplete(scores1: Slot[], scores2: Slot[]): boolean {
   return scores1.every(s => s !== null) && scores2.every(s => s !== null)
+}
+
+/** The most a side can still add this round: 5 an axe, 7 if its last axe is still to come (clutch). */
+export function maxStillToScore(slots: Slot[]): number {
+  const left = slots.length - throwCount(slots)
+  if (left <= 0) return 0
+  return (left - 1) * MAX_AXE + MAX_CLUTCH
+}
+
+/** One side is behind by more than it can still score this round. */
+export function isOutOfReach(scores1: Slot[], scores2: Slot[]): boolean {
+  const t1 = roundTotal(scores1), t2 = roundTotal(scores2)
+  return t1 + maxStillToScore(scores1) < t2 || t2 + maxStillToScore(scores2) < t1
+}
+
+/** The round is decided: every axe thrown, or (with Out of Reach) one side can't catch up. */
+export function isRoundOver(scores1: Slot[], scores2: Slot[], rules: MatchRules = DEFAULT_RULES): boolean {
+  return isRoundComplete(scores1, scores2) || (rules.outOfReach && isOutOfReach(scores1, scores2))
 }
 
 export type Outcome = 'p1' | 'p2' | 'tie'
@@ -59,18 +93,43 @@ export function countRoundWins(rounds: RoundScores[]): RoundWins {
  * The live round's scores counted alongside the completed rounds, once the
  * live round is complete.
  */
-export function roundsSoFar(completed: RoundScores[], live: RoundScores): RoundScores[] {
+export function roundsSoFar(completed: RoundScores[], live: RoundScores, rules: MatchRules = DEFAULT_RULES): RoundScores[] {
   const rounds = [...completed]
-  if (isRoundComplete(live.scores1, live.scores2)) rounds.push({ scores1: live.scores1, scores2: live.scores2 })
+  if (isRoundOver(live.scores1, live.scores2, rules)) rounds.push({ scores1: live.scores1, scores2: live.scores2 })
   return rounds
 }
 
+/** Someone has won more than half the rounds: the rest can't change the result. */
+export function isClinched(wins: RoundWins, totalRounds: number): boolean {
+  return Math.max(wins.p1, wins.p2) > totalRounds / 2
+}
+
 /**
- * Every configured round is played: the game ends when the live round is
- * complete and it was the last round. A 2-0 lead still goes to round 3.
+ * The game ends when the live round is over and it was the last round. With
+ * Play All Rounds off it also ends once someone has won most of the rounds
+ * (a 2-0 lead in a 3-round match).
  */
-export function isGameOver(liveRoundComplete: boolean, currentRound: number, totalRounds: number): boolean {
-  return liveRoundComplete && currentRound === totalRounds
+export function isGameOver(
+  liveRoundOver: boolean,
+  currentRound: number,
+  totalRounds: number,
+  wins: RoundWins = { p1: 0, p2: 0 },
+  rules: MatchRules = DEFAULT_RULES,
+): boolean {
+  if (!liveRoundOver) return false
+  return currentRound === totalRounds || (!rules.playAllRounds && isClinched(wins, totalRounds))
+}
+
+/**
+ * Who won a finished game, without the tie breaker: more rounds, or with tie
+ * breakers off and rounds level, the higher total. 'tie' when nothing splits them.
+ */
+export function gameOutcome(rounds: RoundScores[], rules: MatchRules = DEFAULT_RULES): Outcome {
+  const wins = countRoundWins(rounds)
+  const byRounds = outcome(wins.p1, wins.p2)
+  if (byRounds !== 'tie' || rules.tiebreakers) return byRounds
+  const total = (side: 'scores1' | 'scores2') => rounds.reduce((sum, r) => sum + roundTotal(r[side]), 0)
+  return outcome(total('scores1'), total('scores2'))
 }
 
 export interface RoundRow {
@@ -81,7 +140,13 @@ export interface RoundRow {
 }
 
 /** One row per scheduled round for the results table. */
-export function roundRows(completed: RoundScores[], live: RoundScores, currentRound: number, totalRounds: number): RoundRow[] {
+export function roundRows(
+  completed: RoundScores[],
+  live: RoundScores,
+  currentRound: number,
+  totalRounds: number,
+  rules: MatchRules = DEFAULT_RULES,
+): RoundRow[] {
   return Array.from({ length: totalRounds }, (_, i) => {
     const round = i + 1
     const past = completed[i]
@@ -90,7 +155,7 @@ export function roundRows(completed: RoundScores[], live: RoundScores, currentRo
       return { round, t1, t2, status: outcome(t1, t2) }
     } else if (round === currentRound) {
       const t1 = roundTotal(live.scores1), t2 = roundTotal(live.scores2)
-      const done = isRoundComplete(live.scores1, live.scores2)
+      const done = isRoundOver(live.scores1, live.scores2, rules)
       return { round, t1, t2, status: done ? outcome(t1, t2) : 'in-progress' }
     }
     return { round, t1: null, t2: null, status: 'pending' }
@@ -261,6 +326,7 @@ export function restoreMatch(
   player1Id: string,
   player2Id: string,
   totalRounds: number,
+  rules: MatchRules = DEFAULT_RULES,
 ): RestoredMatch {
   const bySeq: Record<number, { arr1: Slot[]; arr2: Slot[] }> = {}
   for (const [seq, roundId] of Object.entries(roundIdBySeq)) {
@@ -283,7 +349,12 @@ export function restoreMatch(
   let live: { arr1: Slot[]; arr2: Slot[] } | null = null
   for (let seq = 1; seq <= totalRounds; seq++) {
     const entry = bySeq[seq]
-    if (entry && !entry.arr1.includes(null) && !entry.arr2.includes(null) && seq < totalRounds) {
+    const over = !!entry && isRoundOver(entry.arr1, entry.arr2, rules)
+    // A round after which the match was already decided (Play All Rounds off)
+    // stays the live, last round
+    const decided = !!entry && over && !rules.playAllRounds
+      && isClinched(countRoundWins([...completed, { scores1: entry.arr1, scores2: entry.arr2 }]), totalRounds)
+    if (entry && over && seq < totalRounds && !decided) {
       completed.push({ scores1: entry.arr1, scores2: entry.arr2 })
       continue
     }

@@ -231,6 +231,7 @@ def build_bracket_matches(
     event_id: str,
     rounds_per_match: int,
     start_sequence: int = 1,
+    finals_rounds_per_match: int | None = None,
 ) -> list[dict]:
     """Build single-elimination match docs for all bracket rounds, seeded so the
     best seed meets the worst. Bye matches in round 1 are pre-finished and their
@@ -258,7 +259,12 @@ def build_bracket_matches(
                 player_2_id=None,
                 sequence=seq,
                 match_type="bracket",
-                rounds_per_match=rounds_per_match,
+                # The last three rounds (quarterfinals, semifinals, final) may be longer
+                rounds_per_match=(
+                    finals_rounds_per_match
+                    if finals_rounds_per_match and rnd > total_rounds - 3
+                    else rounds_per_match
+                ),
                 bracket_round=rnd,
                 bracket_slot=slot,
                 now=now,
@@ -286,11 +292,14 @@ def build_bracket_matches(
     return matches
 
 
-def compute_match_winner(player_1_id: str | None, player_2_id: str | None, throws) -> str | None:
+def compute_match_winner(
+    player_1_id: str | None, player_2_id: str | None, throws, tiebreakers: bool = True,
+) -> str | None:
     """Winner of a match from its throws: whoever takes more rounds. Tied
-    rounds count for neither player, and equal rounds taken is a draw (None) —
-    draws are settled on the lanes with tie-breaker throws, which arrive here
-    as extra rounds."""
+    rounds count for neither player. Equal rounds taken: with tie breakers,
+    a draw (None) settled on the lanes by tie-breaker throws, which arrive
+    here as extra rounds; without, the higher total score, and level totals
+    are a draw."""
     players = [p for p in (player_1_id, player_2_id) if p]
     if len(players) == 1:
         return players[0]
@@ -315,4 +324,9 @@ def compute_match_winner(player_1_id: str | None, player_2_id: str | None, throw
         return p1
     if rounds_won[p2] > rounds_won[p1]:
         return p2
+    if not tiebreakers:
+        total1 = sum(t.get(p1, 0) for t in totals_by_round.values())
+        total2 = sum(t.get(p2, 0) for t in totals_by_round.values())
+        if total1 != total2:
+            return p1 if total1 > total2 else p2
     return None

@@ -1,4 +1,5 @@
 import type { ApiEvent, ApiMatch, RosterPlayer } from './api'
+import type { MatchRules } from './scoring/rules'
 
 /** Emitted up from EventDetail when a coach has locked a match to score it. */
 export interface SelectMatchPayload {
@@ -21,8 +22,9 @@ export interface MatchContext {
   arenaLabel: string
   /** The lane the match was dealt onto (tournaments), e.g. "red-1" */
   laneId: string | null
-  /** A drawn match goes to a tie breaker. Off (event setting) only for group
-   *  matches: a bracket match always needs a winner. */
-  tiebreakers: boolean
+  /** The event's scoring options */
+  rules: MatchRules
+  /** A bracket match: it needs a winner, so a full tie always goes to big axe */
+  bracket: boolean
   isFinished: boolean
 }

@@ -65,6 +65,9 @@ class EventRepository:
             event_type=event_create.event_type,
             bracket_size=event_create.bracket_size,
             tiebreakers=event_create.tiebreakers,
+            out_of_reach=event_create.out_of_reach,
+            play_all_rounds=event_create.play_all_rounds,
+            finals_rounds_per_match=event_create.finals_rounds_per_match,
             owner=created_by,
         )
         await collection.insert_one(doc)

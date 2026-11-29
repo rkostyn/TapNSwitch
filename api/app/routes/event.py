@@ -240,7 +240,9 @@ async def generate_bracket(
     current_user: str = Depends(get_current_user),
     mongo_client: MongoClient = Depends(get_mongo_client),
 ):
-    return await event_stages.generate_bracket(mongo_client, event_id, body.rounds_per_match, body.players)
+    return await event_stages.generate_bracket(
+        mongo_client, event_id, body.rounds_per_match, body.players, body.finals_rounds_per_match,
+    )
 
 
 @router.get("/{event_id}/bracket", response_model=list[Match], dependencies=[Depends(event_guard), Depends(rate_limit(60))])

@@ -58,8 +58,23 @@ async def event_board(mongo_client: MongoClient, redis_client: RedisClient, even
     for row in standings:
         row["name"] = names.get(row["player"], row["player"])
 
+    bracket = [
+        {
+            **describe(event, m, floor),
+            "round": m.bracket_round,
+            "slot": m.bracket_slot,
+            "winner": names.get(m.winner_id, m.winner_id) if m.winner_id else None,
+            "is_finished": m.is_finished,
+            "is_locked": m.is_locked,
+        }
+        for m in sorted(matches, key=lambda m: (m.bracket_round or 0, m.bracket_slot or 0))
+        if m.match_type == "bracket"
+    ]
+
     return {
         "event_id": event.event_id,
+        # Single elimination, round by round; empty until the bracket is generated
+        "bracket": bracket,
         "event_name": event.event_name,
         "event_type": event.event_type,
         "is_finished": event.is_finished,

@@ -17,7 +17,10 @@ async def update_match_winner(mongo_client: MongoClient, match: Match) -> str | 
     the winner into the next bracket round unless that match already finished."""
     throw_repo = ThrowRepository(mongo_client)
     throws = await throw_repo.get_throws_by_criteria(ThrowsGet(match_id=match.match_id))
-    winner = compute_match_winner(match.player_1_id, match.player_2_id, throws)
+    event = await EventRepository(mongo_client).get_event(match.event_id) if match.event_id else None
+    winner = compute_match_winner(
+        match.player_1_id, match.player_2_id, throws, event.tiebreakers if event else True,
+    )
     match_repo = MatchRepository(mongo_client)
     await match_repo.set_winner(match.match_id, winner)
 

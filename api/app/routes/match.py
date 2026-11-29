@@ -83,7 +83,10 @@ async def finish_match(
 
     throw_repo = ThrowRepository(mongo_client)
     throws = await throw_repo.get_throws_by_criteria(ThrowsGet(match_id=match_id))
-    winner = compute_match_winner(existing.player_1_id, existing.player_2_id, throws)
+    event = await EventRepository(mongo_client).get_event(existing.event_id) if existing.event_id else None
+    winner = compute_match_winner(
+        existing.player_1_id, existing.player_2_id, throws, event.tiebreakers if event else True,
+    )
     if existing.match_type == "bracket" and winner is None:
         raise HTTPException(status_code=409, detail="Match is tied — adjust scoring before finishing")
 
