@@ -137,12 +137,28 @@
       <main v-else class="tv-idle">
         <div class="tv-idle-lane">{{ state.lane_label }}</div>
         <div class="tv-idle-note">Waiting for match</div>
+        <div class="tv-status-line">
+          <span class="tv-next">
+            <span class="tv-next-label">Next</span>
+            <span v-if="state.next" class="tv-next-match">{{ state.next.player1 }} vs {{ state.next.player2 }}</span>
+            <span v-else class="tv-next-match none">None scheduled</span>
+          </span>
+        </div>
       </main>
 
       <section v-if="live" class="tv-status">
-        <span v-if="live.gameWinner" class="tv-winner">{{ live.gameWinner }} wins</span>
-        <span v-else-if="live.showTiebreak" class="tv-round">Tie breaker</span>
-        <span v-else class="tv-round">Round {{ live.displayRound }} of {{ live.totalRounds }}</span>
+        <!-- Round name and who is next on this lane, on one line -->
+        <div class="tv-status-line">
+          <span v-if="live.gameWinner" class="tv-winner">{{ live.gameWinner }} wins</span>
+          <span v-else-if="live.showTiebreak" class="tv-round">Tie breaker</span>
+          <span v-else class="tv-round">Round {{ live.displayRound }} of {{ live.totalRounds }}</span>
+          <span class="tv-sep" aria-hidden="true">·</span>
+          <span class="tv-next">
+            <span class="tv-next-label">Next</span>
+            <span v-if="state.next" class="tv-next-match">{{ state.next.player1 }} vs {{ state.next.player2 }}</span>
+            <span v-else class="tv-next-match none">None scheduled</span>
+          </span>
+        </div>
 
         <!-- Who won each round, as on the scoring screen -->
         <table class="tv-rounds">
@@ -170,12 +186,6 @@
         </table>
       </section>
 
-      <!-- Fixed height: the band never changes size with what it says -->
-      <footer class="tv-next">
-        <span class="tv-next-label">Next</span>
-        <span v-if="state.next" class="tv-next-match">{{ state.next.player1 }} vs {{ state.next.player2 }}</span>
-        <span v-else class="tv-next-match none">None scheduled</span>
-      </footer>
       <div v-if="problem === 'offline'" class="tv-offline">Reconnecting…</div>
     </template>
 
@@ -358,20 +368,30 @@
   color: #94a3b8;
 }
 
-/* Same type as the round line above it (.tv-status), in a fixed-height band */
-.tv-next {
-  flex: none;
-  box-sizing: border-box;
-  height: clamp(48px, 10vh, 200px);
+/* One line: round name, then who is next. Next shrinks (ellipsis), the line never wraps */
+.tv-status-line {
   display: flex;
-  align-items: center;
+  align-items: baseline;
   justify-content: center;
-  gap: 2vw;
-  padding: 0 3vw;
+  gap: 1.5vw;
+  max-width: 100%;
+  min-width: 0;
   font-size: clamp(16px, min(2.6vw, 3.8vh), 64px);
-  line-height: 1;
   font-weight: 700;
-  background: #0f172a;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.tv-status-line > .tv-round,
+.tv-status-line > .tv-winner { flex: none; }
+
+.tv-sep { flex: none; color: #475569; }
+
+.tv-next {
+  display: flex;
+  align-items: baseline;
+  gap: 1vw;
+  min-width: 0;
 }
 
 .tv-next-label {
