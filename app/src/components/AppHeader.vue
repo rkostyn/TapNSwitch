@@ -22,6 +22,9 @@
   const clientId = getOrCreateClientId()
   const shortClientId = clientId.slice(0, 8)
 
+  /** The event of the match on the scoreboard, shown in the middle of the bar */
+  defineProps<{ title?: string }>()
+
   const emit = defineEmits<{
     openConfig: []
     selectMatch: [payload: SelectMatchPayload]
@@ -263,6 +266,7 @@
     <template v-else>
       <button class="auth-btn login-btn" @click="openLogin">Log In</button>
     </template>
+    <span class="header-title">{{ title }}</span>
     <button class="config-btn" aria-label="Match settings" @click="emit('openConfig')">&#9881;</button>
   </header>
 
@@ -365,6 +369,21 @@
 </template>
 
 <style scoped>
+.header-title {
+  flex: 1;
+  min-width: 0;
+  padding: 0 12px;
+  text-align: center;
+  font-size: 0.85rem;
+  font-weight: bold;
+  text-transform: uppercase;
+  letter-spacing: 2px;
+  color: #34d399;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .app-header {
   position: sticky;
   top: 0;

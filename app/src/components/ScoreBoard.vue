@@ -2,7 +2,6 @@
   import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
   import UrbanScore from './UrbanScore.vue'
   import LaneNext from './LaneNext.vue'
-  import { arenaLabel } from '../venue'
   import type { MatchContext } from '../match'
   import { roundTotal, type PlayerSide, type ScorePayload } from '../scoring/rules'
   import { useMatchSync } from '../composables/useMatchSync'
@@ -237,12 +236,8 @@
             <template v-else-if="player2Disabled">Waiting for {{ player1Name }}</template>
             <template v-else>Match in Progress</template>
           </span>
-          <!-- Event, colors, lane and who is next: kept inside the scores cell -->
-          <div v-if="matchContext || lane" class="match-info">
-            <span v-if="matchContext" class="event-banner">
-              {{ matchContext.eventName }}
-              <span v-if="matchContext.arenaIds?.length" class="event-arenas">{{ arenaLabel(matchContext.arenaIds) }}</span>
-            </span>
+          <!-- Lane and who is next: kept inside the scores cell (the event name is in the header) -->
+          <div v-if="lane" class="match-info">
             <LaneNext :lane="lane" :matchId="sync.matchId.value" />
           </div>
         </div>
@@ -358,21 +353,6 @@
 
 .scoreboard-status-slot .match-in-progress {
   padding: 0;
-}
-
-.event-banner {
-  font-size: 0.8rem;
-  font-weight: bold;
-  text-transform: uppercase;
-  letter-spacing: 2px;
-  color: #34d399;
-}
-
-.event-arenas {
-  display: inline-block;
-  margin-left: 8px;
-  color: #fbbf24;
-  letter-spacing: 1px;
 }
 
 .lane-banner {
