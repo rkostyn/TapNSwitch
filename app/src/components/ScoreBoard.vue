@@ -128,13 +128,8 @@
 
 <template>
   <div class="scoreboard-root">
-    <div class="round-bar">
-      <span v-if="matchContext" class="event-banner">
-        {{ matchContext.eventName }}
-        <span v-if="matchContext.arenaIds?.length" class="event-arenas">{{ arenaLabel(matchContext.arenaIds) }}</span>
-      </span>
-      <LaneNext :lane="lane" :matchId="sync.matchId.value" />
-      <span v-if="syncError" class="sync-error">{{ syncError }}</span>
+    <div v-if="syncError" class="round-bar">
+      <span class="sync-error">{{ syncError }}</span>
     </div>
 
     <div class="tab-bar">
@@ -242,6 +237,14 @@
             <template v-else-if="player2Disabled">Waiting for {{ player1Name }}</template>
             <template v-else>Match in Progress</template>
           </span>
+          <!-- Event, colors, lane and who is next: kept inside the scores cell -->
+          <div v-if="matchContext || lane" class="match-info">
+            <span v-if="matchContext" class="event-banner">
+              {{ matchContext.eventName }}
+              <span v-if="matchContext.arenaIds?.length" class="event-arenas">{{ arenaLabel(matchContext.arenaIds) }}</span>
+            </span>
+            <LaneNext :lane="lane" :matchId="sync.matchId.value" />
+          </div>
         </div>
       </div>
       </div>
@@ -331,9 +334,25 @@
   margin-top: 40px;
   margin-bottom: 20px;
   min-height: 76px;
+  min-width: 0;
+  max-width: 100%;
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
+  gap: 10px;
+  text-align: center;
+}
+
+/* Wraps rather than widening the cell */
+.match-info {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .scoreboard-status-slot .match-in-progress {
@@ -349,6 +368,7 @@
 }
 
 .event-arenas {
+  display: inline-block;
   margin-left: 8px;
   color: #fbbf24;
   letter-spacing: 1px;

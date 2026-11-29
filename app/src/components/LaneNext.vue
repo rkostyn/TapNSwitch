@@ -54,8 +54,12 @@
 .lane-next {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 4px 8px;
+  max-width: 100%;
+  min-width: 0;
+  text-align: center;
 }
 
 .lane-fixed {
