@@ -39,6 +39,15 @@
   // The notice line above the scores. It shows the axe being thrown; it is
   // the one place for any other notice the TV needs to give, and keeps its
   // height even when empty so nothing moves.
+  // A font size that fits ``text`` on one line in ``widthVw`` of the screen,
+  // capped at the usual size. Bold letters run about 0.62em wide; a name that
+  // still doesn't fit wraps (see .fits) rather than being cut off.
+  function fitted(text: string, widthVw: number, maxVw: number, maxVh: number, minPx: number, maxPx: number) {
+    const chars = Math.max(text.length, 1)
+    const fitVw = (widthVw / (chars * 0.62)).toFixed(2)
+    return { fontSize: `clamp(${minPx}px, min(${maxVw}vw, ${maxVh}vh, ${fitVw}vw), ${maxPx}px)` }
+  }
+
   // Rounds each thrower took, for the winner panel ("2 – 1", winner first)
   const roundsScore = computed(() => {
     const match = live.value
@@ -136,11 +145,13 @@
         <span class="tv-group">{{ live?.eventName || state.group || state.venue }}</span>
       </header>
 
-      <div class="tv-notice" role="status" aria-live="polite">{{ notice }}</div>
+      <div class="tv-notice" role="status" aria-live="polite" :style="fitted(notice, 82, 3, 4.5, 12, 72)">{{ notice }}</div>
 
       <main v-if="live" class="tv-match">
         <div v-for="side in (['left', 'right'] as const)" :key="side" class="tv-side">
-          <div class="tv-name">{{ side === 'left' ? live.leftName : live.rightName }}</div>
+          <div class="tv-name fits" :style="fitted(side === 'left' ? live.leftName : live.rightName, 44, 5.5, 9, 18, 160)">
+            {{ side === 'left' ? live.leftName : live.rightName }}
+          </div>
           <div class="tv-total">{{ total(side === 'left' ? live.leftScores : live.rightScores) }}</div>
           <div class="tv-throws">
             <span
@@ -208,7 +219,7 @@
       <div v-if="live?.gameWinner" class="tv-winner-panel" role="status" aria-live="polite">
         <div class="tv-winner-card">
           <div class="tv-winner-label">Winner</div>
-          <div class="tv-winner-name">{{ live.gameWinner }}</div>
+          <div class="tv-winner-name fits" :style="fitted(live.gameWinner, 78, 11, 22, 28, 320)">{{ live.gameWinner }}</div>
           <div v-if="roundsScore" class="tv-winner-score">{{ roundsScore }}</div>
           <div v-if="state.next" class="tv-winner-next">
             <span class="tv-next-label">Next</span> {{ state.next.player1 }} vs {{ state.next.player2 }}
@@ -279,11 +290,15 @@
 
 .tv-name {
   max-width: 100%;
-  font-size: clamp(22px, min(5.5vw, 9vh), 160px);
   font-weight: 800;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  text-align: center;
+}
+
+/* Names show in full: sized to fit one line, wrapping if they still can't */
+.fits {
+  line-height: 1.1;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .tv-total {
@@ -345,13 +360,9 @@
 
 .tv-winner-name {
   max-width: 100%;
-  font-size: clamp(40px, min(11vw, 22vh), 320px);
   font-weight: 900;
   line-height: 1.05;
   color: #f8fafc;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .tv-winner-score {
@@ -383,16 +394,13 @@
   align-items: center;
   justify-content: center;
   padding: 0 3vw;
-  font-size: clamp(16px, min(3vw, 4.5vh), 72px);
   font-weight: 800;
   line-height: 1;
   text-transform: uppercase;
   letter-spacing: 0.08em;
   color: #fbbf24;
   background: #0f172a;
-  overflow: hidden;
   white-space: nowrap;
-  text-overflow: ellipsis;
 }
 
 /* Round name stacked over the rounds table */
@@ -431,16 +439,14 @@
 .tv-rounds .corner { border-bottom: 2px solid #8b5cf6; }
 
 .tv-rounds .player-head {
-  max-width: 30vw;
   padding: 0.25em 0.8em;
   text-align: left;
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.04em;
   color: #e2e8f0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .tv-rounds td {
