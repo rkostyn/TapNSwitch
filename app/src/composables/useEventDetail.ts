@@ -229,14 +229,24 @@ export function useEventDetail(eventId: () => string, hooks: EventDetailHooks) {
     swissRound.value > 0 && swissRound.value < swissRounds.value && !bracketGenerated.value,
   )
 
+  // The coach is asked first when the round still has matches open
   async function pairNextRound() {
+    const left = roundMatchesLeft.value
+    if (left && !window.confirm(
+      `${left} match${left === 1 ? '' : 'es'} in round ${swissRound.value} ${left === 1 ? "isn't" : "aren't"} finished. `
+      + `Pair round ${swissRound.value + 1} anyway? Open matches can still be played and count once finished.`,
+    )) return
     await run(async () => {
-      await pairNextSwissRound(eventId())
+      await pairNextSwissRound(eventId(), left > 0)
       await load()
     }, 'Failed to pair the next round.')
   }
 
   async function generateScores() {
+    const left = swissRound.value ? roundMatchesLeft.value : 0
+    if (left && !window.confirm(
+      `${left} match${left === 1 ? '' : 'es'} in the last round ${left === 1 ? "isn't" : "aren't"} finished. Generate the standings anyway?`,
+    )) return
     await run(async () => {
       const result = await generateSwissScores(eventId())
       if (event.value) event.value = { ...event.value, swiss_standings: result }

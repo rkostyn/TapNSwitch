@@ -207,12 +207,13 @@ async def generate_swiss_matches(
 @router.post("/{event_id}/swiss/next-round", response_model=list[Match], dependencies=[Depends(event_guard)])
 async def pair_next_swiss_round(
     event_id: str,
+    force: bool = False,
     current_user: str = Depends(get_current_user),
     mongo_client: MongoClient = Depends(get_mongo_client),
 ):
-    """Pair the next swiss round from the results so far (409 until every
-    match of the current round is finished, or once all rounds are paired)."""
-    return await event_stages.pair_next_swiss_round(mongo_client, event_id)
+    """Pair the next swiss round from the results so far. 409 while the current
+    round has unfinished matches (unless ``force``), or once all rounds are paired."""
+    return await event_stages.pair_next_swiss_round(mongo_client, event_id, force)
 
 
 @router.post("/{event_id}/swiss/scores", response_model=list[SwissStanding], dependencies=[Depends(event_guard)])

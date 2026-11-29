@@ -396,15 +396,12 @@
               <span v-if="roundMatchesLeft"> · {{ roundMatchesLeft }} match{{ roundMatchesLeft === 1 ? '' : 'es' }} left</span>
               <span v-else-if="swissRound >= swissRounds"> · all rounds paired</span>
             </p>
-            <button
-              v-if="canPairNextRound"
-              class="modal-submit full-btn"
-              :disabled="busy || roundMatchesLeft > 0"
-              :title="roundMatchesLeft ? 'Finish every match of this round first' : ''"
-              @click="pairNextRound"
-            >Pair Round {{ swissRound + 1 }}</button>
           </div>
-          <button class="modal-submit full-btn" :disabled="busy" @click="generateScores">
+          <!-- Swiss: one button. Pair the next round while rounds remain, then the final standings -->
+          <button v-if="canPairNextRound" class="modal-submit full-btn" :disabled="busy" @click="pairNextRound">
+            Pair Round {{ swissRound + 1 }}
+          </button>
+          <button v-else class="modal-submit full-btn" :disabled="busy" @click="generateScores">
             Generate Scores
           </button>
         </template>

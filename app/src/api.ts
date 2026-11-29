@@ -367,9 +367,12 @@ export async function generateSwissMatches(eventId: string): Promise<ApiMatch[]>
   return data
 }
 
-/** Pair the next swiss round from the results so far (409 until the round is finished). */
-export async function pairNextSwissRound(eventId: string): Promise<ApiMatch[]> {
-  const { data } = await http.post(`/event/${eventId}/swiss/next-round`)
+/**
+ * Pair the next swiss round from the results so far. Refused (409) while the
+ * current round has unfinished matches, unless `force` (the coach confirmed).
+ */
+export async function pairNextSwissRound(eventId: string, force = false): Promise<ApiMatch[]> {
+  const { data } = await http.post(`/event/${eventId}/swiss/next-round`, null, { params: force ? { force: true } : {} })
   return data
 }
 

@@ -222,9 +222,11 @@ async def _schedule_late_entrants(
     return await match_repo.get_matches_by_event(event.event_id, match_type="swiss")
 
 
-async def pair_next_swiss_round(mongo_client: MongoClient, event_id: str) -> list[Match]:
-    """Pair the next swiss round from the results so far, once every match of
-    the current round is finished. Pressed by a coach; never automatic."""
+async def pair_next_swiss_round(mongo_client: MongoClient, event_id: str, force: bool = False) -> list[Match]:
+    """Pair the next swiss round from the results so far. Pressed by a coach;
+    never automatic. Refused while the current round has unfinished matches
+    unless ``force`` (the coach confirmed): those matches stay playable, and
+    count toward records once finished."""
     repo = EventRepository(mongo_client)
     event = await get_open_event(repo, event_id)
     if event.pairing_style != "swiss" or not event.swiss_generated_at:
@@ -239,7 +241,7 @@ async def pair_next_swiss_round(mongo_client: MongoClient, event_id: str) -> lis
     match_repo = MatchRepository(mongo_client)
     matches = await match_repo.get_matches_by_event(event_id, match_type="swiss")
     left = [m for m in matches if m.swiss_round == current and not m.is_finished]
-    if left:
+    if left and not force:
         raise ConflictError(
             f"Round {current} isn't finished: {len(left)} match{'es' if len(left) != 1 else ''} left"
         )

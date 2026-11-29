@@ -50,7 +50,7 @@ As a user I want to Automatically building a swiss/round robin bracket for the t
     - Round 1 is random.
     - Each later round pairs throwers with the same match record (winners against winners, 2-0 against 2-0); an odd one out meets the closest record. Avoid rematches unless nothing else works.
     - With an odd number of throwers, one gets a bye (a solo match against the ghost, which counts as a win): the lowest record that hasn't had one.
-    - The next round is only paired when a coach presses "Pair Round N", once every match of the current round is finished.
+    - The next round is only paired when a coach presses "Pair Round N". It takes the place of Generate Scores until the last round; if the current round still has unfinished matches, ask first.
   - Ability to control how many rounds and how many matches for the group
   - Default should be 2 matches of 2 rounds per thrower (for Swiss: 2 Swiss rounds)
   - When a match is completed, move it to the bottom of the list, making it easier to know who is up next.

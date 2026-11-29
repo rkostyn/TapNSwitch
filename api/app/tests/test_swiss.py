@@ -268,3 +268,20 @@ async def test_standings_saved_before_match_records_show_as_unknown(mongo_client
 
     old = SwissStanding(player="a", points=10, rounds_won=2, highest_round=6, matches_played=1)
     assert old.match_wins is None and old.strength is None
+
+
+
+def test_a_coach_can_pair_the_next_round_with_matches_still_open(client, auth_token):
+    body = {"event_name": "Early", "players": ["E1", "E2", "E3", "E4"], "event_type": "tournament"}
+    event_id = client.post("/event", json=body, headers=_headers(auth_token)).json()["event_id"]
+    first, second = client.post(f"/event/{event_id}/swiss/generate", headers=_headers(auth_token)).json()
+    _finish(client, auth_token, first, first["player_1_id"])
+
+    assert client.post(f"/event/{event_id}/swiss/next-round", headers=_headers(auth_token)).status_code == 409
+    response = client.post(f"/event/{event_id}/swiss/next-round", params={"force": True}, headers=_headers(auth_token))
+    assert response.status_code == 200
+    matches = response.json()
+    assert {m["swiss_round"] for m in matches} == {1, 2}
+    # The open match is still there to finish
+    still_open = next(m for m in matches if m["match_id"] == second["match_id"])
+    assert not still_open["is_finished"]
