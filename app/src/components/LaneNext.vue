@@ -46,8 +46,8 @@
 <template>
   <span v-if="lane" class="lane-next">
     <span class="lane-fixed">{{ laneLabel(lane) }}</span>
-    <!-- Always there, one line: no jump when the next match loads -->
-    <span class="next-up" :class="{ none: !next }">Next: {{ next ? `${next.player1} vs ${next.player2}` : '—' }}</span>
+    <!-- One line; only when something is up next on this lane -->
+    <span v-if="next" class="next-up">Next: {{ next.player1 }} vs {{ next.player2 }}</span>
   </span>
 </template>
 
@@ -82,6 +82,4 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-
-.next-up.none { color: #475569; }
 </style>

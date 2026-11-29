@@ -137,11 +137,10 @@
       <main v-else class="tv-idle">
         <div class="tv-idle-lane">{{ state.lane_label }}</div>
         <div class="tv-idle-note">Waiting for match</div>
-        <div class="tv-status-line">
+        <div v-if="state.next" class="tv-status-line">
           <span class="tv-next">
             <span class="tv-next-label">Next</span>
-            <span v-if="state.next" class="tv-next-match">{{ state.next.player1 }} vs {{ state.next.player2 }}</span>
-            <span v-else class="tv-next-match none">None scheduled</span>
+            <span class="tv-next-match">{{ state.next.player1 }} vs {{ state.next.player2 }}</span>
           </span>
         </div>
       </main>
@@ -152,11 +151,10 @@
           <span v-if="live.gameWinner" class="tv-winner">{{ live.gameWinner }} wins</span>
           <span v-else-if="live.showTiebreak" class="tv-round">Tie breaker</span>
           <span v-else class="tv-round">Round {{ live.displayRound }} of {{ live.totalRounds }}</span>
-          <span class="tv-sep" aria-hidden="true">·</span>
-          <span class="tv-next">
+          <span v-if="state.next" class="tv-sep" aria-hidden="true">·</span>
+          <span v-if="state.next" class="tv-next">
             <span class="tv-next-label">Next</span>
-            <span v-if="state.next" class="tv-next-match">{{ state.next.player1 }} vs {{ state.next.player2 }}</span>
-            <span v-else class="tv-next-match none">None scheduled</span>
+            <span class="tv-next-match">{{ state.next.player1 }} vs {{ state.next.player2 }}</span>
           </span>
         </div>
 
@@ -409,7 +407,6 @@
   white-space: nowrap;
 }
 
-.tv-next-match.none { color: #64748b; }
 
 .tv-message {
   margin: auto;
