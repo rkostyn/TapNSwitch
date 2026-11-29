@@ -599,6 +599,51 @@ export async function removeLane(laneId: string): Promise<Floor> {
   return data
 }
 
+/** The account's Checkfront settings. Secrets are never sent back. */
+export interface CheckfrontSettings {
+  configured: boolean
+  /** Using the server's CHECKFRONT_* variables (the legacy single-venue setup) */
+  from_env?: boolean
+  api_url?: string
+  api_key?: string
+  has_secret?: boolean
+  has_webhook_key?: boolean
+  player_field_keys?: string
+  /** The stored secret can't be decrypted (the server's key changed); enter it again */
+  unreadable?: boolean
+  /** API path of this account's webhook */
+  webhook_path: string
+  /** Only in the reply that created it: copy it into Checkfront then */
+  webhook_key?: string | null
+}
+
+export async function getCheckfrontSettings(): Promise<CheckfrontSettings> {
+  const { data } = await http.get('/account/checkfront')
+  return data
+}
+
+export async function saveCheckfrontSettings(settings: {
+  api_url: string
+  api_key: string
+  /** Blank keeps the stored secret */
+  api_secret: string
+  player_field_keys: string
+  new_webhook_key?: boolean
+}): Promise<CheckfrontSettings> {
+  const { data } = await http.put('/account/checkfront', settings)
+  return data
+}
+
+export async function clearCheckfrontSettings(): Promise<CheckfrontSettings> {
+  const { data } = await http.delete('/account/checkfront')
+  return data
+}
+
+export async function testCheckfront(): Promise<{ ok: boolean; bookings_today: number }> {
+  const { data } = await http.post('/account/checkfront/test')
+  return data
+}
+
 /** A new TV link for the lane; the old one stops working. */
 export async function regenerateLaneLink(laneId: string): Promise<Floor> {
   const { data } = await http.post(`/floor/lanes/${encodeURIComponent(laneId)}/regenerate`)

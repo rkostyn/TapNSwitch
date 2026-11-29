@@ -99,3 +99,13 @@ class AccountUpdate(BaseModel):
     # A lane TV goes back to "waiting for match" after this long without a
     # score; 0 never times out
     tv_idle_minutes: Optional[int] = Field(default=None, ge=0, le=1440)
+
+
+class CheckfrontSettings(BaseModel):
+    """An account's Checkfront credentials as entered in Settings."""
+    api_url: str = Field(default="", max_length=512)
+    api_key: str = Field(default="", max_length=256)
+    # Blank keeps the stored secret
+    api_secret: str = Field(default="", max_length=256)
+    player_field_keys: str = Field(default="", max_length=512)
+    new_webhook_key: bool = False

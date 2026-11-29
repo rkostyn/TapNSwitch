@@ -94,7 +94,7 @@ async def pollable_accounts(mongo_client: MongoClient) -> list[CheckfrontAccount
 
 
 def summary(doc: dict) -> dict:
-    """What the admin panel shows: never the secrets themselves."""
+    """What the admin panel and Settings show: never the secrets themselves."""
     account = _from_doc(doc)
     if account is None:
         return {"configured": False}
@@ -141,3 +141,15 @@ async def save(mongo_client: MongoClient, user_id: str, fields: dict) -> dict:
 async def clear(mongo_client: MongoClient, user_id: str) -> None:
     if not await UserRepository(mongo_client).update_fields(user_id, {}, unset=("checkfront",)):
         raise NotFoundError("User not found")
+
+
+async def test_connection(mongo_client: MongoClient, user_id: str) -> int:
+    """Try the stored credentials by listing today's bookings; how many there
+    are. ConflictError without credentials; CheckfrontApiError if Checkfront
+    refuses them."""
+    from app.integrations.checkfront.client import CheckfrontApiClient
+
+    client = CheckfrontApiClient.from_account(await account_for(mongo_client, user_id))
+    if client is None:
+        raise ConflictError("No Checkfront API credentials stored")
+    return len(await client.list_bookings(start_date="today"))

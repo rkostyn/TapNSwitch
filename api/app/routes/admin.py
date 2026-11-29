@@ -19,7 +19,7 @@ from app.dependencies import (
     resolve_subject,
     revoke_user_tokens,
 )
-from app.integrations.checkfront.client import CheckfrontApiClient, CheckfrontApiError
+from app.integrations.checkfront.client import CheckfrontApiError
 from app.logger import get_logger
 from app.models.event import EventCreate
 from app.models.floor import AccountUpdate
@@ -590,15 +590,11 @@ async def admin_test_checkfront(
     mongo_client=Depends(get_mongo_client),
 ):
     """Try the stored credentials by listing today's bookings."""
-    account = await checkfront_accounts.account_for(mongo_client, user_id)
-    client = CheckfrontApiClient.from_account(account)
-    if client is None:
-        raise HTTPException(status_code=409, detail="No Checkfront API credentials stored")
     try:
-        bookings = await client.list_bookings(start_date="today")
+        count = await checkfront_accounts.test_connection(mongo_client, user_id)
     except CheckfrontApiError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
-    return {"ok": True, "bookings_today": len(bookings)}
+    return {"ok": True, "bookings_today": count}
 
 
 @router.post("/users/{user_id}/lanes/{lane_id}/regenerate", response_class=JSONResponse)

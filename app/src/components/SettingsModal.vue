@@ -6,17 +6,23 @@
     addArena,
     addLane,
     apiErrorMessage,
+    clearCheckfrontSettings,
     getAccount,
+    getCheckfrontSettings,
     getFloor,
     regenerateLaneLink,
     removeArena,
     removeLane,
+    saveCheckfrontSettings,
+    testCheckfront,
     updateAccount,
     updateArena,
+    type CheckfrontSettings,
     type Floor,
     type FloorArena,
     type FloorLane,
   } from '../api'
+  import { config } from '../config'
   import { tvUrl } from '../displayRoute'
   import { setVenueArenas } from '../venue'
 
@@ -32,6 +38,63 @@
   const saved = ref('')
   const copied = ref<string | null>(null)
 
+  // Checkfront
+  const checkfront = ref<CheckfrontSettings | null>(null)
+  const cfUrl = ref('')
+  const cfKey = ref('')
+  const cfSecret = ref('')
+  const cfFields = ref('')
+  const cfResult = ref('')
+  // A webhook key is only ever shown in the reply that created it
+  const newWebhookKey = ref<string | null>(null)
+  const webhookUrl = () => `${config.apiUrl || location.origin}${checkfront.value?.webhook_path ?? ''}`
+
+  function showCheckfront(settings: CheckfrontSettings) {
+    checkfront.value = settings
+    cfUrl.value = settings.api_url ?? ''
+    cfKey.value = settings.api_key ?? ''
+    cfFields.value = settings.player_field_keys ?? ''
+    cfSecret.value = ''
+  }
+
+  function saveCheckfront(newKey = false) {
+    if (newKey && !window.confirm('Make a new webhook key? Checkfront needs the new key before its next webhook works.')) return
+    void run(async () => {
+      const saved = await saveCheckfrontSettings({
+        api_url: cfUrl.value.trim(),
+        api_key: cfKey.value.trim(),
+        api_secret: cfSecret.value,
+        player_field_keys: cfFields.value,
+        new_webhook_key: newKey,
+      })
+      newWebhookKey.value = saved.webhook_key ?? null
+      showCheckfront(saved)
+      cfResult.value = 'Saved.'
+    }, 'Failed to save the Checkfront settings.')
+  }
+
+  function runCheckfrontTest() {
+    cfResult.value = 'Testing…'
+    void run(async () => {
+      try {
+        const result = await testCheckfront()
+        cfResult.value = `Connected: ${result.bookings_today} booking${result.bookings_today === 1 ? '' : 's'} today.`
+      } catch (e) {
+        cfResult.value = ''
+        throw e
+      }
+    }, 'Checkfront refused the connection.')
+  }
+
+  function removeCheckfront() {
+    if (!window.confirm('Remove this account\'s Checkfront credentials? Bookings stop importing.')) return
+    void run(async () => {
+      showCheckfront(await clearCheckfrontSettings())
+      newWebhookKey.value = null
+      cfResult.value = 'Removed.'
+    }, 'Failed to remove the Checkfront settings.')
+  }
+
   // New arena form
   const newName = ref('')
   const newColor = ref('#64748b')
@@ -46,7 +109,8 @@
     loading.value = true
     error.value = ''
     try {
-      const [account, loaded] = await Promise.all([getAccount(), getFloor()])
+      const [account, loaded, cf] = await Promise.all([getAccount(), getFloor(), getCheckfrontSettings()])
+      showCheckfront(cf)
       venueName.value = account.venue_name
       userName.value = account.user_name
       idleMinutes.value = account.tv_idle_minutes
@@ -167,6 +231,41 @@
           </section>
 
           <section class="section">
+            <h3 class="section-title">Checkfront</h3>
+            <p class="hint">Bookings from this venue's Checkfront become groups. Leave Checkfront blank if the venue doesn't use it.</p>
+            <p v-if="checkfront?.from_env" class="hint warn">Using the server's Checkfront settings. Saving here replaces them for this venue.</p>
+            <p v-if="checkfront?.unreadable" class="hint warn">The stored API secret can't be read any more. Enter it again.</p>
+            <label class="modal-label" for="cf-url">API URL</label>
+            <input id="cf-url" class="modal-input" v-model="cfUrl" placeholder="https://yourvenue.checkfront.com/api/3.0" autocomplete="off" :disabled="busy" />
+            <label class="modal-label" for="cf-key">API key</label>
+            <input id="cf-key" class="modal-input" v-model="cfKey" autocomplete="off" :disabled="busy" />
+            <label class="modal-label" for="cf-secret">API secret</label>
+            <input
+              id="cf-secret"
+              class="modal-input"
+              type="password"
+              v-model="cfSecret"
+              autocomplete="new-password"
+              :placeholder="checkfront?.has_secret ? 'Stored. Leave blank to keep it' : ''"
+              :disabled="busy"
+            />
+            <label class="modal-label" for="cf-fields">Thrower name fields (optional)</label>
+            <input id="cf-fields" class="modal-input" v-model="cfFields" placeholder="Comma-separated Checkfront field keys" :disabled="busy" />
+            <div class="row wrap">
+              <button class="modal-submit" :disabled="busy" @click="saveCheckfront()">Save</button>
+              <button class="outline-pill-btn" :disabled="busy || !checkfront?.configured" @click="runCheckfrontTest">Test Connection</button>
+              <button class="outline-pill-btn" :disabled="busy || !checkfront?.has_webhook_key" @click="saveCheckfront(true)">New Webhook Key</button>
+              <button class="outline-pill-btn danger" :disabled="busy || !(checkfront?.configured || checkfront?.has_webhook_key)" @click="removeCheckfront">Remove</button>
+              <span v-if="cfResult" class="saved">{{ cfResult }}</span>
+            </div>
+            <div v-if="newWebhookKey" class="webhook-key">
+              <strong>Webhook key:</strong> <code>{{ newWebhookKey }}</code>
+              <span class="hint">Copy it into Checkfront now (header <code>X-Checkfront-Webhook-Key</code>). It won't be shown again.</span>
+            </div>
+            <p v-if="checkfront?.has_webhook_key || newWebhookKey" class="hint">Webhook URL: <code>{{ webhookUrl() }}</code></p>
+          </section>
+
+          <section class="section">
             <h3 class="section-title">Floor</h3>
             <p class="hint">Arenas (colors) are what groups are put on; their lanes are where matches are thrown. An arena in use by an open group can't be changed until the group moves or closes.</p>
             <p v-if="!floor?.arenas.length" class="hint">No arenas yet. Add one below.</p>
@@ -255,6 +354,23 @@
 
 .hint { margin: 0; font-size: 0.8rem; color: var(--color-muted); line-height: 1.4; }
 .row { display: flex; align-items: center; gap: 10px; }
+.row.wrap { flex-wrap: wrap; }
+.row .outline-pill-btn { font-size: 0.8rem; padding: 8px 14px; }
+.hint.warn { color: #fbbf24; }
+.hint code, .webhook-key code { color: var(--color-text); overflow-wrap: anywhere; }
+
+.webhook-key {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  font-size: 0.85rem;
+  color: var(--color-text);
+  background: #022c22;
+  border: 1px solid #10b981;
+  border-radius: var(--radius-md);
+  user-select: text;
+}
 .saved { font-size: 0.8rem; color: #34d399; }
 .idle-input { width: 120px; }
 

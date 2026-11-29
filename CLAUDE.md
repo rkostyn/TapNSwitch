@@ -14,6 +14,7 @@ A user is a venue account (e.g. Baltimore, Durham), not a thrower (users != play
   - Each user owns a floor (its events, lanes, and lane TV links) and its own Checkfront credentials, which may be absent.
   - Events are locked to their user: no other user can see or change them, their matches, rounds or throws. Only lane TVs and tournament boards are public.
   - Each user creates and removes its own arenas and lanes under Settings in the app, and sets its lane TV timeout there.
+  - Each user sets its own Checkfront credentials under Settings in the app (an admin can also set them in the admin panel).
   - The admin panel can set a user's password, venue name, admin access, disabled state, Checkfront credentials, sign them out everywhere, and list/copy/regenerate their lane TV links.
 
 When a user puts in the wrong password and the API returns a 401, notify them of the password being wrong.

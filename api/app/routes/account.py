@@ -1,11 +1,12 @@
 """The signed-in venue account's settings and floor (arenas and lanes)."""
 from fastapi import APIRouter, Depends, HTTPException
 
-from app.db.mongo import MongoClient
+from app.db.mongo import DB_NAME, MongoClient
 from app.dependencies import get_current_user, get_mongo_client
-from app.models.floor import AccountUpdate, ArenaCreate, ArenaUpdate, Floor
+from app.integrations.checkfront.client import CheckfrontApiError
+from app.models.floor import AccountUpdate, ArenaCreate, ArenaUpdate, CheckfrontSettings, Floor
 from app.repositories.user_repository import UserRepository
-from app.services import floors
+from app.services import checkfront_accounts, floors
 from app.services.lane_status import tv_idle_minutes
 
 router = APIRouter(tags=["Account"])
@@ -123,3 +124,62 @@ async def regenerate_lane(
     """A new TV link for the lane; the old link stops working."""
     await floors.regenerate_lane(mongo_client, current_user, lane_id)
     return await floors.get_floor(mongo_client, current_user)
+
+
+# ---------------------------------------------------------------------------
+# The account's own Checkfront credentials
+# ---------------------------------------------------------------------------
+
+async def _checkfront_summary(mongo_client: MongoClient, user_id: str) -> dict:
+    collection = await mongo_client.get_collection(DB_NAME, "users")
+    doc = await collection.find_one({"user_id": user_id}, {"_id": 0, "password_hash": 0})
+    if not doc:
+        raise HTTPException(status_code=404, detail="User not found")
+    return {
+        **checkfront_accounts.summary(doc),
+        # The API path; the app puts the API's address in front of it
+        "webhook_path": f"/integrations/checkfront/webhook/{user_id}",
+    }
+
+
+@router.get("/account/checkfront")
+async def get_checkfront(
+    current_user: str = Depends(get_current_user),
+    mongo_client: MongoClient = Depends(get_mongo_client),
+):
+    """The account's Checkfront settings, without its secret or webhook key."""
+    return await _checkfront_summary(mongo_client, current_user)
+
+
+@router.put("/account/checkfront")
+async def put_checkfront(
+    body: CheckfrontSettings,
+    current_user: str = Depends(get_current_user),
+    mongo_client: MongoClient = Depends(get_mongo_client),
+):
+    """Store the account's credentials. A blank secret keeps the stored one. A
+    webhook key is made the first time, or on request, and returned only then."""
+    created = await checkfront_accounts.save(mongo_client, current_user, body.model_dump())
+    return {**await _checkfront_summary(mongo_client, current_user), **created}
+
+
+@router.delete("/account/checkfront")
+async def delete_checkfront(
+    current_user: str = Depends(get_current_user),
+    mongo_client: MongoClient = Depends(get_mongo_client),
+):
+    await checkfront_accounts.clear(mongo_client, current_user)
+    return await _checkfront_summary(mongo_client, current_user)
+
+
+@router.post("/account/checkfront/test")
+async def test_checkfront(
+    current_user: str = Depends(get_current_user),
+    mongo_client: MongoClient = Depends(get_mongo_client),
+):
+    """Try the stored credentials by listing today's bookings."""
+    try:
+        count = await checkfront_accounts.test_connection(mongo_client, current_user)
+    except CheckfrontApiError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    return {"ok": True, "bookings_today": count}

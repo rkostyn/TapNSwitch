@@ -64,7 +64,7 @@ Each account owns:
 
 - **Its events.** Only the owning account can see or change an event, its matches, rounds and throws: any other account gets 404, as if it did not exist. Reading them needs a token too (`GET /event/{id}`, `/match/...`, `/round/...`, `/throw/...`; throw search needs a `match_id`, `round_id` or `event_id`). A match outside any event belongs to whoever created it. Only lane TVs and the tournament board are public.
 - **A floor:** its colored arenas and their lanes, starting from the Baltimore layout (6 arenas, 2 lanes each) and edited under **Settings** in the app (`/floor` routes below). An arena that an open group is on cannot be removed or have lanes added or removed until the group moves or closes; an arena keeps at least one lane.
-- **Checkfront credentials,** set from the admin panel: API URL, key and secret (encrypted with `SECRETS_KEY`), optional thrower field keys, and a generated webhook key. Its webhook is `POST /integrations/checkfront/webhook/{user_id}` with the key in `X-Checkfront-Webhook-Key`; the background sync pulls every account that has credentials.
+- **Checkfront credentials,** set by the account under **Settings** in the app (or by an admin in the admin panel): API URL, key and secret (encrypted with `SECRETS_KEY`), optional thrower field keys, and a generated webhook key. Its webhook is `POST /integrations/checkfront/webhook/{user_id}` with the key in `X-Checkfront-Webhook-Key`; the background sync pulls every account that has credentials.
 - **Lane TV links:** every lane has a UUID. A TV opens `{APP_URL}/#/tv/{lane_uuid}` and stays on that lane. Links are listed, copied and replaced under Settings and in the admin panel; removing a lane or replacing its link retires the old one.
 - **A lane TV timeout** (`tv_idle_minutes`, default 60, `0` = never): a TV goes back to "Waiting for match" once its lane has had no new score for that long.
 
@@ -197,6 +197,8 @@ Login and register expect `credentials` as a base64-encoded `username:password` 
 | `GET` | `/lanes` | Yes | The caller's lane board: arenas with the group on each, plus waiting groups |
 | `PUT` | `/event/{event_id}/arenas` | Yes | Put a group on one or more arenas |
 | `GET` | `/account` · `PUT` `/account` | Yes | The caller's settings: venue name, TV timeout (`tv_idle_minutes`, 0–1440) |
+| `GET` / `PUT` / `DELETE` | `/account/checkfront` | Yes | The caller's Checkfront settings (never the secret or webhook key), save them (a blank secret keeps the stored one; the webhook key is returned only when made), or remove them |
+| `POST` | `/account/checkfront/test` | Yes | Try the stored credentials: `{"ok", "bookings_today"}`; 409 without credentials, 502 if Checkfront refuses |
 | `GET` | `/floor` | Yes | The caller's arenas and lanes, each lane with its TV link UUID |
 | `POST` | `/floor/arenas` | Yes | Add an arena: `{"name", "color": "#rrggbb", "lanes": 1-8}` |
 | `PATCH` / `DELETE` | `/floor/arenas/{arena_id}` | Yes | Rename / recolor, or remove an arena |

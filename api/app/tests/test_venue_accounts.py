@@ -638,3 +638,57 @@ def test_account_sets_its_venue_name(client):
     assert client.get("/floor", headers=headers).json()["venue_name"] == "Durham Urban Axes"
     client.put("/account", json={"venue_name": ""}, headers=headers)
     assert client.get("/account", headers=headers).json()["venue_name"] == ""
+
+
+# ---------------------------------------------------------------------------
+# Checkfront from the app's Settings
+# ---------------------------------------------------------------------------
+
+def test_an_account_manages_its_own_checkfront_from_settings(client, secrets_key):
+    account, other = _new_account("cf-self"), _new_account("cf-self-other")
+    headers = _headers(client, account)
+
+    empty = client.get("/account/checkfront", headers=headers).json()
+    assert empty["configured"] is False
+    assert empty["webhook_path"] == f"/integrations/checkfront/webhook/{account['user_id']}"
+    assert client.post("/account/checkfront/test", headers=headers).status_code == 409
+
+    saved = client.put("/account/checkfront", headers=headers, json={
+        "api_url": "https://self.checkfront.com/api/3.0", "api_key": "key", "api_secret": "SECRET",
+        "player_field_keys": "thrower_1, thrower_2",
+    })
+    assert saved.status_code == 200
+    body = saved.json()
+    assert body["configured"] and body["has_secret"] and body["webhook_key"]
+    assert body["player_field_keys"] == "thrower_1, thrower_2"
+    assert "SECRET" not in saved.text
+
+    shown = client.get("/account/checkfront", headers=headers)
+    assert "SECRET" not in shown.text and body["webhook_key"] not in shown.text
+    assert shown.json()["api_url"] == "https://self.checkfront.com/api/3.0"
+    assert client.get("/integrations/checkfront/status", headers=headers).json()["configured"]
+    assert not client.get("/account/checkfront", headers=_headers(client, other)).json()["configured"]
+
+    # Saving again without a secret keeps it; a new webhook key on request
+    again = client.put("/account/checkfront", headers=headers, json={
+        "api_url": "https://self.checkfront.com/api/3.0", "api_key": "key", "new_webhook_key": True,
+    }).json()
+    assert again["has_secret"] and again["webhook_key"] and again["webhook_key"] != body["webhook_key"]
+
+    assert client.put("/account/checkfront", headers=headers, json={"api_url": "http://plain"}).status_code == 409
+    cleared = client.delete("/account/checkfront", headers=headers).json()
+    assert cleared["configured"] is False
+
+
+def test_checkfront_connection_test_reports_bookings(client, secrets_key, monkeypatch):
+    account = _new_account("cf-test")
+    headers = _headers(client, account)
+    client.put("/account/checkfront", headers=headers, json={
+        "api_url": "https://t.checkfront.com/api/3.0", "api_key": "k", "api_secret": "s",
+    })
+
+    async def two_bookings(self, *, start_date="today", status_id=None):
+        return [{}, {}]
+
+    monkeypatch.setattr("app.integrations.checkfront.client.CheckfrontApiClient.list_bookings", two_bookings)
+    assert client.post("/account/checkfront/test", headers=headers).json() == {"ok": True, "bookings_today": 2}
