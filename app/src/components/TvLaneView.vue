@@ -142,11 +142,9 @@
 
       <!-- Fixed height: the band never changes size with what it says -->
       <footer class="tv-next">
-        <span class="tv-next-text">
-          <span class="tv-next-label">Next</span>
-          <template v-if="state.next">{{ state.next.player1 }} <span class="tv-vs">vs</span> {{ state.next.player2 }}</template>
-          <span v-else class="tv-next-none">None scheduled</span>
-        </span>
+        <span class="tv-next-label">Next</span>
+        <span v-if="state.next" class="tv-next-match">{{ state.next.player1 }} vs {{ state.next.player2 }}</span>
+        <span v-else class="tv-next-match none">None scheduled</span>
       </footer>
       <div v-if="problem === 'offline'" class="tv-offline">Reconnecting…</div>
     </template>
@@ -284,6 +282,7 @@
   color: #94a3b8;
 }
 
+/* Same type as the round line above it (.tv-status), in a fixed-height band */
 .tv-next {
   flex: none;
   box-sizing: border-box;
@@ -291,24 +290,30 @@
   display: flex;
   align-items: center;
   justify-content: center;
+  gap: 2vw;
   padding: 0 3vw;
-  font-size: clamp(22px, 3.6vw, 90px);
+  font-size: clamp(18px, 2.6vw, 64px);
   line-height: 1;
-  font-weight: 800;
+  font-weight: 700;
   background: #0f172a;
-  color: #fbbf24;
 }
 
-.tv-next-text {
-  max-width: 100%;
+.tv-next-label {
+  flex: none;
+  color: #cbd5e1;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.tv-next-match {
+  min-width: 0;
+  color: #fbbf24;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.tv-next-none { color: #475569; }
-.tv-next-label { color: #94a3b8; text-transform: uppercase; font-size: 0.7em; letter-spacing: 0.1em; }
-.tv-vs { color: #64748b; font-size: 0.7em; }
+.tv-next-match.none { color: #64748b; }
 
 .tv-message {
   margin: auto;
