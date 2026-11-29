@@ -2,12 +2,16 @@
   import { computed } from 'vue'
   import type { ApiMatch, RosterPlayer } from '../api'
   import { displayPlayer } from '../roster'
+  import { holderLabel } from '../matchLock'
+  import { laneLabel } from '../venue'
 
   const props = defineProps<{
     matches: ApiMatch[]
     roster: RosterPlayer[]
     /** This iPad's lane: its matches are marked */
     myLane?: string | null
+    /** This device's id, so its own locks read "this device" */
+    clientId?: string
   }>()
   const emit = defineEmits<{
     select: [match: ApiMatch]
@@ -28,7 +32,7 @@
   })
 
   function roundLabel(roundMatches: ApiMatch[], round: number) {
-    if (roundMatches.length === 1) return 'Final'
+    if (roundMatches.length === 1) return 'Final Match'
     if (roundMatches.length === 2) return 'Semifinals'
     return `Round ${round}`
   }
@@ -61,9 +65,10 @@
           <div class="bracket-player" :class="{ winner: match.winner_id && match.winner_id === match.player_2_id, tbd: !match.player_2_id }">
             {{ playerLabel(match.player_2_id) }}
           </div>
+          <div v-if="match.arena_id" class="bracket-lane">{{ laneLabel(match.arena_id) }}</div>
           <div class="bracket-meta" @click.stop>
-            <span v-if="match.is_finished" class="bracket-status done">Final</span>
-            <span v-else-if="match.is_locked" class="bracket-status held">{{ match.locked_by }}</span>
+            <span v-if="match.is_finished" class="bracket-status done">Completed</span>
+            <span v-else-if="match.is_locked" class="bracket-status held">{{ holderLabel(match.locked_by, clientId ?? '') }}</span>
             <span v-else class="bracket-status open">Open</span>
             <label class="bracket-rounds-label">
               Rounds
@@ -136,8 +141,18 @@
   border-color: var(--color-purple);
 }
 
+/* Finished: green, as in the match list */
 .bracket-match.finished {
-  opacity: 0.85;
+  border-color: #059669;
+  background: #022c22;
+}
+
+.bracket-lane {
+  margin-top: 4px;
+  padding: 0 6px;
+  font-size: 0.72rem;
+  font-weight: bold;
+  color: #fbbf24;
 }
 
 .bracket-player {

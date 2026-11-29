@@ -69,6 +69,10 @@
   const bracketSize = ref<number | null>(null)
   // Advanced options
   const tiebreakers = ref(true)
+  const outOfReach = ref(false)
+  const playAllRounds = ref(true)
+  // Rounds for the quarterfinals, semifinals and final (blank: as the rest of the bracket)
+  const finalsRounds = ref<number | null>(null)
   const roundsPerMatch = ref(2)
   const swissRounds = ref(2)
 
@@ -121,6 +125,9 @@
     bracketSize.value = null
     pickedArenas.value = []
     tiebreakers.value = true
+    outOfReach.value = false
+    playAllRounds.value = true
+    finalsRounds.value = null
     roundsPerMatch.value = 2
     swissRounds.value = 2
     void loadArenas()
@@ -146,6 +153,11 @@
         bracketSize: cut,
         arenaIds: pickedArenas.value,
         tiebreakers: tiebreakers.value,
+        outOfReach: outOfReach.value,
+        playAllRounds: playAllRounds.value,
+        finalsRounds: eventType.value === 'tournament' && finalsRounds.value
+          ? Math.min(Math.max(Math.round(finalsRounds.value), 1), 10)
+          : null,
         roundsPerMatch: Math.min(Math.max(Math.round(roundsPerMatch.value) || 2, 1), 10),
         swissRounds: eventType.value === 'tournament' ? Math.min(Math.max(Math.round(swissRounds.value) || 2, 1), 20) : undefined,
       })
@@ -307,10 +319,24 @@
             <summary>Advanced options</summary>
             <div class="advanced-body">
               <label class="toggle-row">
+                <input type="checkbox" v-model="outOfReach" :disabled="createLoading" />
+                <span>
+                  Out of reach
+                  <small>Ends a round early once the trailing thrower can't catch up, even hitting everything left (a clutch on the last axe).</small>
+                </span>
+              </label>
+              <label class="toggle-row">
                 <input type="checkbox" v-model="tiebreakers" :disabled="createLoading" />
                 <span>
-                  Tie breakers
-                  <small>On: a drawn match goes to sudden-death throws. Off: it finishes as a draw (half a win each). Bracket matches always use one.</small>
+                  Tie breaker
+                  <small>On: a match level on rounds goes to big axe. Off: the higher total score wins it, and level totals are a tie (a bracket match still goes to big axe).</small>
+                </span>
+              </label>
+              <label class="toggle-row">
+                <input type="checkbox" v-model="playAllRounds" :disabled="createLoading" />
+                <span>
+                  Play all rounds
+                  <small>On: every round is thrown. Off: the match ends once someone has won most rounds (2–0 in a 3-round match ends it).</small>
                 </span>
               </label>
               <label class="modal-label" for="new-event-rounds">Rounds per match</label>
@@ -318,6 +344,18 @@
               <template v-if="eventType === 'tournament'">
                 <label class="modal-label" for="new-event-swiss-rounds">Swiss rounds</label>
                 <input id="new-event-swiss-rounds" class="modal-input small-input" type="number" min="1" max="20" v-model.number="swissRounds" :disabled="createLoading" />
+                <label class="modal-label" for="new-event-finals-rounds">Quarterfinal &amp; final rounds</label>
+                <input
+                  id="new-event-finals-rounds"
+                  class="modal-input small-input"
+                  type="number"
+                  min="1"
+                  max="10"
+                  v-model.number="finalsRounds"
+                  placeholder="Same"
+                  :disabled="createLoading"
+                />
+                <small class="field-hint">Rounds per match for the quarterfinals, semifinals and final, e.g. 5 while the rest of the bracket plays 3. Blank: the same as the rest.</small>
               </template>
             </div>
           </details>
@@ -472,6 +510,7 @@
 .toggle-row input { width: 20px; height: 20px; margin-top: 2px; }
 .toggle-row small { display: block; margin-top: 2px; font-size: 0.75rem; color: var(--color-muted); line-height: 1.4; }
 .small-input { width: 100px; }
+.field-hint { font-size: 0.75rem; color: var(--color-muted); line-height: 1.4; }
 
 .arena-picker {
   display: grid;

@@ -47,6 +47,7 @@
     showBracketPrompt,
     bracketRounds,
     bracketPlayers,
+    bracketFinalsRounds,
     takeover,
     sortedSwissMatches,
     lateMatch,
@@ -96,25 +97,36 @@
   function openBracketPrompt() {
     bracketRounds.value = 3
     bracketPlayers.value = bracketCut.value
+    bracketFinalsRounds.value = event.value?.finals_rounds_per_match ?? null
     showBracketPrompt.value = true
   }
+
+  // Swiss: the round in play; earlier rounds stay reachable (to fix a score) but folded away
+  const roundMatches = computed(() =>
+    swissRound.value > 0 ? sortedSwissMatches.value.filter(m => m.swiss_round === swissRound.value) : sortedSwissMatches.value,
+  )
+  const earlierMatches = computed(() =>
+    swissRound.value > 0 ? sortedSwissMatches.value.filter(m => m.swiss_round !== swissRound.value) : [],
+  )
+  const showEarlier = ref(false)
 
   // This iPad's lane (the one it last scored on), if this event uses it:
   // its matches are listed first, the rest behind "More matches".
   const myLane = ref(rememberedLane())
   const showMoreMatches = ref(false)
   const laneInEvent = computed(() =>
-    !!myLane.value && sortedSwissMatches.value.some(m => m.arena_id === myLane.value),
+    !!myLane.value && roundMatches.value.some(m => m.arena_id === myLane.value),
   )
   const myLaneMatches = computed(() =>
-    laneInEvent.value ? sortedSwissMatches.value.filter(m => m.arena_id === myLane.value) : sortedSwissMatches.value,
+    laneInEvent.value ? roundMatches.value.filter(m => m.arena_id === myLane.value) : roundMatches.value,
   )
   const otherMatches = computed(() =>
-    laneInEvent.value ? sortedSwissMatches.value.filter(m => m.arena_id !== myLane.value) : [],
+    laneInEvent.value ? roundMatches.value.filter(m => m.arena_id !== myLane.value) : [],
   )
   const matchSections = computed(() => [
     { key: 'mine', matches: myLaneMatches.value },
     ...(showMoreMatches.value && otherMatches.value.length ? [{ key: 'more', matches: otherMatches.value }] : []),
+    ...(showEarlier.value && earlierMatches.value.length ? [{ key: 'earlier', matches: earlierMatches.value }] : []),
   ])
 
   // Tournament board link (lanes, on deck, standings), to open on a TV or share
@@ -354,6 +366,7 @@
           </p>
           <template v-for="section in matchSections" :key="section.key">
           <h4 v-if="section.key === 'more'" class="more-title">Other lanes</h4>
+          <h4 v-else-if="section.key === 'earlier'" class="more-title">Earlier rounds</h4>
           <ul class="match-list">
             <li
               v-for="match in section.matches"
@@ -389,6 +402,12 @@
             :aria-expanded="showMoreMatches"
             @click="showMoreMatches = !showMoreMatches"
           >{{ showMoreMatches ? 'Fewer matches' : `More matches (${otherMatches.length})` }}</button>
+          <button
+            v-if="earlierMatches.length"
+            class="outline-pill-btn more-btn"
+            :aria-expanded="showEarlier"
+            @click="showEarlier = !showEarlier"
+          >{{ showEarlier ? 'Hide earlier rounds' : `Earlier rounds (${earlierMatches.length})` }}</button>
           <!-- Swiss: the next round is paired from results, when a coach asks -->
           <div v-if="swissRound > 0" class="swiss-round">
             <p class="swiss-round-label">
@@ -440,19 +459,36 @@
             Generate Tournament Bracket
           </button>
           <div v-else class="bracket-prompt">
-            <label class="modal-label">Rounds per tournament match</label>
-            <input class="modal-input config-input" type="number" min="1" max="10" v-model.number="bracketRounds" />
-            <label class="modal-label" for="bracket-players">Players in bracket</label>
-            <input
-              id="bracket-players"
-              class="modal-input config-input"
-              type="number"
-              min="2"
-              :max="standings?.length ?? 128"
-              inputmode="numeric"
-              v-model.number="bracketPlayers"
-              placeholder="All"
-            />
+            <!-- The settings side by side -->
+            <div class="bracket-settings">
+              <label class="inline-field">
+                <span class="modal-label">Players</span>
+                <input
+                  class="modal-input config-input"
+                  type="number"
+                  min="2"
+                  :max="standings?.length ?? 128"
+                  inputmode="numeric"
+                  v-model.number="bracketPlayers"
+                  placeholder="All"
+                />
+              </label>
+              <label class="inline-field">
+                <span class="modal-label">Rounds / match</span>
+                <input class="modal-input config-input" type="number" min="1" max="10" v-model.number="bracketRounds" />
+              </label>
+              <label class="inline-field">
+                <span class="modal-label">QF &amp; final rounds</span>
+                <input
+                  class="modal-input config-input"
+                  type="number"
+                  min="1"
+                  max="10"
+                  v-model.number="bracketFinalsRounds"
+                  placeholder="Same"
+                />
+              </label>
+            </div>
             <p class="style-hint">The top of the standings, seeded opposite: 1st v last, middle v middle. Byes go to the top seeds when the number isn't 2, 4, 8, 16…</p>
             <div class="modal-actions">
               <button class="modal-cancel" :disabled="busy" @click="showBracketPrompt = false">Cancel</button>
@@ -466,7 +502,7 @@
       <!-- Bracket -->
       <section class="section" v-if="bracketGenerated && activeTab === 'bracket'">
         <h3 class="section-title">Tournament Bracket</h3>
-        <BracketView :matches="bracketMatches" :roster="roster" :myLane="myLane" @select="selectMatch" @updateRounds="changeMatchRounds" />
+        <BracketView :matches="bracketMatches" :roster="roster" :myLane="myLane" :clientId="clientId" @select="selectMatch" @updateRounds="changeMatchRounds" />
       </section>
 
       <button
@@ -627,9 +663,13 @@
   border-color: var(--color-purple);
 }
 
+/* Finished: green */
 .match-item.finished {
-  opacity: 0.7;
+  border-color: #059669;
+  background: #022c22;
 }
+
+.match-item.finished .match-status { color: #34d399; }
 
 .match-item.locked .match-status {
   color: #fbbf24;
@@ -778,6 +818,20 @@
   font-size: 0.8rem;
   color: #34d399;
 }
+
+.bracket-settings {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.inline-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.inline-field .modal-label { margin: 0; }
 
 .bracket-prompt {
   display: flex;

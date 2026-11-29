@@ -27,7 +27,7 @@ import {
   type ApiMatch,
   type EventType,
 } from '../api'
-import { isDelayedByLate, sortForMatchList } from '../eventMatches'
+import { isDelayedByLate, matchLabel, sortForMatchList } from '../eventMatches'
 import { eventTypeOf, eventTypeRules, pairingStyleOf } from '../eventType'
 import { lockForScoring } from '../matchLock'
 import type { SelectMatchPayload } from '../match'
@@ -67,6 +67,8 @@ export function useEventDetail(eventId: () => string, hooks: EventDetailHooks) {
   const bracketRounds = ref(3)
   // How many of the top of the standings go through; null: everyone
   const bracketPlayers = ref<number | null>(null)
+  // Quarterfinals, semifinals and final; null: as the rest
+  const bracketFinalsRounds = ref<number | null>(null)
 
   // Takeover state: a match another device holds, awaiting override confirmation
   const takeover = ref<{ match: ApiMatch; lockedBy: string } | null>(null)
@@ -256,7 +258,8 @@ export function useEventDetail(eventId: () => string, hooks: EventDetailHooks) {
   async function confirmBracket() {
     await run(async () => {
       const players = bracketPlayers.value ? Math.round(bracketPlayers.value) : null
-      await generateBracket(eventId(), bracketRounds.value, players)
+      const finals = bracketFinalsRounds.value ? Math.round(bracketFinalsRounds.value) : null
+      await generateBracket(eventId(), bracketRounds.value, players, finals)
       showBracketPrompt.value = false
       await load()
     }, 'Failed to generate bracket.')
@@ -274,7 +277,8 @@ export function useEventDetail(eventId: () => string, hooks: EventDetailHooks) {
       error.value = 'Both players must be decided before this match can start.'
       return
     }
-    // Finished matches open directly — scores stay editable after the fact
+    // A finished match opens for editing its scores, once the coach confirms
+    if (match.is_finished && !window.confirm(`${matchLabel(match, event.value?.roster ?? [])} is finished. Edit its scores?`)) return
     await acquire(match, false)
   }
 
@@ -352,6 +356,7 @@ export function useEventDetail(eventId: () => string, hooks: EventDetailHooks) {
     showBracketPrompt,
     bracketRounds,
     bracketPlayers,
+    bracketFinalsRounds,
     takeover,
     sortedSwissMatches,
     lateMatch,
