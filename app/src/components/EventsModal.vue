@@ -67,6 +67,11 @@
   const eventType = ref<EventType>('standard')
   // Tournaments: how many of the top of the swiss standings go to the bracket (blank: everyone)
   const bracketSize = ref<number | null>(null)
+  // Advanced options
+  const tiebreakers = ref(true)
+  const roundsPerMatch = ref(2)
+  const swissRounds = ref(2)
+
   // Colors to put the group on as it is created; taken ones show who has them
   const arenaCards = ref<ArenaCard[]>([])
   const pickedArenas = ref<string[]>([])
@@ -115,6 +120,9 @@
     eventType.value = 'standard'
     bracketSize.value = null
     pickedArenas.value = []
+    tiebreakers.value = true
+    roundsPerMatch.value = 2
+    swissRounds.value = 2
     void loadArenas()
     players.value = ['', '']
     createError.value = ''
@@ -133,7 +141,14 @@
 
     createLoading.value = true
     try {
-      await createEvent(name, playerList, eventType.value, cut, pickedArenas.value)
+      await createEvent(name, playerList, {
+        eventType: eventType.value,
+        bracketSize: cut,
+        arenaIds: pickedArenas.value,
+        tiebreakers: tiebreakers.value,
+        roundsPerMatch: Math.min(Math.max(Math.round(roundsPerMatch.value) || 2, 1), 10),
+        swissRounds: eventType.value === 'tournament' ? Math.min(Math.max(Math.round(swissRounds.value) || 2, 1), 20) : undefined,
+      })
       await loadEvents()
       view.value = 'list'
     } catch (e) {
@@ -288,6 +303,25 @@
             <p class="type-hint">Optional. Pick the colors this group throws on; you can also do it later from Lanes.</p>
           </template>
 
+          <details class="advanced">
+            <summary>Advanced options</summary>
+            <div class="advanced-body">
+              <label class="toggle-row">
+                <input type="checkbox" v-model="tiebreakers" :disabled="createLoading" />
+                <span>
+                  Tie breakers
+                  <small>On: a drawn match goes to sudden-death throws. Off: it finishes as a draw (half a win each). Bracket matches always use one.</small>
+                </span>
+              </label>
+              <label class="modal-label" for="new-event-rounds">Rounds per match</label>
+              <input id="new-event-rounds" class="modal-input small-input" type="number" min="1" max="10" v-model.number="roundsPerMatch" :disabled="createLoading" />
+              <template v-if="eventType === 'tournament'">
+                <label class="modal-label" for="new-event-swiss-rounds">Swiss rounds</label>
+                <input id="new-event-swiss-rounds" class="modal-input small-input" type="number" min="1" max="20" v-model.number="swissRounds" :disabled="createLoading" />
+              </template>
+            </div>
+          </details>
+
           <label class="modal-label">Players</label>
           <div class="player-list">
             <div v-for="(_, i) in players" :key="i" class="player-row">
@@ -403,6 +437,41 @@
   font-size: 0.75rem;
   padding: 4px 12px;
 }
+
+.advanced {
+  border: 1px solid var(--color-bg-secondary);
+  border-radius: var(--radius-md);
+  padding: 0 12px;
+}
+
+.advanced summary {
+  min-height: var(--touch-min);
+  display: flex;
+  align-items: center;
+  font-size: 0.85rem;
+  font-weight: bold;
+  color: var(--color-purple);
+  cursor: pointer;
+}
+
+.advanced-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-bottom: 12px;
+}
+
+.toggle-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  font-size: 0.9rem;
+  color: var(--color-text);
+}
+
+.toggle-row input { width: 20px; height: 20px; margin-top: 2px; }
+.toggle-row small { display: block; margin-top: 2px; font-size: 0.75rem; color: var(--color-muted); line-height: 1.4; }
+.small-input { width: 100px; }
 
 .arena-picker {
   display: grid;

@@ -77,6 +77,7 @@
       arenaIds: event?.arena_ids ?? [],
       arenaLabel: matchArenaLabel ?? '',
       laneId: match.arena_id ?? null,
+      tiebreakers: match.match_type === 'bracket' || event?.tiebreakers !== false,
       isFinished: match.is_finished,
     }
     showConfig.value = false

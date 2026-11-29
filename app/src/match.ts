@@ -21,5 +21,8 @@ export interface MatchContext {
   arenaLabel: string
   /** The lane the match was dealt onto (tournaments), e.g. "red-1" */
   laneId: string | null
+  /** A drawn match goes to a tie breaker. Off (event setting) only for group
+   *  matches: a bracket match always needs a winner. */
+  tiebreakers: boolean
   isFinished: boolean
 }

@@ -234,7 +234,7 @@
             class="next-round-btn"
             :disabled="finishing"
             @click="finishEventMatch"
-          >{{ finishing ? 'Finishing…' : 'Finish Match' }}</button>
+          >{{ finishing ? 'Finishing…' : gameWinner ? 'Finish Match' : 'Finish Match — Drawn' }}</button>
           <button v-else-if="gameOver && !matchContext && !tieUnresolved" class="new-game-btn" @click="emit('requestConfig')">
             {{ gameWinner ? `${gameWinner} wins — New Game` : 'New Game' }}
           </button>

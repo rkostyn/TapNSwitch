@@ -33,7 +33,7 @@ All variables are read through one `Settings` class in `app/settings.py` (pydant
 
 | Variable | Default | Description |
 |---|---|---|
-| `ENV` | — | Set to `production` to disable API docs and send HSTS |
+| `ENV` | — | `production` disables the API docs and sends HSTS. `development` replaces a set of mock events for the initial admin on every start (random thrower names): round robin groups of 3 and 10, and Swiss tournaments of 5 (2 rounds, 2-round matches) and 25 (5 rounds, 3-round matches), each with the top 8 to the bracket |
 | `APP_NAME` | — | Application name shown in OpenAPI UI |
 | `LOG_LEVEL` | `INFO` | Python log level |
 | `CORS_ORIGINS` | — (all origins) | Comma-separated allowed origins |
@@ -156,7 +156,7 @@ Login and register expect `credentials` as a base64-encoded `username:password` 
 
 | Method | Path | Auth | Description |
 |---|---|---|---|
-| `POST` | `/event` | Yes | Create an event; optional `arena_ids` puts it on those colors at once (409, and nothing created, if one is taken) |
+| `POST` | `/event` | Yes | Create an event; optional `arena_ids` puts it on those colors at once (409, and nothing created, if one is taken); `tiebreakers: false` lets group-stage draws finish as draws |
 | `GET` | `/event/{event_id}` | Yes | Get event by ID (owning account only) |
 | `DELETE` | `/event/{event_id}` | Yes | Delete event |
 | `POST` | `/event/{event_id}/lock` | Yes | Lock event |

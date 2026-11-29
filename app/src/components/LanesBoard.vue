@@ -16,6 +16,16 @@
   const selectedId = ref('')
 
   const waiting = computed(() => board.value?.waiting ?? [])
+
+  // Waiting list: searchable, and at most WAITING_LIMIT shown
+  const WAITING_LIMIT = 10
+  const search = ref('')
+  function matchesSearch(group: LaneGroup) {
+    const q = search.value.trim().toLowerCase()
+    if (!q) return true
+    return [group.event_name ?? '', group.checkfront_booking_code ?? '', ...group.players]
+      .some(text => text.toLowerCase().includes(q))
+  }
   const arenas = computed(() => board.value?.arenas ?? [])
   const laneCount = computed(() => arenas.value.reduce((sum, arena) => sum + arena.lanes.length, 0))
   const needsMore = computed(() => {
@@ -29,6 +39,43 @@
     }
     return extra
   })
+  // Waiting groups first, then groups that need another color; searched, then capped
+  const waitingRows = computed(() => [
+    ...waiting.value.map(group => ({ group, more: false })),
+    ...needsMore.value.map(group => ({ group, more: true })),
+  ].filter(row => matchesSearch(row.group)))
+  const shownWaiting = computed(() => waitingRows.value.slice(0, WAITING_LIMIT))
+  const hiddenWaiting = computed(() => Math.max(waitingRows.value.length - WAITING_LIMIT, 0))
+
+  // Tapping a color that a group is on asks what to do, instead of taking it off
+  const arenaMenu = ref<ArenaCard | null>(null)
+
+  async function removeFromArena(arena: ArenaCard) {
+    const group = arena.group
+    arenaMenu.value = null
+    if (!group) return
+    busy.value = true
+    error.value = ''
+    try {
+      await assignEventArenas(group.event_id, (group.arena_ids ?? []).filter(id => id !== arena.arena_id))
+      if (selectedId.value === group.event_id) selectedId.value = ''
+      await load()
+    } catch (e) {
+      console.error(`Failed to take event ${group.event_id} off arena ${arena.arena_id}`, e)
+      error.value = apiErrorMessage(e, 'Could not take the group off that color.')
+    } finally {
+      busy.value = false
+    }
+  }
+
+  function addAnotherColor(arena: ArenaCard) {
+    arenaMenu.value = null
+    if (arena.group) {
+      selectedId.value = arena.group.event_id
+      error.value = ''
+    }
+  }
+
   const selected = computed(() => {
     if (!selectedId.value || !board.value) return null
     return (
@@ -93,20 +140,18 @@
       error.value = `${arena.name} is already used by ${occupant.event_name}. Clear it first.`
       return
     }
-
-    const group = occupant && selectedId.value === occupant.event_id
-      ? occupant
-      : selected.value
-    if (!group) {
-      if (occupant) selectGroup(occupant)
-      else error.value = 'Pick a waiting group, then tap a color.'
+    if (occupant) {
+      arenaMenu.value = arena
       return
     }
 
-    const currentIds = group.arena_ids ?? []
-    const nextIds = currentIds.includes(arena.arena_id)
-      ? currentIds.filter(id => id !== arena.arena_id)
-      : [...currentIds, arena.arena_id]
+    // A free color: put the selected group on it as well
+    const group = selected.value
+    if (!group) {
+      error.value = 'Pick a waiting group, then tap a color.'
+      return
+    }
+    const nextIds = [...(group.arena_ids ?? []), arena.arena_id]
 
     busy.value = true
     error.value = ''
@@ -150,40 +195,36 @@
           <section class="waiting-col">
             <h3 class="section-title">Waiting</h3>
             <p v-if="waiting.length === 0 && needsMore.length === 0" class="state-msg">Every group has a color.</p>
+            <input
+              v-model="search"
+              class="modal-input waiting-search"
+              type="search"
+              placeholder="Search groups…"
+              aria-label="Search waiting groups"
+            />
             <ul class="waiting-list">
               <li
-                v-for="group in waiting"
-                :key="group.event_id"
+                v-for="row in shownWaiting"
+                :key="`${row.more ? 'more' : 'wait'}-${row.group.event_id}`"
                 class="waiting-item"
-                :class="{ selected: selectedId === group.event_id }"
-                @click="selectGroup(group)"
+                :class="{ selected: selectedId === row.group.event_id }"
+                @click="selectGroup(row.group)"
               >
                 <span class="waiting-name">
-                  {{ groupTitle(group) }}
-                  <span v-if="eventTypeOf(group) === 'tournament'" class="type-badge tournament">Tournament</span>
+                  {{ groupTitle(row.group) }}
+                  <span v-if="eventTypeOf(row.group) === 'tournament'" class="type-badge tournament">Tournament</span>
                 </span>
-                <span class="waiting-meta">
-                  {{ group.players.length }} players
-                  <span v-if="group.checkfront_booking_code"> · {{ group.checkfront_booking_code }}</span>
-                  <span v-if="sessionTime(group)"> · {{ sessionTime(group) }}</span>
+                <span v-if="row.more" class="waiting-meta">Already on {{ arenaLabel(row.group.arena_ids) }}</span>
+                <span v-else class="waiting-meta">
+                  {{ row.group.players.length }} players
+                  <span v-if="row.group.checkfront_booking_code"> · {{ row.group.checkfront_booking_code }}</span>
+                  <span v-if="sessionTime(row.group)"> · {{ sessionTime(row.group) }}</span>
                 </span>
-                <span class="waiting-need">{{ needsLabel(group) }}</span>
-              </li>
-              <li
-                v-for="group in needsMore"
-                :key="`more-${group.event_id}`"
-                class="waiting-item"
-                :class="{ selected: selectedId === group.event_id }"
-                @click="selectGroup(group)"
-              >
-                <span class="waiting-name">
-                  {{ groupTitle(group) }}
-                  <span v-if="eventTypeOf(group) === 'tournament'" class="type-badge tournament">Tournament</span>
-                </span>
-                <span class="waiting-meta">Already on {{ arenaLabel(group.arena_ids) }}</span>
-                <span class="waiting-need">{{ needsLabel(group) }}</span>
+                <span class="waiting-need">{{ needsLabel(row.group) }}</span>
               </li>
             </ul>
+            <p v-if="hiddenWaiting" class="state-msg more-waiting">{{ hiddenWaiting }} more · search to find them</p>
+            <p v-else-if="search && !waitingRows.length" class="state-msg">No groups match.</p>
             <p v-if="selected" class="selected-hint">
               {{ groupTitle(selected) }} selected — tap a color to assign.
               <button class="text-btn" @click="openGroup(selected)">Open group</button>
@@ -225,10 +266,47 @@
         </div>
       </div>
     </div>
+
+    <!-- A color with a group on it: what to do -->
+    <div v-if="arenaMenu?.group" class="modal-overlay arena-menu-overlay" @click.self="arenaMenu = null">
+      <div class="modal arena-menu" role="dialog" aria-labelledby="arena-menu-title">
+        <h3 id="arena-menu-title" class="modal-title">{{ arenaMenu.name }}</h3>
+        <p class="arena-menu-group">{{ groupTitle(arenaMenu.group) }} · {{ arenaMenu.group.players.length }} players</p>
+        <button class="modal-submit" :disabled="busy" @click="openGroup(arenaMenu.group); arenaMenu = null">Open Event</button>
+        <button class="outline-pill-btn" :disabled="busy" @click="addAnotherColor(arenaMenu)">Add Another Color</button>
+        <button class="outline-pill-btn danger" :disabled="busy" @click="removeFromArena(arenaMenu)">Remove from {{ arenaMenu.name }}</button>
+        <button class="modal-cancel" :disabled="busy" @click="arenaMenu = null">Cancel</button>
+      </div>
+    </div>
   </Teleport>
 </template>
 
 <style scoped>
+.waiting-search { margin-bottom: 8px; }
+.more-waiting { padding: 6px 0 0; font-size: 0.8rem; }
+
+.arena-menu-overlay { z-index: 1100; }
+
+.arena-menu {
+  width: min(340px, 92vw);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.arena-menu .outline-pill-btn {
+  min-height: var(--touch-min);
+  font-size: 0.9rem;
+}
+
+.arena-menu-group {
+  margin: 0;
+  font-size: 0.9rem;
+  color: var(--color-muted);
+}
+
+.arena-menu .danger { color: #f87171; border-color: #f87171; }
+
 .lanes-modal {
   width: min(980px, 96vw);
   max-height: 90vh;

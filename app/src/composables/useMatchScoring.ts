@@ -128,8 +128,12 @@ export function useMatchScoring(props: ScoringProps, sync: MatchSync) {
     return result === 'p1' ? props.player1Name : result === 'p2' ? props.player2Name : 'tie'
   })
 
+  // Tie breakers are always on for casual games and bracket matches; an event
+  // can turn them off for its group stage, so a draw finishes as a draw
+  const usesTiebreak = computed(() => props.matchContext?.tiebreakers ?? true)
+
   const needsTiebreak = computed(() =>
-    gameOver.value && overallWinner.value === 'tie' && !props.matchContext?.isFinished
+    usesTiebreak.value && gameOver.value && overallWinner.value === 'tie' && !props.matchContext?.isFinished
   )
 
   // The game's winner once it's over — the tie breaker's winner when the rounds
@@ -142,7 +146,7 @@ export function useMatchScoring(props: ScoringProps, sync: MatchSync) {
 
   // A tied game cannot be finished until the tie breaker settles it
   const tieUnresolved = computed(() =>
-    gameOver.value && overallWinner.value === 'tie' && !tiebreak.value?.winner
+    usesTiebreak.value && gameOver.value && overallWinner.value === 'tie' && !tiebreak.value?.winner
   )
 
   // --- Pads -----------------------------------------------------------------

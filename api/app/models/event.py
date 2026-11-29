@@ -23,6 +23,9 @@ class EventCreate(BaseModel):
     bracket_size: Optional[int] = Field(default=None, ge=2, le=128)
     # Arenas (colors) to put the group on straight away
     arena_ids: list[str] = Field(default=[], max_length=12)
+    # Group-stage draws go to a tie breaker; off, they finish as a draw (half a
+    # win each). Bracket matches always need a winner, so always use one.
+    tiebreakers: bool = True
 
 
 class EventTypeUpdate(BaseModel):
@@ -115,6 +118,8 @@ class Event(BaseModel):
     bracket_rounds_per_match: int = 3
     # How many of the top of the standings make the bracket; None: everyone
     bracket_size: Optional[int] = None
+    # Group-stage draws go to a tie breaker (see EventCreate)
+    tiebreakers: bool = True
     bracket_generated_at: Optional[datetime] = None
     is_locked: bool = False
     locked_by: Optional[str] = None

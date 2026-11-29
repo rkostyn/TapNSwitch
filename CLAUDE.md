@@ -9,6 +9,8 @@ This app should be written with IPad's in mind.
 
 ## Admin
 
+In development (ENV=development), the API recreates mock events for the initial admin on every start: round robin groups of 3 and 10, and Swiss tournaments of 5 (2 rounds, 2-round matches) and 25 (5 rounds, 3-round matches), both with the top 8 to the bracket. Names are random.
+
 A user is a venue account (e.g. Baltimore, Durham), not a thrower (users != players).
   - Users are identified by UUID, so they can be renamed. Events, floors and lane links belong to the user id.
   - Each user owns a floor (its events, lanes, and lane TV links) and its own Checkfront credentials, which may be absent.
@@ -29,6 +31,7 @@ Any event, throw, match, game is only stored in mongodb for a year.
 
 As a user I want a TV scoreboard that shows only the match (names on the correct sides, throws, and rounds) with no Lanes / Events / bookings chrome.
   - Staff can still AirPlay the iPad, so Lanes, Events, and bookings stay behind Menu.
+  - The booking search and Sync only show in Menu for a venue with Checkfront set up.
   - A lane TV is a deep link locked to one lane by the lane's UUID (`/#/tv/{lane uuid}`); it waits for the API to push the lane's state.
   - TV mode has its own style, legible from 10-15 ft: the score only, no scoring buttons.
   - Both the TV and the scoring screen show the next match on that lane.
@@ -37,6 +40,8 @@ As a user I want a TV scoreboard that shows only the match (names on the correct
   - The scoring iPad publishes to the lane its match was dealt onto; there is no lane picker on the scoreboard.
 As a user I want the ability to add player to an event. 
 As a user I want to put a new event on one or more lanes (colors) while creating it; colors already in use show who has them.
+The new event form has Advanced options: tie breakers on/off, rounds per match, and (tournaments) Swiss rounds.
+  - Tie breakers off: a drawn group match finishes as a draw (half a win each). Bracket matches always use a tie breaker.
 As a user I want to mark throwers as “late”, delaying the games until later.
 As a user I want to edit a thrower from an “Edit” button, even mid-event:
   - Change their name, mark them late, have them leave early, or remove them completely
@@ -89,6 +94,8 @@ Baltimore floor (keep this simple):
   - Group size hints how many arenas they need: 1–6 → 1, 7–10 → 2, 11–20 → 3
   - If Checkfront's item name mentions a color, that color is suggested
   - Closing an event frees its colors so the next group can use them
+  - The Lanes waiting list is searchable and shows at most 10 groups.
+  - Tapping a color with a group on it asks: open the event, add another color, or remove it from this color.
 
 For tournament events the default match style is Swiss (see Tournament below).
 

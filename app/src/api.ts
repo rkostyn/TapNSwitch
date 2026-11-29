@@ -125,6 +125,8 @@ export interface ApiEvent {
   bracket_rounds_per_match: number
   /** How many of the top of the standings make the bracket; null: everyone */
   bracket_size?: number | null
+  /** Group-stage draws go to a tie breaker (missing on older events: on) */
+  tiebreakers?: boolean
   bracket_generated_at: string | null
   is_finished: boolean
 }
@@ -226,20 +228,30 @@ export async function getEvent(eventId: string): Promise<ApiEvent> {
   return data
 }
 
-/**
- * `bracketSize`: how many of the top of the standings go on to the bracket
- * (omit: everyone). `arenaIds`: colors to put the group on now; a taken one
- * refuses the whole request (409) and nothing is created.
- */
-export async function createEvent(
-  name: string,
-  players: string[],
-  eventType: EventType = 'standard',
-  bracketSize: number | null = null,
-  arenaIds: string[] = [],
-): Promise<ApiEvent> {
+export interface NewEventOptions {
+  eventType?: EventType
+  /** How many of the top of the standings go on to the bracket (null: everyone) */
+  bracketSize?: number | null
+  /** Colors to put the group on now; a taken one refuses the whole request (409) */
+  arenaIds?: string[]
+  /** Group-stage draws go to a tie breaker (default on) */
+  tiebreakers?: boolean
+  /** Axe rounds in each group match */
+  roundsPerMatch?: number
+  /** Swiss rounds (Swiss), or matches per thrower */
+  swissRounds?: number
+}
+
+export async function createEvent(name: string, players: string[], options: NewEventOptions = {}): Promise<ApiEvent> {
   const { data } = await http.post('/event', {
-    event_name: name, players, event_type: eventType, bracket_size: bracketSize, arena_ids: arenaIds,
+    event_name: name,
+    players,
+    event_type: options.eventType ?? 'standard',
+    bracket_size: options.bracketSize ?? null,
+    arena_ids: options.arenaIds ?? [],
+    tiebreakers: options.tiebreakers ?? true,
+    ...(options.roundsPerMatch ? { swiss_rounds_per_match: options.roundsPerMatch } : {}),
+    ...(options.swissRounds ? { swiss_matches_per_player: options.swissRounds } : {}),
   })
   return data
 }

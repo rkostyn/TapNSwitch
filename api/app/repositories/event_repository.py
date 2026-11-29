@@ -64,6 +64,7 @@ class EventRepository:
             suggested_arena_count=suggested_arena_count(len(event_create.players)),
             event_type=event_create.event_type,
             bracket_size=event_create.bracket_size,
+            tiebreakers=event_create.tiebreakers,
             owner=created_by,
         )
         await collection.insert_one(doc)

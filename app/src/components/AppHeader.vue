@@ -192,6 +192,14 @@
     loadCheckfrontGroups()
   }
 
+  // Settings may have just connected (or removed) Checkfront
+  function openMenu() {
+    showMenu.value = true
+    void loadCheckfrontStatus().then(() => {
+      if (checkfrontStatus.value?.configured) void loadCheckfrontGroups()
+    })
+  }
+
   function openLanes() {
     showLanes.value = true
   }
@@ -261,7 +269,7 @@
       class="menu-btn"
       type="button"
       aria-label="Menu"
-      @click="showMenu = true"
+      @click="openMenu"
     >Menu</button>
     <template v-else>
       <button class="auth-btn login-btn" @click="openLogin">Log In</button>
@@ -272,12 +280,12 @@
 
   <Teleport to="body">
     <div v-if="showMenu" class="modal-overlay" @click.self="showMenu = false">
-      <div class="modal menu-sheet" role="dialog" aria-labelledby="staff-menu-title">
-        <h2 id="staff-menu-title" class="modal-title">Staff</h2>
+      <div class="modal menu-sheet" role="dialog" aria-label="Menu">
         <button class="modal-submit" type="button" @click="showMenu = false; openLanes()">Lanes</button>
         <button class="modal-submit" type="button" @click="showMenu = false; openEvents()">Events</button>
         <button class="modal-submit" type="button" @click="showMenu = false; showSettings = true">Settings</button>
-        <label class="group-picker">
+        <!-- Bookings only for a venue with Checkfront set up -->
+        <label v-if="checkfrontStatus?.configured" class="group-picker">
           <span class="group-picker-label" :title="`Bookings for ${todayLabel}`">Today</span>
           <input
             class="group-search-input"
@@ -302,12 +310,13 @@
           </select>
         </label>
         <button
+          v-if="checkfrontStatus?.configured"
           class="auth-btn sync-btn"
           type="button"
           :disabled="syncLoading"
           @click="syncCheckfront"
         >{{ syncLoading ? 'Syncing…' : 'Sync' }}</button>
-        <p v-if="syncMessage" class="sync-message">{{ syncMessage }}</p>
+        <p v-if="checkfrontStatus?.configured && syncMessage" class="sync-message">{{ syncMessage }}</p>
         <p class="menu-user">{{ loggedInUser }} · {{ shortClientId }}</p>
         <div class="modal-actions">
           <button class="modal-cancel" type="button" @click="logout(); showMenu = false">Log Out</button>

@@ -14,6 +14,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from prometheus_fastapi_instrumentator import Instrumentator
 
+from app.bootstrap.dev_seed import seed_dev_events
 from app.bootstrap.initial_admin import ensure_initial_admin
 from app.bootstrap.migrate_owners import migrate_owners
 from app.db.mongo import DB_NAME, MongoClient
@@ -93,6 +94,11 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         )
     await ensure_initial_admin(client)
     await migrate_owners(client)
+    # ENV=development only: fresh mock events for the initial admin
+    try:
+        await seed_dev_events(client)
+    except Exception:
+        logger.exception("Could not create the development mock events")
     sync_task = asyncio.create_task(_checkfront_sync_loop(client))
     logger.info("Startup complete")
     yield
