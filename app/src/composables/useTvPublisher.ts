@@ -1,11 +1,10 @@
-// Publishes the live match to this device's lane (PUT /tv/lane/{lane}), where
-// the lane's TV picks it up. The lane is the one a tournament match was dealt
-// onto, otherwise the lane chosen for this device. Best-effort by design: a
-// failed publish never interrupts scoring.
+// Publishes the live match to its lane (PUT /tv/lane/{lane}), where the lane's
+// TV picks it up. The lane is the one the match was dealt onto when its group
+// was put on a color; a match without a lane (a casual game) is not published.
+// Best-effort by design: a failed publish never interrupts scoring.
 
 import { computed, onUnmounted, watch } from 'vue'
 import { clearLane, isSignedIn, publishLane } from '../api'
-import { deviceLane } from '../deviceLane'
 import { THROWS, sidesSwapped as sidesSwappedFor, type Slot } from '../scoring/rules'
 import type { TvSnapshot } from '../tvSnapshot'
 import type { useMatchScoring, ScoringProps } from './useMatchScoring'
@@ -27,7 +26,7 @@ function padTiebreak(arr: Slot[]): Slot[] {
 
 /** The lane the scoreboard publishes to and shows "next" for. */
 export function useScoringLane(props: ScoringProps) {
-  return computed(() => props.matchContext?.laneId || deviceLane.value)
+  return computed(() => props.matchContext?.laneId ?? null)
 }
 
 export function useTvPublisher(props: ScoringProps, scoring: Scoring, sync: MatchSync) {

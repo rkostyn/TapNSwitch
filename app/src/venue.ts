@@ -31,6 +31,7 @@ async function fetchLayout(): Promise<{ name: string | null; arenas: VenueArena[
 export function loadVenue(): Promise<void> {
   loading ??= fetchLayout()
     .then(layout => {
+      if (!Array.isArray(layout.arenas)) throw new Error('The floor layout has no arenas list')
       state.name = layout.name
       state.arenas = layout.arenas
     })
@@ -49,6 +50,7 @@ export function reloadVenue(): Promise<void> {
 
 /** Show a floor the caller already has (an edit's reply) without another request. */
 export function setVenueArenas(arenas: VenueArena[], name?: string | null): void {
+  if (!Array.isArray(arenas)) return
   state.arenas = arenas
   if (name !== undefined) state.name = name
 }

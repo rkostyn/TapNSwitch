@@ -133,7 +133,7 @@
         {{ matchContext.eventName }}
         <span v-if="matchContext.arenaIds?.length" class="event-arenas">{{ arenaLabel(matchContext.arenaIds) }}</span>
       </span>
-      <LaneNext :lane="lane" :fixedLane="matchContext?.laneId ?? null" :matchId="sync.matchId.value" />
+      <LaneNext :lane="lane" :matchId="sync.matchId.value" />
       <span v-if="syncError" class="sync-error">{{ syncError }}</span>
     </div>
 

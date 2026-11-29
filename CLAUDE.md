@@ -33,7 +33,7 @@ As a user I want a TV scoreboard that shows only the match (names on the correct
   - Both the TV and the scoring screen show the next match on that lane.
   - When a group is put on one or more colors, its matches are dealt onto those lanes, so each lane has a fixed queue.
   - With nothing being thrown, the TV shows "Waiting for match"; it goes back to that after the user's TV timeout (default an hour) without a score.
-  - The scoring iPad publishes to the lane its tournament match was dealt onto, otherwise to the lane picked for that device.
+  - The scoring iPad publishes to the lane its match was dealt onto; there is no lane picker on the scoreboard.
 As a user I want the ability to add player to an event. 
 As a user I want to mark throwers as “late”, delaying the games until later.
 As a user I want to edit a thrower from an “Edit” button, even mid-event:

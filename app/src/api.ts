@@ -39,6 +39,16 @@ http.interceptors.request.use(async req => {
   return req
 })
 
+// An API path the dev proxy (or a reverse proxy) does not forward comes back as
+// the app's index.html with a 200. Treat that as the failure it is, so callers
+// take their error path instead of reading fields off a string.
+http.interceptors.response.use(response => {
+  if (typeof response.data === 'string' && /^\s*<(!doctype|html)/i.test(response.data)) {
+    throw new Error(`The API did not answer ${response.config.url}; check that the API proxy forwards it`)
+  }
+  return response
+})
+
 // --- Errors -----------------------------------------------------------------
 
 /** HTTP status of a failed request, if the server answered at all. */

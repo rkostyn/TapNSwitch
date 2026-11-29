@@ -23,7 +23,10 @@ export default defineConfig(({ mode }) => {
     },
     server: {
       proxy: {
+        // Every API path prefix must be listed here (src/__tests__/proxy.spec.ts checks)
         '/auth':   { target: API_TARGET, changeOrigin: true },
+        '/account': { target: API_TARGET, changeOrigin: true },
+        '/floor':  { target: API_TARGET, changeOrigin: true },
         '/event':  { target: API_TARGET, changeOrigin: true },
         '/match':  { target: API_TARGET, changeOrigin: true },
         '/round':  { target: API_TARGET, changeOrigin: true },
