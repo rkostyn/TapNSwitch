@@ -209,7 +209,7 @@
           </div>
           <p class="type-hint">
             <template v-if="eventType === 'tournament'">Swiss by default.</template>
-            <template v-else>Everyday floor group, round robin by default.</template>
+            <template v-else>Everyday group, round robin by default.</template>
           </p>
 
           <label class="modal-label">Players</label>

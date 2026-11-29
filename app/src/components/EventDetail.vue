@@ -177,7 +177,7 @@
         </div>
         <p class="style-hint">
           <template v-if="eventType === 'tournament'">Swiss by default. Locks once matches are generated.</template>
-          <template v-else>Everyday floor group. Switch to Tournament for a tournament day; this locks once matches are generated.</template>
+          <template v-else>Everyday group. Switch to Tournament for a tournament day; this locks once matches are generated.</template>
         </p>
       </section>
 
@@ -288,7 +288,7 @@
             <template v-if="rules.tournament && pairingStyle === 'swiss'">Each thrower gets a set number of matches.</template>
             <template v-else-if="rules.tournament">Everyone plays everyone once.</template>
             <template v-else-if="pairingStyle === 'swiss'">Each thrower gets a set number of matches. Use this if the group wants a shorter Swiss night.</template>
-            <template v-else>Everyone plays everyone once. The usual floor style.</template>
+            <template v-else>Everyone plays everyone once. The usual everyday style.</template>
           </p>
           <div v-if="pairingStyle === 'swiss'" class="config-row">
             <label class="modal-label">Matches per thrower</label>

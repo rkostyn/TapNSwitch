@@ -1,6 +1,6 @@
 <script setup lang="ts">
-  // The signed-in account's settings: venue name, lane TV timeout, and its
-  // floor (arenas and lanes) with each lane's TV link.
+  // The signed-in account's settings: venue name, lane TV timeout, Checkfront,
+  // and its lanes (arenas and their lanes) with each lane's TV link.
   import { onMounted, ref } from 'vue'
   import {
     addArena,
@@ -266,7 +266,7 @@
           </section>
 
           <section class="section">
-            <h3 class="section-title">Floor</h3>
+            <h3 class="section-title">Lanes</h3>
             <p class="hint">Arenas (colors) are what groups are put on; their lanes are where matches are thrown. An arena in use by an open group can't be changed until the group moves or closes.</p>
             <p v-if="!floor?.arenas.length" class="hint">No arenas yet. Add one below.</p>
 
