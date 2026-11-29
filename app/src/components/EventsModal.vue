@@ -1,5 +1,6 @@
 <script setup lang="ts">
-  import { ref, computed, onMounted, nextTick } from 'vue'
+  import { ref, computed, onMounted, onUnmounted, nextTick, watch } from 'vue'
+  import { leaveEventLocation, setAppLocation } from '../appLocation'
   import { getEvents, createEvent, getLaneBoard, apiErrorMessage, type ApiEvent, type ArenaCard, type EventType } from '../api'
   import { EVENT_TYPE_OPTIONS, eventTypeOf } from '../eventType'
   import type { SelectMatchPayload } from '../match'
@@ -15,6 +16,13 @@
 
   const view = ref<'list' | 'create' | 'detail'>(props.initialEventId ? 'detail' : 'list')
   const selectedEventId = ref<string | null>(props.initialEventId ?? null)
+
+  // A refresh comes back to the event on screen
+  watch([view, selectedEventId], ([v, id]) => {
+    if (v === 'detail' && id) setAppLocation({ kind: 'event', eventId: id })
+    else leaveEventLocation()
+  }, { immediate: true })
+  onUnmounted(leaveEventLocation)
 
   function openEvent(event: ApiEvent) {
     selectedEventId.value = event.event_id

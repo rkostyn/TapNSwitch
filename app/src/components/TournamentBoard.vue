@@ -1,8 +1,8 @@
 <script setup lang="ts">
   // A tournament's public board (/#/board/{event id}): what is on each lane,
   // who is on deck, and the standings. Large type so it can go on a TV.
-  import { onMounted, onUnmounted, ref } from 'vue'
-  import { errorStatus, getEventBoard, type EventBoard, type LaneMatch } from '../api'
+  import { computed, onMounted, onUnmounted, ref } from 'vue'
+  import { errorStatus, getEventBoard, type BoardBracketMatch, type EventBoard, type LaneMatch } from '../api'
 
   const props = defineProps<{ eventId: string }>()
 
@@ -20,6 +20,21 @@
       problem.value = errorStatus(e) === 404 ? 'unknown' : 'offline'
     }
   }
+
+  // Bracket columns, first round to final, once there is a bracket
+  const bracketRounds = computed(() => {
+    const byRound = new Map<number, BoardBracketMatch[]>()
+    for (const match of board.value?.bracket ?? []) {
+      byRound.set(match.round, [...(byRound.get(match.round) ?? []), match])
+    }
+    return [...byRound.entries()]
+      .sort(([a], [b]) => a - b)
+      .map(([round, matches]) => ({
+        round,
+        title: matches.length === 1 ? 'Final Match' : matches.length === 2 ? 'Semifinals' : matches.length === 4 ? 'Quarterfinals' : `Round ${round}`,
+        matches: [...matches].sort((a, b) => a.slot - b.slot),
+      }))
+  })
 
   const label = (match: LaneMatch | null) => (match ? `${match.player1} vs ${match.player2}` : '—')
 
@@ -60,7 +75,32 @@
           </article>
         </section>
 
-        <section class="board-standings" aria-label="Standings">
+        <!-- Once the bracket is generated it takes the standings' place -->
+        <section v-if="bracketRounds.length" class="board-bracket" aria-label="Bracket">
+          <h2>Bracket</h2>
+          <div class="bracket-cols">
+            <div v-for="col in bracketRounds" :key="col.round" class="bracket-col">
+              <h3>{{ col.title }}</h3>
+              <div class="bracket-col-matches">
+                <article
+                  v-for="match in col.matches"
+                  :key="match.match_id"
+                  class="bracket-card"
+                  :class="{ done: match.is_finished, live: match.is_locked && !match.is_finished }"
+                >
+                  <div class="bracket-name" :class="{ won: match.winner && match.winner === match.player1, tbd: match.player1 === 'TBD' }">{{ match.player1 }}</div>
+                  <div class="bracket-name" :class="{ won: match.winner && match.winner === match.player2, tbd: match.player2 === 'TBD' }">{{ match.player2 }}</div>
+                  <div class="bracket-info">
+                    <span v-if="match.lane_label">{{ match.lane_label }}</span>
+                    <span v-if="match.is_finished" class="bracket-state done">Completed</span>
+                    <span v-else-if="match.is_locked" class="bracket-state live">Now</span>
+                  </div>
+                </article>
+              </div>
+            </div>
+          </div>
+        </section>
+        <section v-else class="board-standings" aria-label="Standings">
           <h2>
             Standings <small v-if="!board.standings_final">live</small>
             <small v-if="board.bracket_size" class="cut-note">top {{ board.bracket_size }} to the bracket</small>
@@ -186,6 +226,77 @@
 .lane-tag.deck { color: #fbbf24; }
 .lane-match { font-weight: 800; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lane-match.empty { color: #475569; font-weight: 600; }
+
+.board-bracket h2 {
+  margin-bottom: 1vh;
+  font-size: clamp(20px, 2.4vw, 60px);
+  font-weight: 800;
+}
+
+.bracket-cols {
+  display: flex;
+  gap: 1.5vw;
+  overflow-x: auto;
+  padding-bottom: 1vh;
+}
+
+.bracket-col {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 200px;
+}
+
+.bracket-col h3 {
+  margin-bottom: 1vh;
+  text-align: center;
+  font-size: clamp(14px, 1.4vw, 32px);
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: #a78bfa;
+}
+
+.bracket-col-matches {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-around;
+  gap: 1vh;
+  flex: 1;
+}
+
+.bracket-card {
+  padding: 0.5em 0.7em;
+  background: #0f172a;
+  border: 2px solid #1e293b;
+  border-radius: 10px;
+  font-size: clamp(14px, 1.5vw, 36px);
+}
+
+.bracket-card.done { border-color: #059669; background: #022c22; }
+.bracket-card.live { border-color: #fbbf24; }
+
+.bracket-name {
+  padding: 0.15em 0;
+  font-weight: 800;
+  overflow-wrap: anywhere;
+}
+
+.bracket-name.won { color: #34d399; }
+.bracket-name.tbd { color: #475569; font-weight: 600; font-style: italic; }
+
+.bracket-info {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.4em;
+  margin-top: 0.3em;
+  font-size: 0.7em;
+  font-weight: 700;
+  color: #fbbf24;
+}
+
+.bracket-state.done { color: #34d399; }
 
 .board-standings h2 {
   margin-bottom: 1vh;

@@ -23,7 +23,11 @@
   const shortClientId = clientId.slice(0, 8)
 
   /** The event of the match on the scoreboard, shown in the middle of the bar */
-  defineProps<{ title?: string }>()
+  const props = defineProps<{
+    title?: string
+    /** The event of the match on the scoreboard: the title opens it */
+    titleEventId?: string | null
+  }>()
 
   const emit = defineEmits<{
     openConfig: []
@@ -274,7 +278,14 @@
     <template v-else>
       <button class="auth-btn login-btn" @click="openLogin">Log In</button>
     </template>
-    <span class="header-title">{{ title }}</span>
+    <button
+      v-if="title && titleEventId"
+      class="header-title header-link"
+      type="button"
+      :aria-label="`Back to ${title}`"
+      @click="openEvents(props.titleEventId)"
+    >{{ title }}</button>
+    <span v-else class="header-title">{{ title }}</span>
     <button class="config-btn" aria-label="Match settings" @click="emit('openConfig')">&#9881;</button>
   </header>
 
@@ -378,6 +389,16 @@
 </template>
 
 <style scoped>
+.header-link {
+  background: none;
+  border: none;
+  font-family: inherit;
+  cursor: pointer;
+  text-decoration: underline;
+  text-decoration-color: #34d39966;
+  text-underline-offset: 4px;
+}
+
 .header-title {
   flex: 1;
   min-width: 0;

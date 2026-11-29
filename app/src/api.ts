@@ -437,6 +437,11 @@ export async function getBracket(eventId: string): Promise<ApiMatch[]> {
 
 // --- Matches ----------------------------------------------------------------
 
+export async function getMatch(matchId: string): Promise<ApiMatch> {
+  const { data } = await http.get(`/match/${matchId}`)
+  return data
+}
+
 export async function getMatchesByEvent(eventId: string): Promise<ApiMatch[]> {
   const { data } = await http.get(`/match/event/${eventId}`)
   return data
@@ -575,6 +580,15 @@ export interface BoardStanding extends SwissStanding {
   name: string
 }
 
+/** A bracket match on the board: names, not ids */
+export interface BoardBracketMatch extends LaneMatch {
+  round: number
+  slot: number
+  winner: string | null
+  is_finished: boolean
+  is_locked: boolean
+}
+
 export interface EventBoard {
   event_id: string
   event_name: string | null
@@ -582,6 +596,8 @@ export interface EventBoard {
   is_finished: boolean
   lanes: BoardLane[]
   standings: BoardStanding[]
+  /** Single elimination, round by round; empty until the bracket is generated */
+  bracket?: BoardBracketMatch[]
   /** False while standings are worked out live from the scores so far */
   standings_final: boolean
   /** How many of the top make the bracket; null: everyone */
