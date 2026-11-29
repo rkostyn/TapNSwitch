@@ -30,21 +30,26 @@
 
   const total = (scores: Array<TvThrow | null>) => scores.reduce((sum, t) => sum + (t?.value ?? 0), 0)
 
-  // Round totals and wins for whoever stands on each side this round
+  // Round totals for whoever stands on each side this round
   const swapped = computed(() => !!live.value && live.value.leftName !== live.value.player1Name)
   const sideOf = (row: TvRoundRow, side: 'left' | 'right') => {
     const first = (side === 'left') !== swapped.value
     return first ? row.t1 : row.t2
   }
-  const wins = computed(() => {
-    const counts = { left: 0, right: 0 }
-    for (const row of live.value?.roundRows ?? []) {
-      if (row.status !== 'p1' && row.status !== 'p2') continue
-      const p1Side = swapped.value ? 'right' : 'left'
-      const winner = row.status === 'p1' ? p1Side : p1Side === 'left' ? 'right' : 'left'
-      counts[winner]++
-    }
-    return counts
+  // The notice line above the scores. It shows the axe being thrown; it is
+  // the one place for any other notice the TV needs to give, and keeps its
+  // height even when empty so nothing moves.
+  const notice = computed(() => {
+    const match = live.value
+    if (!match) return ''
+    if (match.gameWinner) return `${match.gameWinner} wins`
+    const thrown = (scores: Array<TvThrow | null>) => scores.filter(Boolean).length
+    const slots = Math.max(match.leftScores.length, match.rightScores.length)
+    // Both throwers throw axe n before anyone throws axe n + 1
+    const done = Math.min(thrown(match.leftScores), thrown(match.rightScores))
+    if (match.showTiebreak) return `Tie breaker · Axe ${done + 1}`
+    if (slots && done >= slots) return `Round ${match.displayRound} complete`
+    return `Axe ${done + 1} of ${slots}`
   })
   // The rounds table: one row per side, as they stand on the TV this round
   const tableSides = computed(() => (live.value
@@ -115,6 +120,8 @@
         <span class="tv-group">{{ live?.eventName || state.group || state.venue }}</span>
       </header>
 
+      <div class="tv-notice" role="status" aria-live="polite">{{ notice }}</div>
+
       <main v-if="live" class="tv-match">
         <div v-for="side in (['left', 'right'] as const)" :key="side" class="tv-side">
           <div class="tv-name">{{ side === 'left' ? live.leftName : live.rightName }}</div>
@@ -126,9 +133,6 @@
               class="tv-throw"
               :class="{ empty: !t, drop: t?.drop }"
             >{{ t ? (t.drop ? 'D' : t.value) : '·' }}</span>
-          </div>
-          <div class="tv-wins">
-            <span class="tv-wins-label">Rounds</span> {{ wins[side] }}
           </div>
         </div>
       </main>
@@ -276,17 +280,25 @@
 .tv-throw.empty { color: #334155; }
 .tv-throw.drop { color: #f87171; }
 
-.tv-wins {
-  font-size: clamp(16px, min(3vw, 4vh), 72px);
-  font-weight: 700;
-  color: #34d399;
-}
-
-.tv-wins-label {
-  font-size: 0.6em;
+/* Notice line: always this tall, empty or not */
+.tv-notice {
+  flex: none;
+  box-sizing: border-box;
+  height: clamp(32px, 7vh, 110px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 3vw;
+  font-size: clamp(16px, min(3vw, 4.5vh), 72px);
+  font-weight: 800;
+  line-height: 1;
   text-transform: uppercase;
-  letter-spacing: 0.1em;
-  color: #94a3b8;
+  letter-spacing: 0.08em;
+  color: #fbbf24;
+  background: #0f172a;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 /* Round name stacked over the rounds table */
