@@ -46,7 +46,15 @@
     }
     return counts
   })
-  const playedRows = computed(() => (live.value?.roundRows ?? []).filter(row => row.status !== 'pending'))
+  // The rounds table: one row per side, as they stand on the TV this round
+  const tableSides = computed(() => (live.value
+    ? [{ side: 'left' as const, name: live.value.leftName }, { side: 'right' as const, name: live.value.rightName }]
+    : []))
+  const wonBy = (row: TvRoundRow, side: 'left' | 'right') => {
+    if (row.status !== 'p1' && row.status !== 'p2') return false
+    const p1Side = swapped.value ? 'right' : 'left'
+    return (row.status === 'p1') === (side === p1Side)
+  }
 
   function accept(next: LaneState) {
     state.value = next
@@ -135,9 +143,31 @@
         <span v-if="live.gameWinner" class="tv-winner">{{ live.gameWinner }} wins</span>
         <span v-else-if="live.showTiebreak" class="tv-round">Tie breaker</span>
         <span v-else class="tv-round">Round {{ live.displayRound }} of {{ live.totalRounds }}</span>
-        <span v-for="row in playedRows" :key="row.round" class="tv-round-chip">
-          R{{ row.round }} {{ sideOf(row, 'left') ?? '–' }}–{{ sideOf(row, 'right') ?? '–' }}
-        </span>
+
+        <!-- Who won each round, as on the scoring screen -->
+        <table class="tv-rounds">
+          <thead>
+            <tr>
+              <th class="corner"></th>
+              <th
+                v-for="row in live.roundRows"
+                :key="row.round"
+                class="round-head"
+                :class="{ current: row.round === live.displayRound && !live.gameWinner && !live.showTiebreak }"
+              >Round {{ row.round }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="entry in tableSides" :key="entry.side">
+              <th class="player-head">{{ entry.name }}</th>
+              <td
+                v-for="row in live.roundRows"
+                :key="row.round"
+                :class="{ winner: wonBy(row, entry.side), pending: row.status === 'pending' }"
+              >{{ sideOf(row, entry.side) ?? '–' }}</td>
+            </tr>
+          </tbody>
+        </table>
       </section>
 
       <!-- Fixed height: the band never changes size with what it says -->
@@ -249,20 +279,63 @@
   color: #94a3b8;
 }
 
+/* Round name stacked over the rounds table */
 .tv-status {
   display: flex;
-  justify-content: center;
+  flex-direction: column;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 1vw 2vw;
-  padding: 1vh 2vw;
+  gap: 1.2vh;
+  padding: 1vh 2vw 2vh;
   font-size: clamp(18px, 2.6vw, 64px);
   font-weight: 700;
 }
 
 .tv-round { color: #cbd5e1; text-transform: uppercase; letter-spacing: 0.06em; }
 .tv-winner { color: #34d399; text-transform: uppercase; }
-.tv-round-chip { color: #64748b; font-variant-numeric: tabular-nums; }
+
+/* The scoring screen's results table, sized for the TV */
+.tv-rounds {
+  max-width: 100%;
+  border-collapse: collapse;
+  font-size: clamp(16px, 2.2vw, 54px);
+  font-variant-numeric: tabular-nums;
+}
+
+.tv-rounds .round-head {
+  padding: 0.35em 1.2em;
+  text-align: center;
+  font-weight: 700;
+  color: #a78bfa;
+  border-bottom: 3px solid #8b5cf6;
+  white-space: nowrap;
+}
+
+.tv-rounds .round-head.current { color: #f8fafc; }
+.tv-rounds .corner { border-bottom: 3px solid #8b5cf6; }
+
+.tv-rounds .player-head {
+  max-width: 30vw;
+  padding: 0.35em 0.8em;
+  text-align: left;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #e2e8f0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tv-rounds td {
+  padding: 0.35em 1.2em;
+  text-align: center;
+  font-weight: 700;
+  color: #cbd5e1;
+  border-bottom: 1px solid #1e293b;
+}
+
+.tv-rounds td.winner { color: #6ee7b7; background: #064e3b; }
+.tv-rounds td.pending { color: #475569; }
 
 .tv-idle {
   flex: 1;
