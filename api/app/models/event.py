@@ -19,6 +19,20 @@ class EventCreate(BaseModel):
     swiss_matches_per_player: int = Field(default=2, ge=1, le=20)
     swiss_rounds_per_match: int = Field(default=2, ge=1, le=10)
     event_type: EventType = "standard"
+    # How many of the top of the standings go on to the bracket; None: everyone
+    bracket_size: Optional[int] = Field(default=None, ge=2, le=128)
+    # Arenas (colors) to put the group on straight away
+    arena_ids: list[str] = Field(default=[], max_length=12)
+    # A match level on rounds goes to big axe (a tie breaker). Off: the higher
+    # total score wins it, and level totals too make it a tie (a bracket match,
+    # which needs a winner, still goes to big axe then).
+    tiebreakers: bool = True
+    # End a round early once the trailing thrower can't catch up
+    out_of_reach: bool = False
+    # Play every round; off, a match ends once someone has won most of them
+    play_all_rounds: bool = True
+    # Rounds per match for the quarterfinals, semifinals and final (None: as the rest of the bracket)
+    finals_rounds_per_match: Optional[int] = Field(default=None, ge=1, le=10)
 
 
 class EventTypeUpdate(BaseModel):
@@ -27,6 +41,25 @@ class EventTypeUpdate(BaseModel):
 
 class PlayerAdd(BaseModel):
     player_name: str = Field(min_length=1, max_length=128)
+
+
+class PlayerRename(BaseModel):
+    player_name: str = Field(min_length=1, max_length=128)
+
+
+# active: playing. left: left early, scores stay in the standings.
+# removed: taken out of the event; kept only so old matches can show a name.
+PlayerStatus = Literal["active", "left", "removed"]
+
+
+class RosterPlayer(BaseModel):
+    """One thrower in an event. ``player_id`` is what matches, throws, late
+    flags and standings refer to, so a rename never moves any scores."""
+
+    player_id: str
+    name: str
+    status: PlayerStatus = "active"
+    former_names: list[str] = []
 
 
 class LateUpdate(BaseModel):
@@ -41,23 +74,36 @@ class SwissConfigUpdate(BaseModel):
 
 class SwissStanding(BaseModel):
     player: str
+    # None on standings saved before match records existed: generate them again
+    match_wins: Optional[float] = None
     points: int = 0
     rounds_won: int = 0
     highest_round: int = 0
     matches_played: int = 0
+    # Opponents' match wins added up (the last tiebreak); None as for match_wins
+    strength: Optional[float] = None
 
 
 class BracketGenerate(BaseModel):
     rounds_per_match: int = Field(default=3, ge=1, le=10)
+    # Top of the standings that go through; omitted: the event's bracket_size (else everyone)
+    players: Optional[int] = Field(default=None, ge=2, le=128)
+    # Quarterfinals, semifinals and final; omitted: the event's setting (else rounds_per_match)
+    finals_rounds_per_match: Optional[int] = Field(default=None, ge=1, le=10)
 
 
 class Event(BaseModel):
     event_id: str
     event_type: EventType = "standard"
     event_name: Optional[str] = None
-    players: list[str] = []
-    late_players: list[str] = []
+    players: list[str] = []  # names of the active players, derived from roster
+    roster: list[RosterPlayer] = []
+    roster_version: Optional[int] = None
+    late_players: list[str] = []  # player ids
     created_by: Optional[str] = None
+    # The id of the user (venue account) the event belongs to: whose floor it
+    # is on. Only that account can see or change the event.
+    owner: Optional[str] = None
     source: Literal["manual", "checkfront"] = "manual"
     checkfront_booking_id: Optional[str] = None
     checkfront_booking_code: Optional[str] = None
@@ -74,9 +120,18 @@ class Event(BaseModel):
     swiss_matches_per_player: int = 2
     swiss_rounds_per_match: int = 2
     swiss_generated_at: Optional[datetime] = None
+    # Swiss: the round paired most recently (0 before the first, and for round robin)
+    swiss_round: int = 0
     swiss_standings: Optional[list[SwissStanding]] = None
     standings_generated_at: Optional[datetime] = None
     bracket_rounds_per_match: int = 3
+    # How many of the top of the standings make the bracket; None: everyone
+    bracket_size: Optional[int] = None
+    # Scoring options (see EventCreate)
+    tiebreakers: bool = True
+    out_of_reach: bool = False
+    play_all_rounds: bool = True
+    finals_rounds_per_match: Optional[int] = None
     bracket_generated_at: Optional[datetime] = None
     is_locked: bool = False
     locked_by: Optional[str] = None
@@ -95,4 +150,15 @@ class Event(BaseModel):
                 data["event_type"] = "standard"
             if data.get("pairing_style") is None:
                 data["pairing_style"] = default_pairing_style(data["event_type"])
+            # Events stored before players had ids: their matches and throws
+            # refer to players by name, so the name is the id.
+            if not data.get("roster"):
+                data["roster"] = [
+                    {"player_id": name, "name": name} for name in dict.fromkeys(data.get("players") or [])
+                ]
         return data
+
+    def player_ids(self, *statuses: PlayerStatus) -> list[str]:
+        """Ids of the players with one of ``statuses`` (default: active)."""
+        wanted = statuses or ("active",)
+        return [p.player_id for p in self.roster if p.status in wanted]

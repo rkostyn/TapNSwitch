@@ -1,12 +1,35 @@
-export function readDisplayRoute(): { isDisplay: boolean; arenaId: string | null } {
-  const raw = location.hash.startsWith('#/display')
-    ? location.hash.slice(1)
-    : location.pathname
-  const match = raw.match(/^\/display(?:\/([a-z0-9-]+))?\/?$/)
-  if (!match) return { isDisplay: false, arenaId: null }
-  return { isDisplay: true, arenaId: match[1] ?? null }
+// Deep links that open a display instead of the scoring app. Hash links
+// (/#/tv/...) work on any static host; plain paths work where the server
+// falls back to index.html.
+
+export type DisplayRoute =
+  | { kind: 'app' }
+  /** A lane TV, locked to one lane by its UUID */
+  | { kind: 'tv'; laneUuid: string }
+  /** A tournament's on-deck and standings board */
+  | { kind: 'board'; eventId: string }
+
+const UUID = '[0-9a-fA-F-]{36}'
+
+export function parseDisplayRoute(hash: string, pathname: string): DisplayRoute {
+  const raw = hash.startsWith('#/') ? hash.slice(1) : pathname
+  const tv = raw.match(new RegExp(`^/tv/(${UUID})/?$`))
+  if (tv?.[1]) return { kind: 'tv', laneUuid: tv[1].toLowerCase() }
+  const board = raw.match(new RegExp(`^/board/(${UUID})/?$`))
+  if (board?.[1]) return { kind: 'board', eventId: board[1].toLowerCase() }
+  return { kind: 'app' }
 }
 
-export function displayUrl(arenaId?: string | null): string {
-  return arenaId ? `/display/${arenaId}` : '/display'
+export function readDisplayRoute(): DisplayRoute {
+  return parseDisplayRoute(location.hash, location.pathname)
+}
+
+/** The full link to an event's board, for sharing. */
+export function boardUrl(eventId: string): string {
+  return `${location.origin}${location.pathname}#/board/${eventId}`
+}
+
+/** The full link to a lane's TV, for setting up the TV. */
+export function tvUrl(laneUuid: string): string {
+  return `${location.origin}${location.pathname}#/tv/${laneUuid}`
 }

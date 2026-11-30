@@ -9,6 +9,16 @@ This app should be written with IPad's in mind.
 
 ## Admin
 
+In development (ENV=development), the API recreates mock events for the initial admin on every start: round robin groups of 3 and 10, and Swiss tournaments of 5 (2 rounds, 2-round matches) and 25 (5 rounds, 3-round matches), both with the top 8 to the bracket. Names are random.
+
+A user is a venue account (e.g. Baltimore, Durham), not a thrower (users != players).
+  - Users are identified by UUID, so they can be renamed. Events, floors and lane links belong to the user id.
+  - Each user owns a floor (its events, lanes, and lane TV links) and its own Checkfront credentials, which may be absent.
+  - Events are locked to their user: no other user can see or change them, their matches, rounds or throws. Only lane TVs and tournament boards are public.
+  - Each user creates and removes its own arenas and lanes under Settings in the app, and sets its lane TV timeout there.
+  - Each user sets its own Checkfront credentials under Settings in the app (an admin can also set them in the admin panel).
+  - The admin panel can set a user's password, venue name, admin access, disabled state, Checkfront credentials, sign them out everywhere, and list/copy/regenerate their lane TV links.
+
 When a user puts in the wrong password and the API returns a 401, notify them of the password being wrong.
 When a user is successfully logged in, remove the login and register buttons and replace it with the users name.
 When a user logs in their token is valid for a week.  
@@ -20,24 +30,51 @@ Any event, throw, match, game is only stored in mongodb for a year.
 ## Events
 
 As a user I want a TV scoreboard that shows only the match (names on the correct sides, throws, and rounds) with no Lanes / Events / bookings chrome.
-  - Arena TVs are in the air, so staff AirPlay the iPad. The iPad scoring screen is what the TV shows.
-  - Lanes, Events, and bookings stay behind Menu so AirPlay is the scoreboard, not the admin bar.
+  - Staff can still AirPlay the iPad, so Lanes, Events, and bookings stay behind Menu.
+  - The booking search and Sync only show in Menu for a venue with Checkfront set up.
+  - A lane TV is a deep link locked to one lane by the lane's UUID (`/#/tv/{lane uuid}`); it waits for the API to push the lane's state.
+  - TV mode has its own style, legible from 10-15 ft: the score only, no scoring buttons.
+  - Both the TV and the scoring screen show the next match on that lane.
+  - When a group is put on one or more colors, its matches are dealt onto those lanes, so each lane has a fixed queue.
+  - With nothing being thrown, the TV shows "Waiting for match"; it goes back to that after the user's TV timeout (default an hour) without a score.
+  - The scoring iPad publishes to the lane its match was dealt onto; there is no lane picker on the scoreboard.
 As a user I want the ability to add player to an event. 
+As a user I want to put a new event on one or more lanes (colors) while creating it; colors already in use show who has them.
+The new event form has Advanced options:
+  - Out of reach (off by default): a round ends early when the trailing thrower can no longer catch up.
+  - Tie breaker (on by default): a match level on rounds goes to big axe. Off: the higher total score wins; level totals are a tie (a bracket match still goes to big axe).
+  - Play all rounds (on by default): off, a match ends once someone has won most rounds.
+  - Quarterfinal & final rounds: rounds per match for the quarterfinals, semifinals and final, if different.
+  - Rounds per match, and (tournaments) Swiss rounds.
 As a user I want to mark throwers as “late”, delaying the games until later.
+As a user I want to edit a thrower from an “Edit” button, even mid-event:
+  - Change their name, mark them late, have them leave early, or remove them completely
+  - Every thrower has a UUID; matches, throws and standings use it, never the name
+  - Leaving early keeps their scores in the standings; removing takes them out of the standings
+  - Either way opponents keep their scores, unthrown group matches become solo matches, and bracket opponents advance
 As a user I want to Automatically building a swiss/round robin bracket for the throwers in that group:
   - Default style is round robin (everyone plays everyone once)
   - Staff can switch a group to Swiss if they want fewer matches per thrower
+  - Swiss is paired one round at a time; every thrower plays once per round:
+    - Round 1 is random.
+    - Each later round pairs throwers with the same match record (winners against winners, 2-0 against 2-0); an odd one out meets the closest record. Avoid rematches unless nothing else works.
+    - With an odd number of throwers, one gets a bye (a solo match against the ghost, which counts as a win): the lowest record that hasn't had one.
+    - The next round is only paired when a coach presses "Pair Round N". It takes the place of Generate Scores until the last round; if the current round still has unfinished matches, ask first.
   - Ability to control how many rounds and how many matches for the group
-  - Default should be 2 matches of 2 rounds per thrower
+  - Default should be 2 matches of 2 rounds per thrower (for Swiss: 2 Swiss rounds)
   - When a match is completed, move it to the bottom of the list, making it easier to know who is up next.
   - If player is late, shuffle their matches to the bottom but before the completed matches.
   - Ability to go back to previously played matches and rounds within those matches to adjust scoring
   - Users have a manual button to generate final swiss scores to allow the coach to go back and edit, if needed
-  - Following the end of the swiss round, a screen should show all throwers with their scores, sorted by highest points. 
-  - If tied in total points, use the following as tie breakers: 
-    - First, the number of rounds won
-    - Second, the person with the highest round takes it.
+  - Following the end of the swiss round, a screen should show all throwers with their scores, ranked by:
+    - First, match wins (2-0 above 1-1; a bye is a win, a level match half)
+    - Then the number of rounds won
+    - Then the highest single round
+    - Then total axe points
+    - Lastly, strength of bracket (the opponents' match wins added up)
   - A manual button to generate the single elimination tournament bracket
+  - When creating a tournament, choose how many of the top of the Swiss standings advance to the bracket (blank: everyone); it can be changed when the bracket starts.
+  - Bracket seeding is opposite: 1st v last, 2nd v second-to-last, middle v middle. Byes go to the top seeds when the field isn't a power of two.
   - Ability to edit the number of rounds in the tournament matches at the start…I’d recommend immediately after clicking to start the bracket. The default should be 3 rounds per match.
   - Ability to modify the number of rounds from 3 to 1…this will help if the coach is running low on time during the tournament. 
 When the swiss stage is generated, collapse the player section.
@@ -49,6 +86,13 @@ If a match selected is already selected by a different coach/ipad, a notice shou
     - Any match in progress is assumed to be locked.  There is no need to tell what client_id has the lock. 
     - It is helpful to know if the device you are on has the lock.  ( I just don't need to know the UUID ).
 If a user is playing an event match, when the match is complete show the events page instead of a new match.
+The event name in the header links back to the event. A refresh returns to the event or match that was on screen.
+While scoring an event match, the header shows the event name and the lane. The status line under the scores shows who is up next on the lane in place of "Match in Progress" / "Waiting for …"; those stay for casual games or when nothing is queued.
+Each user can change their own password under Settings (current password required); other devices are signed out.
+Finished matches show in green; opening one asks before editing it. A Swiss event lists only the round in play (earlier rounds are folded away).
+The bracket shows each match's lane, "Completed" for finished matches, the last 5 characters of a locking device's id, and "Final Match" for the last column.
+When an iPad picks its next match, favor the matches on its lane (the lane it last scored on).
+  - Matches on other lanes of the event stay one tap away under "More matches".
 As a user, I have a button to close an event. 
 As a user, by default I don't see closed events.
 
@@ -59,6 +103,10 @@ Baltimore floor (keep this simple):
   - Group size hints how many arenas they need: 1–6 → 1, 7–10 → 2, 11–20 → 3
   - If Checkfront's item name mentions a color, that color is suggested
   - Closing an event frees its colors so the next group can use them
+  - The Events list shows about 5 events, then scrolls.
+  - The Lanes waiting list is searchable and scrolls after 5 groups; the selected group stays in it until another is picked. Arena cards keep one size.
+  - A group on a color shows as a card inside that color, with a link to open the event.
+  - Tapping a color shows its lane TV links; with a group on it, also Open Event and Remove from the color; with none (and no group selected), "No events scheduled".
 
 For tournament events the default match style is Swiss (see Tournament below).
 
@@ -91,3 +139,7 @@ As a coach I want to assign players from that bracket onto Baltimore lanes.
   - Each arena has 2 lanes, so two people can throw at the same time
 As a coach I want to score those tournament matches on the assigned lanes.
 As a coach I want the floor view to show which bracket match is on which color.
+As a coach I want a deep link per tournament showing who is on deck on each lane, plus standings (`/#/board/{event id}`).
+  - Anyone can open the board link (e.g. on their phone); it is the event id and needs no sign in.
+  - Once the bracket is generated, it replaces the standings on the board.
+  - Bracket matches are dealt onto the event's lanes like the swiss stage.

@@ -35,3 +35,7 @@ class Match(BaseModel):
     is_finished: bool = False
     finished_at: Optional[datetime] = None
     arena_id: Optional[str] = None
+    # Swiss round (1, 2, ...) of a swiss-paired group match
+    swiss_round: Optional[int] = None
+    # Who a match outside any event belongs to (an event's matches belong to its owner)
+    owner: Optional[str] = None

@@ -221,7 +221,7 @@ def test_patch_admin_doc_mixed_strips_non_allowlisted(client, auth_token):
         cookies=admin_cookies(),
     )
     assert response.status_code == 200
-    data = client.get(f"/event/{event_id}").json()
+    data = client.get(f"/event/{event_id}", headers={"Authorization": f"Bearer {auth_token}"}).json()
     assert data["is_finished"] is True
     assert data["event_id"] == event_id  # unchanged
 
@@ -236,7 +236,7 @@ def test_patch_admin_doc_success(client, auth_token):
     assert response.status_code == 200
     assert response.json()["updated"] == 1
     # Verify change persisted
-    assert client.get(f"/event/{event_id}").json()["is_finished"] is True
+    assert client.get(f"/event/{event_id}", headers={"Authorization": f"Bearer {auth_token}"}).json()["is_finished"] is True
 
 
 def test_patch_admin_doc_strips_id_field(client, auth_token):
@@ -249,7 +249,7 @@ def test_patch_admin_doc_strips_id_field(client, auth_token):
     )
     assert response.status_code == 200
     # event_id must remain unchanged
-    data = client.get(f"/event/{event_id}").json()
+    data = client.get(f"/event/{event_id}", headers={"Authorization": f"Bearer {auth_token}"}).json()
     assert data["event_id"] == event_id
     assert data["is_finished"] is True
 
@@ -279,7 +279,7 @@ def test_delete_admin_doc_success(client, auth_token):
     event_id = client.post("/event", json={"event_name": "Test Event", "players": ["Alice", "Bob"]}, headers=auth_headers(auth_token)).json()["event_id"]
     response = client.delete(f"/admin/events/{event_id}", cookies=admin_cookies())
     assert response.status_code == 204
-    assert client.get(f"/event/{event_id}").status_code == 404
+    assert client.get(f"/event/{event_id}", headers={"Authorization": f"Bearer {auth_token}"}).status_code == 404
 
 
 # ---------------------------------------------------------------------------

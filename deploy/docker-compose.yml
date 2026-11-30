@@ -40,10 +40,15 @@ services:
       MONGODB_URI: mongodb://${MONGO_USER}:${MONGO_PASSWORD}@mongo:27017/?authSource=admin
       REDIS_URI: redis://:${REDIS_PASSWORD}@redis:6379/0
       APP_NAME: ${APP_NAME:-TapNSwitch}
+      # development: mock events for the initial admin, recreated on every start
+      ENV: ${ENV:-}
       CORS_ORIGINS: ${CORS_ORIGINS:-}
       INITIAL_ADMIN_PASSWORD: ${INITIAL_ADMIN_PASSWORD:-}
       INITIAL_ADMIN_USERNAME: ${INITIAL_ADMIN_USERNAME:-admin}
       INITIAL_ADMIN_EMAIL: ${INITIAL_ADMIN_EMAIL:-admin@local.dev}
+      SECRETS_KEY: ${SECRETS_KEY:-}
+      APP_URL: ${APP_URL:-}
+      CHECKFRONT_OWNER: ${CHECKFRONT_OWNER:-}
       CHECKFRONT_WEBHOOK_SECRET: ${CHECKFRONT_WEBHOOK_SECRET:-}
       CHECKFRONT_API_URL: ${CHECKFRONT_API_URL:-}
       CHECKFRONT_API_KEY: ${CHECKFRONT_API_KEY:-}

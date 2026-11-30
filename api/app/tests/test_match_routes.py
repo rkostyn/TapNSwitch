@@ -47,13 +47,13 @@ def test_create_match_unauthenticated(client, auth_token):
 def test_get_match(client, auth_token):
     event_id = make_event(client, auth_token)
     match_id = client.post("/match", json={**MATCH_PAYLOAD, "event_id": event_id}, headers=auth_headers(auth_token)).json()["match_id"]
-    response = client.get(f"/match/{match_id}")
+    response = client.get(f"/match/{match_id}", headers={"Authorization": f"Bearer {auth_token}"})
     assert response.status_code == 200
     assert response.json()["match_id"] == match_id
 
 
-def test_get_match_not_found(client):
-    response = client.get("/match/nonexistent-match-id")
+def test_get_match_not_found(client, auth_token):
+    response = client.get("/match/nonexistent-match-id", headers={"Authorization": f"Bearer {auth_token}"})
     assert response.status_code == 404
 
 
@@ -61,7 +61,7 @@ def test_get_matches_by_event(client, auth_token):
     event_id = make_event(client, auth_token)
     client.post("/match", json={**MATCH_PAYLOAD, "event_id": event_id, "sequence": 1}, headers=auth_headers(auth_token))
     client.post("/match", json={**MATCH_PAYLOAD, "event_id": event_id, "sequence": 2}, headers=auth_headers(auth_token))
-    response = client.get(f"/match/event/{event_id}")
+    response = client.get(f"/match/event/{event_id}", headers={"Authorization": f"Bearer {auth_token}"})
     assert response.status_code == 200
     data = response.json()
     assert len(data) == 2
@@ -76,7 +76,7 @@ def test_lock_match(client, auth_token):
     assert response.status_code == 200
     data = response.json()
     assert data["is_locked"] is True
-    assert data["locked_by"] == "testuser"
+    assert data["locked_by"] == "test-user-id-fixed"
     assert data["locked_at"] is not None
 
 
@@ -86,7 +86,7 @@ def test_lock_match_already_locked_by_self_is_idempotent(client, auth_token):
     client.post(f"/match/{match_id}/lock", headers=auth_headers(auth_token))
     response = client.post(f"/match/{match_id}/lock", headers=auth_headers(auth_token))
     assert response.status_code == 200
-    assert response.json()["locked_by"] == "testuser"
+    assert response.json()["locked_by"] == "test-user-id-fixed"
 
 
 def test_unlock_match(client, auth_token):
@@ -173,7 +173,7 @@ def test_delete_match(client, auth_token):
     match_id = client.post("/match", json={**MATCH_PAYLOAD, "event_id": event_id}, headers=auth_headers(auth_token)).json()["match_id"]
     response = client.delete(f"/match/{match_id}", headers=auth_headers(auth_token))
     assert response.status_code == 204
-    assert client.get(f"/match/{match_id}").status_code == 404
+    assert client.get(f"/match/{match_id}", headers={"Authorization": f"Bearer {auth_token}"}).status_code == 404
 
 
 def test_delete_match_not_found(client, auth_token):
@@ -236,7 +236,7 @@ async def test_force_lock_takes_over(client, auth_token, mongo_client):
     assert response.status_code == 200
     data = response.json()
     assert data["is_locked"] is True
-    assert data["locked_by"] == "testuser"
+    assert data["locked_by"] == "test-user-id-fixed"
 
 
 def test_match_defaults(client, auth_token):

@@ -403,6 +403,8 @@ def test_checkfront_status_requires_auth(client):
 
 
 def test_checkfront_status_reports_configuration(client, monkeypatch, auth_token):
+    # Environment credentials belong to the CHECKFRONT_OWNER user only
+    monkeypatch.setenv("CHECKFRONT_OWNER", "testuser")
     monkeypatch.setenv("CHECKFRONT_API_URL", "https://urbanaxesbaltimore.checkfront.com/api/3.0")
     monkeypatch.setenv("CHECKFRONT_API_KEY", "key")
     monkeypatch.setenv("CHECKFRONT_API_SECRET", "secret")

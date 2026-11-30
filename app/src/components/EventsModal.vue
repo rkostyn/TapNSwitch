@@ -1,6 +1,7 @@
 <script setup lang="ts">
-  import { ref, computed, onMounted } from 'vue'
-  import { getEvents, createEvent, apiErrorMessage, type ApiEvent, type EventType } from '../api'
+  import { ref, computed, onMounted, onUnmounted, nextTick, watch } from 'vue'
+  import { leaveEventLocation, setAppLocation } from '../appLocation'
+  import { getEvents, createEvent, getLaneBoard, apiErrorMessage, type ApiEvent, type ArenaCard, type EventType } from '../api'
   import { EVENT_TYPE_OPTIONS, eventTypeOf } from '../eventType'
   import type { SelectMatchPayload } from '../match'
   import EventDetail from './EventDetail.vue'
@@ -10,10 +11,18 @@
   const emit = defineEmits<{
     close: []
     selectMatch: [payload: SelectMatchPayload]
+    rosterChanged: [event: ApiEvent]
   }>()
 
   const view = ref<'list' | 'create' | 'detail'>(props.initialEventId ? 'detail' : 'list')
   const selectedEventId = ref<string | null>(props.initialEventId ?? null)
+
+  // A refresh comes back to the event on screen
+  watch([view, selectedEventId], ([v, id]) => {
+    if (v === 'detail' && id) setAppLocation({ kind: 'event', eventId: id })
+    else leaveEventLocation()
+  }, { immediate: true })
+  onUnmounted(leaveEventLocation)
 
   function openEvent(event: ApiEvent) {
     selectedEventId.value = event.event_id
@@ -64,12 +73,54 @@
   // create state
   const eventName = ref('')
   const eventType = ref<EventType>('standard')
+  // Tournaments: how many of the top of the swiss standings go to the bracket (blank: everyone)
+  const bracketSize = ref<number | null>(null)
+  // Advanced options
+  const tiebreakers = ref(true)
+  const outOfReach = ref(false)
+  const playAllRounds = ref(true)
+  // Rounds for the quarterfinals, semifinals and final (blank: as the rest of the bracket)
+  const finalsRounds = ref<number | null>(null)
+  const roundsPerMatch = ref(2)
+  const swissRounds = ref(2)
+
+  // Colors to put the group on as it is created; taken ones show who has them
+  const arenaCards = ref<ArenaCard[]>([])
+  const pickedArenas = ref<string[]>([])
+
+  async function loadArenas() {
+    try {
+      arenaCards.value = (await getLaneBoard()).arenas
+    } catch (e) {
+      // The form still works without it; lanes can be set from Lanes later
+      console.warn('Could not load the lanes for the new event form', e)
+      arenaCards.value = []
+    }
+  }
+
+  function toggleArena(arenaId: string) {
+    pickedArenas.value = pickedArenas.value.includes(arenaId)
+      ? pickedArenas.value.filter(id => id !== arenaId)
+      : [...pickedArenas.value, arenaId]
+  }
   const players = ref(['', ''])
   const createLoading = ref(false)
   const createError = ref('')
 
+  function focusPlayer(index: number) {
+    nextTick(() => document.getElementById(`new-event-player-${index}`)?.focus())
+  }
+
   function addPlayer() {
     players.value.push('')
+    focusPlayer(players.value.length - 1)
+  }
+
+  // Tab out of the last, filled-in player box adds the next box and moves to it
+  function onPlayerTab(index: number, event: KeyboardEvent) {
+    if (event.shiftKey || index !== players.value.length - 1 || !players.value[index]?.trim()) return
+    event.preventDefault()
+    addPlayer()
   }
 
   function removePlayer(index: number) {
@@ -79,6 +130,15 @@
   function openCreate() {
     eventName.value = ''
     eventType.value = 'standard'
+    bracketSize.value = null
+    pickedArenas.value = []
+    tiebreakers.value = true
+    outOfReach.value = false
+    playAllRounds.value = true
+    finalsRounds.value = null
+    roundsPerMatch.value = 2
+    swissRounds.value = 2
+    void loadArenas()
     players.value = ['', '']
     createError.value = ''
     view.value = 'create'
@@ -91,10 +151,24 @@
 
     if (!name) { createError.value = 'Event name is required.'; return }
     if (playerList.length < 2) { createError.value = 'At least 2 players are required.'; return }
+    const cut = eventType.value === 'tournament' && bracketSize.value ? Math.round(bracketSize.value) : null
+    if (cut !== null && (cut < 2 || cut > 128)) { createError.value = 'Players advancing to the bracket must be between 2 and 128.'; return }
 
     createLoading.value = true
     try {
-      await createEvent(name, playerList, eventType.value)
+      await createEvent(name, playerList, {
+        eventType: eventType.value,
+        bracketSize: cut,
+        arenaIds: pickedArenas.value,
+        tiebreakers: tiebreakers.value,
+        outOfReach: outOfReach.value,
+        playAllRounds: playAllRounds.value,
+        finalsRounds: eventType.value === 'tournament' && finalsRounds.value
+          ? Math.min(Math.max(Math.round(finalsRounds.value), 1), 10)
+          : null,
+        roundsPerMatch: Math.min(Math.max(Math.round(roundsPerMatch.value) || 2, 1), 10),
+        swissRounds: eventType.value === 'tournament' ? Math.min(Math.max(Math.round(swissRounds.value) || 2, 1), 20) : undefined,
+      })
       await loadEvents()
       view.value = 'list'
     } catch (e) {
@@ -117,6 +191,7 @@
           :eventId="selectedEventId"
           @back="view = 'list'; loadEvents()"
           @selectMatch="onSelectMatch"
+          @rosterChanged="emit('rosterChanged', $event)"
         />
 
         <!-- List view -->
@@ -206,16 +281,101 @@
             >{{ option.label }}</button>
           </div>
           <p class="type-hint">
-            <template v-if="eventType === 'tournament'">Swiss by default, with matches dealt onto the group's lanes.</template>
-            <template v-else>Everyday floor group, round robin by default.</template>
+            <template v-if="eventType === 'tournament'">Swiss by default.</template>
+            <template v-else>Everyday group, round robin by default.</template>
           </p>
+
+          <template v-if="eventType === 'tournament'">
+            <label class="modal-label" for="new-event-bracket-size">Players advancing to bracket</label>
+            <input
+              id="new-event-bracket-size"
+              class="modal-input"
+              type="number"
+              min="2"
+              max="128"
+              inputmode="numeric"
+              v-model.number="bracketSize"
+              placeholder="Everyone"
+              :disabled="createLoading"
+            />
+            <p class="type-hint">The top of the Swiss standings go on to the bracket, seeded opposite: 1st v last, middle v middle. You can change it when the bracket starts.</p>
+          </template>
+
+          <template v-if="arenaCards.length">
+            <span id="new-event-lanes-label" class="modal-label">Lanes</span>
+            <div class="arena-picker" role="group" aria-labelledby="new-event-lanes-label">
+              <button
+                v-for="arena in arenaCards"
+                :key="arena.arena_id"
+                type="button"
+                class="arena-pick"
+                :class="{ picked: pickedArenas.includes(arena.arena_id) }"
+                :style="{ '--arena': arena.color, '--arena-text': arena.text_color }"
+                :aria-pressed="pickedArenas.includes(arena.arena_id)"
+                :disabled="createLoading || !!arena.group"
+                :title="arena.group ? `In use by ${arena.group.event_name}` : ''"
+                @click="toggleArena(arena.arena_id)"
+              >
+                <span class="arena-pick-name">{{ arena.name }}</span>
+                <span class="arena-pick-meta">{{ arena.group ? arena.group.event_name : `${arena.lanes.length} lane${arena.lanes.length === 1 ? '' : 's'}` }}</span>
+              </button>
+            </div>
+            <p class="type-hint">Optional. Pick the colors this group throws on; you can also do it later from Lanes.</p>
+          </template>
+
+          <details class="advanced">
+            <summary>Advanced options</summary>
+            <div class="advanced-body">
+              <label class="toggle-row">
+                <input type="checkbox" v-model="outOfReach" :disabled="createLoading" />
+                <span>
+                  Out of reach
+                  <small>Ends a round early once the trailing thrower can't catch up, even hitting everything left (a clutch on the last axe).</small>
+                </span>
+              </label>
+              <label class="toggle-row">
+                <input type="checkbox" v-model="tiebreakers" :disabled="createLoading" />
+                <span>
+                  Tie breaker
+                  <small>On: a match level on rounds goes to big axe. Off: the higher total score wins it, and level totals are a tie (a bracket match still goes to big axe).</small>
+                </span>
+              </label>
+              <label class="toggle-row">
+                <input type="checkbox" v-model="playAllRounds" :disabled="createLoading" />
+                <span>
+                  Play all rounds
+                  <small>On: every round is thrown. Off: the match ends once someone has won most rounds (2–0 in a 3-round match ends it).</small>
+                </span>
+              </label>
+              <label class="modal-label" for="new-event-rounds">Rounds per match</label>
+              <input id="new-event-rounds" class="modal-input small-input" type="number" min="1" max="10" v-model.number="roundsPerMatch" :disabled="createLoading" />
+              <template v-if="eventType === 'tournament'">
+                <label class="modal-label" for="new-event-swiss-rounds">Swiss rounds</label>
+                <input id="new-event-swiss-rounds" class="modal-input small-input" type="number" min="1" max="20" v-model.number="swissRounds" :disabled="createLoading" />
+                <label class="modal-label" for="new-event-finals-rounds">Quarterfinal &amp; final rounds</label>
+                <input
+                  id="new-event-finals-rounds"
+                  class="modal-input small-input"
+                  type="number"
+                  min="1"
+                  max="10"
+                  v-model.number="finalsRounds"
+                  placeholder="Same"
+                  :disabled="createLoading"
+                />
+                <small class="field-hint">Rounds per match for the quarterfinals, semifinals and final, e.g. 5 while the rest of the bracket plays 3. Blank: the same as the rest.</small>
+              </template>
+            </div>
+          </details>
 
           <label class="modal-label">Players</label>
           <div class="player-list">
             <div v-for="(_, i) in players" :key="i" class="player-row">
               <input
+                :id="`new-event-player-${i}`"
                 class="modal-input player-input"
                 v-model="players[i]"
+                @keydown.tab="onPlayerTab(i, $event)"
                 :placeholder="`Player ${i + 1}`"
                 :disabled="createLoading"
               />
@@ -324,6 +484,90 @@
   padding: 4px 12px;
 }
 
+.advanced {
+  border: 1px solid var(--color-bg-secondary);
+  border-radius: var(--radius-md);
+  padding: 0 12px;
+}
+
+.advanced summary {
+  min-height: var(--touch-min);
+  display: flex;
+  align-items: center;
+  font-size: 0.85rem;
+  font-weight: bold;
+  color: var(--color-purple);
+  cursor: pointer;
+}
+
+.advanced-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-bottom: 12px;
+}
+
+.toggle-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  font-size: 0.9rem;
+  color: var(--color-text);
+}
+
+.toggle-row input { width: 20px; height: 20px; margin-top: 2px; }
+.toggle-row small { display: block; margin-top: 2px; font-size: 0.75rem; color: var(--color-muted); line-height: 1.4; }
+.small-input { width: 100px; }
+.field-hint { font-size: 0.75rem; color: var(--color-muted); line-height: 1.4; }
+
+.arena-picker {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
+  gap: 8px;
+}
+
+.arena-pick {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  min-height: var(--touch-min);
+  padding: 8px 10px;
+  font: inherit;
+  text-align: left;
+  color: var(--color-text);
+  background: #16181f;
+  border: 2px solid var(--arena);
+  border-radius: var(--radius-md);
+  cursor: pointer;
+}
+
+.arena-pick.picked {
+  background: var(--arena);
+  color: var(--arena-text);
+}
+
+.arena-pick:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.arena-pick-name {
+  font-size: 0.85rem;
+  font-weight: bold;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+}
+
+.arena-pick-meta {
+  max-width: 100%;
+  font-size: 0.7rem;
+  opacity: 0.8;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .type-hint {
   margin: 0;
   font-size: 0.8rem;
@@ -341,7 +585,11 @@
   padding: 12px 0;
 }
 
+/* About five events, then it scrolls */
 .event-list {
+  max-height: 340px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   list-style: none;
   margin: 0;
   padding: 0;

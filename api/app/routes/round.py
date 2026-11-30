@@ -5,6 +5,8 @@ from app.dependencies import get_current_user, get_mongo_client, rate_limit
 from app.logger import get_logger
 from app.models.round import Round, RoundCreate
 from app.repositories.round_repository import RoundRepository
+from app.routes.guards import match_guard, round_guard
+from app.services.access import owned_match
 from app.services.match_guards import load_scorable_match
 
 logger = get_logger(__name__)
@@ -21,12 +23,13 @@ async def create_round(
 ):
     logger.info("Creating round for match %s", body.match_id)
     holder = x_client_id or current_user
+    await owned_match(mongo_client, body.match_id, current_user)
     await load_scorable_match(mongo_client, body.match_id, holder, allow_finished=False)
     repo = RoundRepository(mongo_client)
     return await repo.create_round(body)
 
 
-@router.get("/match/{match_id}", response_model=list[Round], dependencies=[Depends(rate_limit(60))])
+@router.get("/match/{match_id}", response_model=list[Round], dependencies=[Depends(match_guard), Depends(rate_limit(60))])
 async def get_rounds_by_match(
     match_id: str,
     mongo_client: MongoClient = Depends(get_mongo_client),
@@ -36,7 +39,7 @@ async def get_rounds_by_match(
     return await repo.get_rounds_by_match(match_id)
 
 
-@router.get("/{round_id}", response_model=Round, dependencies=[Depends(rate_limit(60))])
+@router.get("/{round_id}", response_model=Round, dependencies=[Depends(round_guard), Depends(rate_limit(60))])
 async def get_round(
     round_id: str,
     mongo_client: MongoClient = Depends(get_mongo_client),
@@ -49,7 +52,7 @@ async def get_round(
     return result
 
 
-@router.delete("/{round_id}", status_code=204)
+@router.delete("/{round_id}", status_code=204, dependencies=[Depends(round_guard)])
 async def delete_round(
     round_id: str,
     current_user: str = Depends(get_current_user),
@@ -60,7 +63,7 @@ async def delete_round(
         raise HTTPException(status_code=404, detail="Round not found")
 
 
-@router.post("/{round_id}/lock", response_model=Round)
+@router.post("/{round_id}/lock", response_model=Round, dependencies=[Depends(round_guard)])
 async def lock_round(
     round_id: str,
     current_user: str = Depends(get_current_user),
@@ -77,7 +80,7 @@ async def lock_round(
     return result
 
 
-@router.post("/{round_id}/unlock", response_model=Round)
+@router.post("/{round_id}/unlock", response_model=Round, dependencies=[Depends(round_guard)])
 async def unlock_round(
     round_id: str,
     current_user: str = Depends(get_current_user),

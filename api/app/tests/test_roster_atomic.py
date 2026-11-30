@@ -9,7 +9,8 @@ import pytest
 
 from app.models.event import EventCreate
 from app.repositories.event_repository import EventRepository, RosterConflictError
-from app.services.errors import ConflictError
+from app.services import roster_edits
+from app.services.errors import ConflictError, NotFoundError
 from app.services.lanes import ARENA_LOCK_KEY, ArenaOccupiedError, assign_event_arenas
 from app.tests.fakes import FakeMongoClient, FakeRedisClient
 
@@ -38,15 +39,25 @@ def _stale_reads(monkeypatch, repo, snapshot, times=1):
     return calls
 
 
+async def _add(repo, event_id, name):
+    return await repo.update_roster(event_id, lambda roster, _late: roster_edits.add(roster, name))
+
+
+async def _remove(repo, event_id, player_id):
+    return await repo.update_roster(
+        event_id, lambda roster, late: roster_edits.depart(roster, late, player_id, "removed")
+    )
+
+
 async def test_concurrent_adds_keep_both_players_and_the_count(repo, monkeypatch):
     names = [f"p{i}" for i in range(6)]
     event = await _event(repo, names)
     stale = event.model_copy(deep=True)
     # Another iPad adds p6 after our read of the 6-player roster.
-    await repo.add_player(event.event_id, "p6")
+    await _add(repo, event.event_id, "p6")
     calls = _stale_reads(monkeypatch, repo, stale)
 
-    result = await repo.add_player(event.event_id, "p7")
+    result = await _add(repo, event.event_id, "p7")
 
     assert result.players == names + ["p6", "p7"]
     assert result.suggested_arena_count == 2  # 8 players, not the stale 7
@@ -56,22 +67,23 @@ async def test_concurrent_adds_keep_both_players_and_the_count(repo, monkeypatch
 async def test_add_detects_player_added_concurrently(repo, monkeypatch):
     event = await _event(repo, ["a", "b"])
     stale = event.model_copy(deep=True)
-    await repo.add_player(event.event_id, "c")
+    await _add(repo, event.event_id, "c")
     _stale_reads(monkeypatch, repo, stale)
 
-    with pytest.raises(ValueError, match="already in the event"):
-        await repo.add_player(event.event_id, "c")
+    with pytest.raises(ConflictError, match="already in the event"):
+        await _add(repo, event.event_id, "c")
     assert (await repo.get_event(event.event_id)).players == ["a", "b", "c"]
 
 
 async def test_remove_detects_player_removed_concurrently(repo, monkeypatch):
     event = await _event(repo, ["a", "b", "c"])
+    c = event.roster[2].player_id
     stale = event.model_copy(deep=True)
-    await repo.remove_player(event.event_id, "c")
+    await _remove(repo, event.event_id, c)
     _stale_reads(monkeypatch, repo, stale)
 
-    with pytest.raises(ValueError, match="not in the event"):
-        await repo.remove_player(event.event_id, "c")
+    with pytest.raises(NotFoundError, match="not in the event"):
+        await _remove(repo, event.event_id, c)
 
 
 async def test_remove_racing_an_add_keeps_the_add_and_the_count(repo, monkeypatch):
@@ -79,10 +91,10 @@ async def test_remove_racing_an_add_keeps_the_add_and_the_count(repo, monkeypatc
     event = await _event(repo, names)
     assert event.suggested_arena_count == 2
     stale = event.model_copy(deep=True)
-    await repo.add_player(event.event_id, "p7")
+    await _add(repo, event.event_id, "p7")
     _stale_reads(monkeypatch, repo, stale)
 
-    result = await repo.remove_player(event.event_id, "p0")
+    result = await _remove(repo, event.event_id, event.roster[0].player_id)
 
     assert result.players == names[1:] + ["p7"]
     assert result.suggested_arena_count == 2  # 7 players
@@ -90,8 +102,9 @@ async def test_remove_racing_an_add_keeps_the_add_and_the_count(repo, monkeypatc
 
 async def test_remove_clears_late_flag_and_count(repo):
     event = await _event(repo, [f"p{i}" for i in range(7)])
-    await repo.set_player_late(event.event_id, "p3", True)
-    result = await repo.remove_player(event.event_id, "p3")
+    p3 = event.roster[3].player_id
+    await repo.update_roster(event.event_id, lambda roster, late: roster_edits.set_late(roster, late, p3, True))
+    result = await _remove(repo, event.event_id, p3)
     assert "p3" not in result.players
     assert result.late_players == []
     assert result.suggested_arena_count == 1
@@ -99,29 +112,15 @@ async def test_remove_clears_late_flag_and_count(repo):
 
 async def test_persistent_contention_gives_up_with_conflict(repo, monkeypatch):
     event = await _event(repo, ["a", "b"])
-    stale = event.model_copy(update={"players": ["a"]})  # size never matches
+    stale = event.model_copy(update={"roster_version": 99})  # never matches
     _stale_reads(monkeypatch, repo, stale, times=100)
     with pytest.raises(RosterConflictError):
-        await repo.add_player(event.event_id, "z")
+        await _add(repo, event.event_id, "z")
     assert isinstance(RosterConflictError("x"), ConflictError)
 
 
-async def test_set_late_is_conditional_on_membership(repo):
-    event = await _event(repo, ["a", "b"])
-    result = await repo.set_player_late(event.event_id, "a", True)
-    assert result.late_players == ["a"]
-    result = await repo.set_player_late(event.event_id, "a", True)
-    assert result.late_players == ["a"]  # idempotent
-    result = await repo.set_player_late(event.event_id, "a", False)
-    assert result.late_players == []
-    with pytest.raises(ValueError, match="not in the event"):
-        await repo.set_player_late(event.event_id, "zed", True)
-    assert await repo.set_player_late("missing", "a", True) is None
-
-
-async def test_roster_methods_return_none_for_missing_event(repo):
-    assert await repo.add_player("missing", "a") is None
-    assert await repo.remove_player("missing", "a") is None
+async def test_roster_update_returns_none_for_missing_event(repo):
+    assert await _add(repo, "missing", "a") is None
 
 
 def test_roster_routes_keep_their_errors(client, auth_token):
@@ -144,10 +143,10 @@ async def test_arena_assignments_are_serialised(repo, monkeypatch):
     second = await _event(repo, ["b"])
     real = repo.get_open_events
 
-    async def slow_open_events():
+    async def slow_open_events(owner=None):
         # Yield between the clash check's read and its write so that, without
         # the lock, both assignments would read an empty floor.
-        events = await real()
+        events = await real(owner)
         await asyncio.sleep(0.01)
         return events
 
@@ -158,14 +157,14 @@ async def test_arena_assignments_are_serialised(repo, monkeypatch):
         return_exceptions=True,
     )
     assert sum(isinstance(r, ArenaOccupiedError) for r in results) == 1
-    assert await redis.acquire_lock(ARENA_LOCK_KEY, 1) is not None  # released
+    assert await redis.acquire_lock(f"{ARENA_LOCK_KEY}:coach", 1) is not None  # released
 
 
 async def test_arena_assignment_waits_then_gives_up_when_lock_is_held(repo, monkeypatch):
     monkeypatch.setattr("app.services.lanes.ARENA_LOCK_WAIT_SECONDS", 0.1)
     redis = FakeRedisClient()
     event = await _event(repo, ["a"])
-    assert await redis.acquire_lock(ARENA_LOCK_KEY, 30)
+    assert await redis.acquire_lock(f"{ARENA_LOCK_KEY}:coach", 30)  # coach's floor
     with pytest.raises(ConflictError, match="in progress"):
         await assign_event_arenas(repo, redis, event, ["blue"])
     assert (await repo.get_event(event.event_id)).arena_ids == []

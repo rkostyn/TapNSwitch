@@ -17,7 +17,8 @@ class MatchRepository:
     async def _collection(self):
         return await self.mongo_client.get_collection(DB_NAME, "matches")
 
-    async def create_match(self, match_create: MatchCreate) -> Match:
+    async def create_match(self, match_create: MatchCreate, owner: str | None = None) -> Match:
+        """A single match. One outside any event is stored with its ``owner``."""
         collection = await self._collection()
         doc = new_match_document(
             event_id=match_create.event_id,
@@ -27,6 +28,8 @@ class MatchRepository:
             match_type=match_create.match_type,
             rounds_per_match=match_create.rounds_per_match,
         )
+        if not match_create.event_id and owner:
+            doc["owner"] = owner
         await collection.insert_one(doc)
         logger.info("Match created: %s (event=%s seq=%d)", doc["match_id"], match_create.event_id, match_create.sequence)
         return Match(**doc)
@@ -147,6 +150,10 @@ class MatchRepository:
         if doc:
             logger.info("Match %s rounds_per_match set to %d", match_id, rounds_per_match)
         return Match(**doc) if doc else None
+
+    async def set_lane(self, match_id: str, lane_id: str | None) -> None:
+        collection = await self._collection()
+        await collection.update_one({"match_id": match_id}, {"$set": {"arena_id": lane_id}})
 
     async def set_winner(self, match_id: str, winner_id: str | None) -> Match | None:
         collection = await self._collection()

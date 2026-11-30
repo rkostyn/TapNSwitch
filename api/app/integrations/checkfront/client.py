@@ -41,6 +41,18 @@ class CheckfrontApiClient:
             client_ip=settings.checkfront_api_client_ip,
         )
 
+    @classmethod
+    def from_account(cls, account) -> "CheckfrontApiClient | None":
+        """A client for a ``CheckfrontAccount``, or None without API credentials."""
+        if not account or not account.api_configured:
+            return None
+        return cls(
+            base_url=account.api_url,
+            api_key=account.api_key,
+            api_secret=account.api_secret,
+            client_ip=get_settings().checkfront_api_client_ip,
+        )
+
     def _headers(self) -> dict[str, str]:
         return {
             "Accept": "application/json",

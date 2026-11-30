@@ -1,6 +1,6 @@
 <script setup lang="ts">
   import { computed } from 'vue'
-  import type { TvRoundRow, TvThrow } from '../displaySync'
+  import type { TvRoundRow, TvThrow } from '../tvSnapshot'
 
   const props = withDefaults(defineProps<{
     leftName?: string

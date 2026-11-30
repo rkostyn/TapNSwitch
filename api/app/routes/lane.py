@@ -22,24 +22,25 @@ async def get_venue():
 
 @router.get("/lanes", response_model=LaneBoard)
 async def get_lane_board(
-    _: str = Depends(get_current_user),
+    current_user: str = Depends(get_current_user),
     mongo_client: MongoClient = Depends(get_mongo_client),
 ):
+    """The caller's floor."""
     repo = EventRepository(mongo_client)
-    return await build_lane_board(repo)
+    return await build_lane_board(repo, current_user)
 
 
 @router.put("/event/{event_id}/arenas", response_model=Event)
 async def set_event_arenas(
     event_id: str,
     body: ArenaAssign,
-    _: str = Depends(get_current_user),
+    current_user: str = Depends(get_current_user),
     mongo_client: MongoClient = Depends(get_mongo_client),
     redis_client: RedisClient = Depends(get_redis_client),
 ):
     repo = EventRepository(mongo_client)
     event = await repo.get_event(event_id)
-    if not event:
+    if not event or event.owner != current_user:
         raise HTTPException(status_code=404, detail="Event not found")
     if event.is_finished:
         raise HTTPException(status_code=423, detail="Event is finished")

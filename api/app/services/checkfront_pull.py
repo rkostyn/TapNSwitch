@@ -24,14 +24,18 @@ async def pull_checkfront_bookings(
     *,
     client: CheckfrontApiClient | None = None,
     start_date: str = "today",
+    account=None,
 ) -> CheckfrontPullResult:
-    api = client or CheckfrontApiClient.from_env()
+    """Import ``account``'s bookings onto its owner's floor. Without an account
+    (tests, legacy) the environment credentials and field keys are used."""
+    api = client or (CheckfrontApiClient.from_account(account) if account else CheckfrontApiClient.from_env())
     if api is None:
         raise CheckfrontApiError("Checkfront API credentials are not configured")
 
     result = CheckfrontPullResult()
     settings = get_settings()
-    player_field_keys = settings.player_field_key_list
+    owner = account.owner if account else None
+    player_field_keys = (account.player_field_keys if account else None) or settings.player_field_key_list
     fetch_detail = settings.checkfront_pull_fetch_detail
 
     try:
@@ -75,7 +79,7 @@ async def pull_checkfront_bookings(
             continue
 
         try:
-            event = await sync_checkfront_booking(repo, booking)
+            event = await sync_checkfront_booking(repo, booking, owner)
         except Exception:
             logger.exception("Failed to sync Checkfront booking %s", booking.code)
             result.failed += 1

@@ -8,7 +8,9 @@ from app.models.throw import ThrowsGet
 from app.repositories.event_repository import EventRepository
 from app.repositories.match_repository import MatchRepository
 from app.repositories.throw_repository import ThrowRepository
+from app.routes.guards import event_guard, match_guard
 from app.services import cascade
+from app.services.access import owned_event
 from app.services.event_stages import get_open_event
 from app.services.match_guards import get_match_or_404
 from app.services.match_results import update_match_winner
@@ -27,14 +29,15 @@ async def create_match(
 ):
     logger.info("Creating match for event %s", body.event_id)
     if body.event_id:
+        await owned_event(mongo_client, body.event_id, current_user)
         event = await get_open_event(EventRepository(mongo_client), body.event_id)
         if event.is_locked and event.locked_by != current_user:
             raise HTTPException(status_code=423, detail="Event is locked by another user")
     repo = MatchRepository(mongo_client)
-    return await repo.create_match(body)
+    return await repo.create_match(body, owner=current_user)
 
 
-@router.get("/event/{event_id}", response_model=list[Match], dependencies=[Depends(rate_limit(60))])
+@router.get("/event/{event_id}", response_model=list[Match], dependencies=[Depends(event_guard), Depends(rate_limit(60))])
 async def get_matches_by_event(
     event_id: str,
     mongo_client: MongoClient = Depends(get_mongo_client),
@@ -44,7 +47,7 @@ async def get_matches_by_event(
     return await repo.get_matches_by_event(event_id)
 
 
-@router.get("/{match_id}", response_model=Match, dependencies=[Depends(rate_limit(60))])
+@router.get("/{match_id}", response_model=Match, dependencies=[Depends(match_guard), Depends(rate_limit(60))])
 async def get_match(
     match_id: str,
     mongo_client: MongoClient = Depends(get_mongo_client),
@@ -57,7 +60,7 @@ async def get_match(
     return result
 
 
-@router.delete("/{match_id}", status_code=204)
+@router.delete("/{match_id}", status_code=204, dependencies=[Depends(match_guard)])
 async def delete_match(
     match_id: str,
     current_user: str = Depends(get_current_user),
@@ -67,7 +70,7 @@ async def delete_match(
         raise HTTPException(status_code=404, detail="Match not found")
 
 
-@router.post("/{match_id}/finish", response_model=Match)
+@router.post("/{match_id}/finish", response_model=Match, dependencies=[Depends(match_guard)])
 async def finish_match(
     match_id: str,
     current_user: str = Depends(get_current_user),
@@ -80,7 +83,10 @@ async def finish_match(
 
     throw_repo = ThrowRepository(mongo_client)
     throws = await throw_repo.get_throws_by_criteria(ThrowsGet(match_id=match_id))
-    winner = compute_match_winner(existing.player_1_id, existing.player_2_id, throws)
+    event = await EventRepository(mongo_client).get_event(existing.event_id) if existing.event_id else None
+    winner = compute_match_winner(
+        existing.player_1_id, existing.player_2_id, throws, event.tiebreakers if event else True,
+    )
     if existing.match_type == "bracket" and winner is None:
         raise HTTPException(status_code=409, detail="Match is tied — adjust scoring before finishing")
 
@@ -91,7 +97,7 @@ async def finish_match(
     return await repo.get_match(match_id)
 
 
-@router.post("/{match_id}/reopen", response_model=Match)
+@router.post("/{match_id}/reopen", response_model=Match, dependencies=[Depends(match_guard)])
 async def reopen_match(
     match_id: str,
     current_user: str = Depends(get_current_user),
@@ -107,7 +113,7 @@ async def reopen_match(
     return result
 
 
-@router.patch("/{match_id}/rounds", response_model=Match)
+@router.patch("/{match_id}/rounds", response_model=Match, dependencies=[Depends(match_guard)])
 async def update_match_rounds(
     match_id: str,
     body: MatchRoundsUpdate,
@@ -121,7 +127,7 @@ async def update_match_rounds(
     return await repo.update_rounds_per_match(match_id, body.rounds_per_match)
 
 
-@router.post("/{match_id}/lock", response_model=Match)
+@router.post("/{match_id}/lock", response_model=Match, dependencies=[Depends(match_guard)])
 async def lock_match(
     match_id: str,
     force: bool = False,
@@ -149,7 +155,7 @@ async def lock_match(
     return result
 
 
-@router.post("/{match_id}/unlock", response_model=Match)
+@router.post("/{match_id}/unlock", response_model=Match, dependencies=[Depends(match_guard)])
 async def unlock_match(
     match_id: str,
     current_user: str = Depends(get_current_user),

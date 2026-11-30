@@ -1,4 +1,7 @@
-"""Baltimore Urban Axes floor layout.
+"""The default floor layout (Baltimore Urban Axes). Each venue account starts
+from it and edits its own copy (``app.services.floors``).
+
+Baltimore Urban Axes floor layout.
 
 Keep this boring on purpose. The building has 6 colored arenas. Each arena
 has 2 lanes so two people can throw at the same time during a match.
@@ -12,6 +15,8 @@ Baltimore books: 4–6, 7–10, and 11–20 throwers.
 """
 
 from dataclasses import dataclass
+
+from app.models.floor import Floor, FloorArena, FloorLane
 
 
 @dataclass(frozen=True)
@@ -56,50 +61,39 @@ def suggested_arena_count(player_count: int) -> int:
     return min(6, (size + 5) // 6)
 
 
+def default_floor(owner: str | None = None) -> Floor:
+    """The Baltimore layout every new venue account starts from."""
+    return Floor(
+        owner=owner,
+        arenas=[
+            FloorArena(
+                arena_id=arena.arena_id,
+                name=arena.name,
+                color=arena.color,
+                text_color=arena.text_color,
+                lanes=[FloorLane(lane_id=lane.lane_id, label=lane.label) for lane in arena.lanes],
+            )
+            for arena in ARENAS
+        ],
+    )
+
+
+_DEFAULT = default_floor()
+
+
 def guess_arena_ids(*texts: str) -> list[str]:
-    """If Checkfront's item name mentions a color, hint that arena."""
-    blob = " ".join(text or "" for text in texts).casefold()
-    found: list[str] = []
-    for arena in ARENAS:
-        if arena.arena_id in blob and arena.arena_id not in found:
-            found.append(arena.arena_id)
-    return found
+    """If Checkfront's item name mentions a color, hint that arena (default layout)."""
+    return _DEFAULT.guess(*texts)
 
 
 def lanes_for_arena_ids(arena_ids: list[str]) -> list[str]:
-    """Expand occupied colors into the 2 physical lanes in each arena."""
-    lanes: list[str] = []
-    for raw in arena_ids or []:
-        arena = ARENA_BY_ID.get((raw or "").strip().casefold())
-        if not arena:
-            continue
-        lanes.extend(lane.lane_id for lane in arena.lanes)
-    return lanes
+    """Expand occupied colors into their lanes (default layout)."""
+    return _DEFAULT.lanes_for(arena_ids)
 
 
 def lane_label(lane_id: str | None) -> str:
-    if not lane_id:
-        return ""
-    arena_id = lane_id.rsplit("-", 1)[0]
-    arena = ARENA_BY_ID.get(arena_id)
-    if not arena:
-        return lane_id
-    lane = next((item for item in arena.lanes if item.lane_id == lane_id), None)
-    return f"{arena.name} · {lane.label}" if lane else lane_id
+    return _DEFAULT.lane_label(lane_id)
 
 
 def normalize_arena_ids(arena_ids: list[str]) -> list[str]:
-    seen: list[str] = []
-    unknown: list[str] = []
-    for raw in arena_ids:
-        arena_id = (raw or "").strip().casefold()
-        if not arena_id:
-            continue
-        if arena_id not in ARENA_IDS:
-            unknown.append(raw)
-            continue
-        if arena_id not in seen:
-            seen.append(arena_id)
-    if unknown:
-        raise ValueError(f"Unknown arena: {', '.join(unknown)}")
-    return seen
+    return _DEFAULT.normalize(arena_ids)

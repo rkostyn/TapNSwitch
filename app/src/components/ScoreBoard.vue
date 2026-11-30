@@ -1,12 +1,12 @@
 <script setup lang="ts">
   import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
   import UrbanScore from './UrbanScore.vue'
-  import { arenaLabel } from '../venue'
   import type { MatchContext } from '../match'
   import { roundTotal, type PlayerSide, type ScorePayload } from '../scoring/rules'
   import { useMatchSync } from '../composables/useMatchSync'
   import { useMatchScoring } from '../composables/useMatchScoring'
   import { useTvPublisher } from '../composables/useTvPublisher'
+  import { useLaneNext } from '../composables/useLaneNext'
 
   const props = defineProps<{
     player1Name: string
@@ -53,7 +53,10 @@
     reset,
   } = scoring
 
-  useTvPublisher(props, scoring, sync)
+  // The match goes to this lane's TV; the strip shows who is next on it
+  const { lane } = useTvPublisher(props, scoring, sync)
+  // Who is up next on this lane: shown in place of "Match in Progress" / "Waiting for …"
+  const nextUp = useLaneNext(lane, sync.matchId)
 
   // Narrow layouts show one player's pad at a time; the scores panel is always visible
   const activeTab = ref<'p1' | 'p2'>('p1')
@@ -126,13 +129,8 @@
 
 <template>
   <div class="scoreboard-root">
-    <div class="round-bar">
-      <span v-if="matchContext" class="event-banner">
-        {{ matchContext.eventName }}
-        <span v-if="matchContext.arenaIds?.length" class="event-arenas">{{ arenaLabel(matchContext.arenaIds) }}</span>
-      </span>
-      <span v-if="matchContext?.arenaLabel" class="lane-banner">{{ matchContext.arenaLabel }}</span>
-      <span v-if="syncError" class="sync-error">{{ syncError }}</span>
+    <div v-if="syncError" class="round-bar">
+      <span class="sync-error">{{ syncError }}</span>
     </div>
 
     <div class="tab-bar">
@@ -232,11 +230,20 @@
           <button v-else-if="roundComplete && !gameOver && !matchContext?.isFinished" class="next-round-btn" @click="nextRound">
             Round {{ currentRound }} complete — Start Round {{ currentRound + 1 }}
           </button>
+          <!-- An event match ends here too, in the Next Round button's place (hidden while drawn: the tie breaker comes first) -->
+          <button
+            v-else-if="gameOver && matchContext && !matchContext.isFinished && !tieUnresolved"
+            class="next-round-btn"
+            :disabled="finishing"
+            @click="finishEventMatch"
+          >{{ finishing ? 'Finishing…' : gameWinner ? 'Finish Match' : 'Finish Match — Drawn' }}</button>
           <button v-else-if="gameOver && !matchContext && !tieUnresolved" class="new-game-btn" @click="emit('requestConfig')">
             {{ gameWinner ? `${gameWinner} wins — New Game` : 'New Game' }}
           </button>
-          <span v-else-if="!matchContext?.isFinished && !gameOver && !roundComplete" class="match-in-progress">
-            <template v-if="player1Disabled">Waiting for {{ player2Name }}</template>
+          <!-- Who is up next on this lane when there is someone; otherwise whose throw it is -->
+          <span v-else-if="!matchContext?.isFinished && !gameOver && !roundComplete" class="match-in-progress" :class="{ 'next-up': nextUp }">
+            <template v-if="nextUp">Next: {{ nextUp.player1 }} vs {{ nextUp.player2 }}</template>
+            <template v-else-if="player1Disabled">Waiting for {{ player2Name }}</template>
             <template v-else-if="player2Disabled">Waiting for {{ player1Name }}</template>
             <template v-else>Match in Progress</template>
           </span>
@@ -252,9 +259,6 @@
     <div class="results-section">
       <button v-if="matchContext?.isFinished" class="new-game-btn" @click="backToEvent">
         Done Editing — Back to Event
-      </button>
-      <button v-else-if="gameOver && matchContext" class="next-round-btn" :disabled="finishing || tieUnresolved" @click="finishEventMatch">
-        {{ finishing ? 'Finishing…' : tieUnresolved ? 'Drawn — settle the tie breaker first' : 'Finish Match' }}
       </button>
       <div class="results-table-wrap">
         <table class="results-table">
@@ -329,27 +333,24 @@
   margin-top: 40px;
   margin-bottom: 20px;
   min-height: 76px;
+  min-width: 0;
+  max-width: 100%;
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
+  gap: 10px;
+  text-align: center;
 }
 
-.scoreboard-status-slot .match-in-progress {
-  padding: 0;
-}
 
-.event-banner {
-  font-size: 0.8rem;
-  font-weight: bold;
-  text-transform: uppercase;
-  letter-spacing: 2px;
-  color: #34d399;
-}
-
-.event-arenas {
-  margin-left: 8px;
+.scoreboard-status-slot .match-in-progress.next-up {
   color: #fbbf24;
-  letter-spacing: 1px;
+  overflow-wrap: anywhere;
+}
+
+.match-in-progress {
+  padding: 0;
 }
 
 .lane-banner {

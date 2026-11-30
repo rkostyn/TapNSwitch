@@ -58,3 +58,16 @@ describe('match labels', () => {
     expect(matchStatus(match(1, 'a', 'b'))).toBe('open')
   })
 })
+
+describe('names from the roster', () => {
+  const roster = [{ player_id: 'id-1', name: 'Alice', status: 'active' as const }]
+
+  it('shows the current name for a player id', () => {
+    expect(displayPlayer('id-1', roster)).toBe('Alice')
+  })
+
+  it('falls back to the id for events stored with names as ids', () => {
+    expect(displayPlayer('Bob', roster)).toBe('Bob')
+  })
+})
+

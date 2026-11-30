@@ -73,11 +73,11 @@ def test_finished_match_winner_recomputed_on_edit(client, auth_token):
     submit("player_1", 5)
     submit("player_2", 1)
     client.post(f"/match/{match_id}/finish", headers=auth_headers(auth_token))
-    assert client.get(f"/match/{match_id}").json()["winner_id"] == "player_1"
+    assert client.get(f"/match/{match_id}", headers={"Authorization": f"Bearer {auth_token}"}).json()["winner_id"] == "player_1"
 
     # A post-finish correction flips the round — winner updates automatically
     submit("player_2", 7)
-    assert client.get(f"/match/{match_id}").json()["winner_id"] == "player_2"
+    assert client.get(f"/match/{match_id}", headers={"Authorization": f"Bearer {auth_token}"}).json()["winner_id"] == "player_2"
 
 
 def test_delete_throw_recomputes_finished_winner(client, auth_token):
@@ -93,10 +93,10 @@ def test_delete_throw_recomputes_finished_winner(client, auth_token):
     submit("player_1", 3)
     submit("player_2", 4)
     client.post(f"/match/{match_id}/finish", headers=auth_headers(auth_token))
-    assert client.get(f"/match/{match_id}").json()["winner_id"] == "player_1"
+    assert client.get(f"/match/{match_id}", headers={"Authorization": f"Bearer {auth_token}"}).json()["winner_id"] == "player_1"
 
     client.delete(f"/throw/{winning_throw}", headers=auth_headers(auth_token))
-    assert client.get(f"/match/{match_id}").json()["winner_id"] == "player_2"
+    assert client.get(f"/match/{match_id}", headers={"Authorization": f"Bearer {auth_token}"}).json()["winner_id"] == "player_2"
 
 
 def test_submit_throw_to_locked_match_by_owner(client, auth_token):
@@ -130,7 +130,7 @@ def test_get_throw_by_id(client, auth_token):
     _, match_id = make_match(client, auth_token)
     round_id = make_round(client, auth_token, match_id)
     throw_id = client.post("/throw/submit", json=make_throw_payload(match_id, round_id), headers=auth_headers(auth_token)).json()["throw_id"]
-    response = client.get(f"/throw/{throw_id}")
+    response = client.get(f"/throw/{throw_id}", headers={"Authorization": f"Bearer {auth_token}"})
     assert response.status_code == 200
     assert response.json()["throw_id"] == throw_id
 
@@ -141,7 +141,7 @@ def test_search_throws_by_player(client, auth_token):
     player_id = "search_test_player_functional"
     payload = {**make_throw_payload(match_id, round_id), "player_id": player_id}
     client.post("/throw/submit", json=payload, headers=auth_headers(auth_token))
-    response = client.get("/throw/search", params={"player_id": player_id})
+    response = client.get("/throw/search", params={"match_id": match_id, "player_id": player_id}, headers={"Authorization": f"Bearer {auth_token}"})
     assert response.status_code == 200
     data = response.json()
     assert len(data) >= 1
@@ -152,21 +152,20 @@ def test_search_throws_by_match(client, auth_token):
     _, match_id = make_match(client, auth_token)
     round_id = make_round(client, auth_token, match_id)
     client.post("/throw/submit", json=make_throw_payload(match_id, round_id), headers=auth_headers(auth_token))
-    response = client.get("/throw/search", params={"match_id": match_id})
+    response = client.get("/throw/search", params={"match_id": match_id}, headers={"Authorization": f"Bearer {auth_token}"})
     assert response.status_code == 200
     data = response.json()
     assert len(data) >= 1
     assert all(t["match_id"] == match_id for t in data)
 
 
-def test_search_throws_no_results(client):
-    response = client.get("/throw/search", params={"player_id": "player-that-never-threw"})
-    assert response.status_code == 200
-    assert response.json() == []
+def test_search_throws_needs_a_match_round_or_event(client, auth_token):
+    response = client.get("/throw/search", params={"player_id": "player-that-never-threw"}, headers={"Authorization": f"Bearer {auth_token}"})
+    assert response.status_code == 400
 
 
-def test_get_throw_not_found(client):
-    response = client.get("/throw/nonexistent-throw-id")
+def test_get_throw_not_found(client, auth_token):
+    response = client.get("/throw/nonexistent-throw-id", headers={"Authorization": f"Bearer {auth_token}"})
     assert response.status_code == 404
 
 
@@ -176,7 +175,7 @@ def test_delete_throw(client, auth_token):
     throw_id = client.post("/throw/submit", json=make_throw_payload(match_id, round_id), headers=auth_headers(auth_token)).json()["throw_id"]
     response = client.delete(f"/throw/{throw_id}", headers=auth_headers(auth_token))
     assert response.status_code == 204
-    assert client.get(f"/throw/{throw_id}").status_code == 404
+    assert client.get(f"/throw/{throw_id}", headers={"Authorization": f"Bearer {auth_token}"}).status_code == 404
 
 
 def test_delete_throw_not_found(client, auth_token):
@@ -228,5 +227,5 @@ def test_submit_throw_ignores_client_timestamp(client, auth_token):
     round_id = make_round(client, auth_token, match_id)
     payload = {**make_throw_payload(match_id, round_id), "timestamp": "2000-01-01T00:00:00"}
     throw_id = client.post("/throw/submit", json=payload, headers=auth_headers(auth_token)).json()["throw_id"]
-    throw = client.get(f"/throw/{throw_id}").json()
+    throw = client.get(f"/throw/{throw_id}", headers={"Authorization": f"Bearer {auth_token}"}).json()
     assert not throw["timestamp"].startswith("2000-")
