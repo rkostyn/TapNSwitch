@@ -56,6 +56,23 @@
   // Tapping a color that a group is on asks what to do, instead of taking it off
   const arenaMenu = ref<ArenaCard | null>(null)
 
+  async function removeFromArena(arena: ArenaCard) {
+    const group = arena.group
+    if (!group || !window.confirm(`Take ${groupTitle(group)} off ${arena.name}?`)) return
+    arenaMenu.value = null
+    busy.value = true
+    error.value = ''
+    try {
+      await assignEventArenas(group.event_id, (group.arena_ids ?? []).filter(id => id !== arena.arena_id))
+      await load()
+    } catch (e) {
+      console.error(`Failed to take event ${group.event_id} off arena ${arena.arena_id}`, e)
+      error.value = apiErrorMessage(e, 'Could not take the group off that color.')
+    } finally {
+      busy.value = false
+    }
+  }
+
   // Each lane's TV link, from the account's floor
   const laneUuids = ref<Record<string, string>>({})
   async function loadLaneLinks() {
@@ -139,10 +156,12 @@
       return
     }
 
-    // A free color: put the selected group on it as well
+    // A free color: put the selected group on it as well; with no group
+    // selected, show the color (nothing scheduled, and its lane TVs)
     const group = selected.value
     if (!group) {
-      error.value = 'Pick a waiting group, then tap a color.'
+      error.value = ''
+      arenaMenu.value = arena
       return
     }
     const nextIds = [...(group.arena_ids ?? []), arena.arena_id]
@@ -269,11 +288,14 @@
     </div>
 
     <!-- A color with a group on it: what to do -->
-    <div v-if="arenaMenu?.group" class="modal-overlay arena-menu-overlay" @click.self="arenaMenu = null">
+    <div v-if="arenaMenu" class="modal-overlay arena-menu-overlay" @click.self="arenaMenu = null">
       <div class="modal arena-menu" role="dialog" aria-labelledby="arena-menu-title">
         <h3 id="arena-menu-title" class="modal-title">{{ arenaMenu.name }}</h3>
-        <p class="arena-menu-group">{{ groupTitle(arenaMenu.group) }} · {{ arenaMenu.group.players.length }} players</p>
-        <button class="modal-submit" :disabled="busy" @click="openGroup(arenaMenu.group); arenaMenu = null">Open Event</button>
+        <template v-if="arenaMenu.group">
+          <p class="arena-menu-group">{{ groupTitle(arenaMenu.group) }} · {{ arenaMenu.group.players.length }} players</p>
+          <button class="modal-submit" :disabled="busy" @click="openGroup(arenaMenu.group!); arenaMenu = null">Open Event</button>
+        </template>
+        <p v-else class="arena-menu-group">No events scheduled</p>
         <div class="arena-menu-lanes">
           <span class="arena-menu-label">Lanes</span>
           <a
@@ -284,8 +306,14 @@
             :aria-disabled="!laneUuids[lane.lane_id]"
             target="_blank"
             rel="noopener"
-          >{{ arenaMenu.name }} · {{ lane.label }} TV</a>
+          >{{ lane.label }} TV</a>
         </div>
+        <button
+          v-if="arenaMenu.group"
+          class="modal-cancel remove-btn"
+          :disabled="busy"
+          @click="removeFromArena(arenaMenu)"
+        >Remove from {{ arenaMenu.name }}</button>
         <button class="modal-cancel" :disabled="busy" @click="arenaMenu = null">Cancel</button>
       </div>
     </div>
@@ -318,14 +346,22 @@
 .arena-menu-lanes { display: flex; flex-direction: column; gap: 6px; }
 .arena-menu-label { font-size: 0.75rem; font-weight: bold; text-transform: uppercase; letter-spacing: 1px; color: var(--color-muted); }
 
+/* The same size as Open Event and Cancel */
 .lane-link {
+  box-sizing: border-box;
   display: flex;
   align-items: center;
   justify-content: center;
+  width: 100%;
   min-height: var(--touch-min);
-  font-size: 0.9rem;
+  padding: 10px 18px;
+  font-size: 0.95rem;
+  font-weight: bold;
+  border-radius: var(--radius-sm);
   text-decoration: none;
 }
+
+.arena-menu .remove-btn { color: #f87171; }
 
 .lane-link[aria-disabled="true"] { opacity: 0.5; pointer-events: none; }
 

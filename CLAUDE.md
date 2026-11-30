@@ -103,9 +103,10 @@ Baltimore floor (keep this simple):
   - Group size hints how many arenas they need: 1–6 → 1, 7–10 → 2, 11–20 → 3
   - If Checkfront's item name mentions a color, that color is suggested
   - Closing an event frees its colors so the next group can use them
+  - The Events list shows about 5 events, then scrolls.
   - The Lanes waiting list is searchable and scrolls after 5 groups; the selected group stays in it until another is picked. Arena cards keep one size.
   - A group on a color shows as a card inside that color, with a link to open the event.
-  - Tapping a color with a group on it offers: open the event, or open one of that color's lane TVs. Groups aren't taken off colors from Lanes (closing the event frees them).
+  - Tapping a color shows its lane TV links; with a group on it, also Open Event and Remove from the color; with none (and no group selected), "No events scheduled".
 
 For tournament events the default match style is Swiss (see Tournament below).
 

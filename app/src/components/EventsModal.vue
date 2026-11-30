@@ -585,7 +585,11 @@
   padding: 12px 0;
 }
 
+/* About five events, then it scrolls */
 .event-list {
+  max-height: 340px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   list-style: none;
   margin: 0;
   padding: 0;
