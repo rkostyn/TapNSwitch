@@ -1,6 +1,7 @@
 <script setup lang="ts">
   import { ref, computed, onMounted } from 'vue'
-  import { getLaneBoard, assignEventArenas, apiErrorMessage, type ArenaCard, type LaneBoard, type LaneGroup } from '../api'
+  import { getFloor, getLaneBoard, assignEventArenas, apiErrorMessage, type ArenaCard, type LaneBoard, type LaneGroup } from '../api'
+  import { tvUrl } from '../displayRoute'
   import { arenaLabel } from '../venue'
   import { eventTypeOf } from '../eventType'
 
@@ -55,29 +56,14 @@
   // Tapping a color that a group is on asks what to do, instead of taking it off
   const arenaMenu = ref<ArenaCard | null>(null)
 
-  async function removeFromArena(arena: ArenaCard) {
-    const group = arena.group
-    arenaMenu.value = null
-    if (!group) return
-    busy.value = true
-    error.value = ''
+  // Each lane's TV link, from the account's floor
+  const laneUuids = ref<Record<string, string>>({})
+  async function loadLaneLinks() {
     try {
-      await assignEventArenas(group.event_id, (group.arena_ids ?? []).filter(id => id !== arena.arena_id))
-      if (selectedId.value === group.event_id) selectedId.value = ''
-      await load()
+      const floor = await getFloor()
+      laneUuids.value = Object.fromEntries(floor.arenas.flatMap(a => a.lanes.map(l => [l.lane_id, l.lane_uuid])))
     } catch (e) {
-      console.error(`Failed to take event ${group.event_id} off arena ${arena.arena_id}`, e)
-      error.value = apiErrorMessage(e, 'Could not take the group off that color.')
-    } finally {
-      busy.value = false
-    }
-  }
-
-  function addAnotherColor(arena: ArenaCard) {
-    arenaMenu.value = null
-    if (arena.group) {
-      selectedId.value = arena.group.event_id
-      error.value = ''
+      console.warn('Could not load the lane TV links', e)
     }
   }
 
@@ -132,7 +118,10 @@
     }
   }
 
-  onMounted(load)
+  onMounted(() => {
+    void load()
+    void loadLaneLinks()
+  })
 
   function selectGroup(group: LaneGroup) {
     selectedId.value = selectedId.value === group.event_id ? '' : group.event_id
@@ -285,8 +274,18 @@
         <h3 id="arena-menu-title" class="modal-title">{{ arenaMenu.name }}</h3>
         <p class="arena-menu-group">{{ groupTitle(arenaMenu.group) }} · {{ arenaMenu.group.players.length }} players</p>
         <button class="modal-submit" :disabled="busy" @click="openGroup(arenaMenu.group); arenaMenu = null">Open Event</button>
-        <button class="outline-pill-btn" :disabled="busy" @click="addAnotherColor(arenaMenu)">Add Another Color</button>
-        <button class="outline-pill-btn danger" :disabled="busy" @click="removeFromArena(arenaMenu)">Remove from {{ arenaMenu.name }}</button>
+        <div class="arena-menu-lanes">
+          <span class="arena-menu-label">Lanes</span>
+          <a
+            v-for="lane in arenaMenu.lanes"
+            :key="lane.lane_id"
+            class="outline-pill-btn lane-link"
+            :href="laneUuids[lane.lane_id] ? tvUrl(laneUuids[lane.lane_id]!) : undefined"
+            :aria-disabled="!laneUuids[lane.lane_id]"
+            target="_blank"
+            rel="noopener"
+          >{{ arenaMenu.name }} · {{ lane.label }} TV</a>
+        </div>
         <button class="modal-cancel" :disabled="busy" @click="arenaMenu = null">Cancel</button>
       </div>
     </div>
@@ -316,7 +315,19 @@
   color: var(--color-muted);
 }
 
-.arena-menu .danger { color: #f87171; border-color: #f87171; }
+.arena-menu-lanes { display: flex; flex-direction: column; gap: 6px; }
+.arena-menu-label { font-size: 0.75rem; font-weight: bold; text-transform: uppercase; letter-spacing: 1px; color: var(--color-muted); }
+
+.lane-link {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--touch-min);
+  font-size: 0.9rem;
+  text-decoration: none;
+}
+
+.lane-link[aria-disabled="true"] { opacity: 0.5; pointer-events: none; }
 
 .lanes-modal {
   width: min(980px, 96vw);

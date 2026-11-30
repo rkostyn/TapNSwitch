@@ -148,7 +148,15 @@
   <TvLaneView v-if="displayRoute.kind === 'tv'" :laneUuid="displayRoute.laneUuid" />
   <TournamentBoard v-else-if="displayRoute.kind === 'board'" :eventId="displayRoute.eventId" />
   <div v-else class="page">
-    <AppHeader :title="matchContext?.eventName ?? ''" :titleEventId="matchContext?.eventId ?? null" @openConfig="openConfig" @selectMatch="onSelectMatch" @selectGroup="onSelectGroup" @rosterChanged="onRosterChanged" />
+    <AppHeader
+      :title="matchContext?.eventName ?? ''"
+      :titleEventId="matchContext?.eventId ?? null"
+      :titleLane="laneLabel(matchContext?.laneId)"
+      @openConfig="openConfig"
+      @selectMatch="onSelectMatch"
+      @selectGroup="onSelectGroup"
+      @rosterChanged="onRosterChanged"
+    />
 
     <div class="content">
       <ScoreBoard

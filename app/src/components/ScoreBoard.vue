@@ -1,12 +1,12 @@
 <script setup lang="ts">
   import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
   import UrbanScore from './UrbanScore.vue'
-  import LaneNext from './LaneNext.vue'
   import type { MatchContext } from '../match'
   import { roundTotal, type PlayerSide, type ScorePayload } from '../scoring/rules'
   import { useMatchSync } from '../composables/useMatchSync'
   import { useMatchScoring } from '../composables/useMatchScoring'
   import { useTvPublisher } from '../composables/useTvPublisher'
+  import { useLaneNext } from '../composables/useLaneNext'
 
   const props = defineProps<{
     player1Name: string
@@ -55,6 +55,8 @@
 
   // The match goes to this lane's TV; the strip shows who is next on it
   const { lane } = useTvPublisher(props, scoring, sync)
+  // Who is up next on this lane: shown in place of "Match in Progress" / "Waiting for …"
+  const nextUp = useLaneNext(lane, sync.matchId)
 
   // Narrow layouts show one player's pad at a time; the scores panel is always visible
   const activeTab = ref<'p1' | 'p2'>('p1')
@@ -238,15 +240,13 @@
           <button v-else-if="gameOver && !matchContext && !tieUnresolved" class="new-game-btn" @click="emit('requestConfig')">
             {{ gameWinner ? `${gameWinner} wins — New Game` : 'New Game' }}
           </button>
-          <span v-else-if="!matchContext?.isFinished && !gameOver && !roundComplete" class="match-in-progress">
-            <template v-if="player1Disabled">Waiting for {{ player2Name }}</template>
+          <!-- Who is up next on this lane when there is someone; otherwise whose throw it is -->
+          <span v-else-if="!matchContext?.isFinished && !gameOver && !roundComplete" class="match-in-progress" :class="{ 'next-up': nextUp }">
+            <template v-if="nextUp">Next: {{ nextUp.player1 }} vs {{ nextUp.player2 }}</template>
+            <template v-else-if="player1Disabled">Waiting for {{ player2Name }}</template>
             <template v-else-if="player2Disabled">Waiting for {{ player1Name }}</template>
             <template v-else>Match in Progress</template>
           </span>
-          <!-- Lane and who is next: kept inside the scores cell (the event name is in the header) -->
-          <div v-if="lane" class="match-info">
-            <LaneNext :lane="lane" :matchId="sync.matchId.value" />
-          </div>
         </div>
       </div>
       </div>
@@ -343,18 +343,13 @@
   text-align: center;
 }
 
-/* Wraps rather than widening the cell */
-.match-info {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 6px;
-  max-width: 100%;
-  min-width: 0;
+
+.scoreboard-status-slot .match-in-progress.next-up {
+  color: #fbbf24;
   overflow-wrap: anywhere;
 }
 
-.scoreboard-status-slot .match-in-progress {
+.match-in-progress {
   padding: 0;
 }
 

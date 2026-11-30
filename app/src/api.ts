@@ -708,6 +708,12 @@ export interface CheckfrontSettings {
   webhook_key?: string | null
 }
 
+/** Change the signed-in account's password; other devices are signed out. Returns a fresh token. */
+export async function changePassword(currentPassword: string, newPassword: string): Promise<{ access_token: string; token_type: string; expires_in: number }> {
+  const { data } = await http.put('/account/password', { current_password: currentPassword, new_password: newPassword })
+  return data
+}
+
 export async function getCheckfrontSettings(): Promise<CheckfrontSettings> {
   const { data } = await http.get('/account/checkfront')
   return data

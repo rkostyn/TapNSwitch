@@ -211,6 +211,7 @@ Login and register expect `credentials` as a base64-encoded `username:password` 
 | `GET` | `/account` · `PUT` `/account` | Yes | The caller's settings: venue name, TV timeout (`tv_idle_minutes`, 0–1440) |
 | `GET` / `PUT` / `DELETE` | `/account/checkfront` | Yes | The caller's Checkfront settings (never the secret or webhook key), save them (a blank secret keeps the stored one; the webhook key is returned only when made), or remove them |
 | `POST` | `/account/checkfront/test` | Yes | Try the stored credentials: `{"ok", "bookings_today"}`; 409 without credentials, 502 if Checkfront refuses |
+| `PUT` | `/account/password` | Yes | Change the caller's password (`current_password`, `new_password` ≥ 8): 403 if the current one is wrong; signs out every other device and returns a fresh token |
 | `GET` | `/floor` | Yes | The caller's arenas and lanes, each lane with its TV link UUID |
 | `POST` | `/floor/arenas` | Yes | Add an arena: `{"name", "color": "#rrggbb", "lanes": 1-8}` |
 | `PATCH` / `DELETE` | `/floor/arenas/{arena_id}` | Yes | Rename / recolor, or remove an arena |

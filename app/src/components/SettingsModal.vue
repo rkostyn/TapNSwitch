@@ -6,6 +6,7 @@
     addArena,
     addLane,
     apiErrorMessage,
+    changePassword,
     clearCheckfrontSettings,
     getAccount,
     getCheckfrontSettings,
@@ -23,6 +24,7 @@
     type FloorLane,
   } from '../api'
   import { config } from '../config'
+  import { setCookie } from '../cookies'
   import { tvUrl } from '../displayRoute'
   import { setVenueArenas } from '../venue'
 
@@ -37,6 +39,27 @@
   const error = ref('')
   const saved = ref('')
   const copied = ref<string | null>(null)
+
+  // Password
+  const currentPassword = ref('')
+  const newPassword = ref('')
+  const confirmPassword = ref('')
+  const passwordResult = ref('')
+
+  function submitPassword() {
+    passwordResult.value = ''
+    if (newPassword.value.length < 8) { error.value = 'The new password needs at least 8 characters.'; return }
+    if (newPassword.value !== confirmPassword.value) { error.value = "The new passwords don't match."; return }
+    void run(async () => {
+      const token = await changePassword(currentPassword.value, newPassword.value)
+      // Other devices are signed out; this one carries on with the new token
+      setCookie('access_token', token.access_token, token.expires_in)
+      setCookie('token_type', token.token_type, token.expires_in)
+      setCookie('token_issued_at', String(Date.now()), token.expires_in)
+      currentPassword.value = newPassword.value = confirmPassword.value = ''
+      passwordResult.value = 'Password changed. Other devices have been signed out.'
+    }, 'Failed to change the password.')
+  }
 
   // Checkfront
   const checkfront = ref<CheckfrontSettings | null>(null)
@@ -231,6 +254,23 @@
           </section>
 
           <section class="section">
+            <h3 class="section-title">Password</h3>
+            <form class="password-form" @submit.prevent="submitPassword">
+              <label class="modal-label" for="pw-current">Current password</label>
+              <input id="pw-current" class="modal-input" type="password" v-model="currentPassword" autocomplete="current-password" :disabled="busy" />
+              <label class="modal-label" for="pw-new">New password</label>
+              <input id="pw-new" class="modal-input" type="password" v-model="newPassword" autocomplete="new-password" minlength="8" :disabled="busy" />
+              <label class="modal-label" for="pw-confirm">New password again</label>
+              <input id="pw-confirm" class="modal-input" type="password" v-model="confirmPassword" autocomplete="new-password" :disabled="busy" />
+              <div class="row">
+                <button class="modal-submit" type="submit" :disabled="busy || !currentPassword || !newPassword">Change Password</button>
+                <span v-if="passwordResult" class="saved">{{ passwordResult }}</span>
+              </div>
+              <p class="hint">Every other device signed in to this account is signed out.</p>
+            </form>
+          </section>
+
+          <section class="section">
             <h3 class="section-title">Checkfront</h3>
             <p class="hint">Bookings from this venue's Checkfront become groups. Leave Checkfront blank if the venue doesn't use it.</p>
             <p v-if="checkfront?.from_env" class="hint warn">Using the server's Checkfront settings. Saving here replaces them for this venue.</p>
@@ -355,6 +395,8 @@
 
 .hint { margin: 0; font-size: 0.8rem; color: var(--color-muted); line-height: 1.4; }
 .row { display: flex; align-items: center; gap: 10px; }
+.password-form { display: flex; flex-direction: column; gap: 8px; }
+
 .cf-actions {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));

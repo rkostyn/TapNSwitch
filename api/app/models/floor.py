@@ -101,6 +101,11 @@ class AccountUpdate(BaseModel):
     tv_idle_minutes: Optional[int] = Field(default=None, ge=0, le=1440)
 
 
+class PasswordChange(BaseModel):
+    current_password: str = Field(min_length=1, max_length=256)
+    new_password: str = Field(min_length=8, max_length=256)
+
+
 class CheckfrontSettings(BaseModel):
     """An account's Checkfront credentials as entered in Settings."""
     api_url: str = Field(default="", max_length=512)

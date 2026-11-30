@@ -2,10 +2,20 @@
 from fastapi import APIRouter, Depends, HTTPException
 
 from app.db.mongo import DB_NAME, MongoClient
-from app.dependencies import get_current_user, get_mongo_client
+from app.db.redis import RedisClient
+from app.dependencies import (
+    create_access_token,
+    get_current_user,
+    get_mongo_client,
+    get_redis_client,
+    rate_limit,
+    revoke_user_tokens,
+)
 from app.integrations.checkfront.client import CheckfrontApiError
-from app.models.floor import AccountUpdate, ArenaCreate, ArenaUpdate, CheckfrontSettings, Floor
+from app.models.auth import TokenResponse
+from app.models.floor import AccountUpdate, ArenaCreate, ArenaUpdate, CheckfrontSettings, Floor, PasswordChange
 from app.repositories.user_repository import UserRepository
+from app.routes.auth import TOKEN_TTL_SECONDS
 from app.services import checkfront_accounts, floors
 from app.services.lane_status import tv_idle_minutes
 
@@ -183,3 +193,26 @@ async def test_checkfront(
     except CheckfrontApiError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
     return {"ok": True, "bookings_today": count}
+
+
+# ---------------------------------------------------------------------------
+# The account's own password
+# ---------------------------------------------------------------------------
+
+@router.put("/account/password", response_model=TokenResponse, dependencies=[Depends(rate_limit(10, 60))])
+async def change_password(
+    body: PasswordChange,
+    current_user: str = Depends(get_current_user),
+    mongo_client: MongoClient = Depends(get_mongo_client),
+    redis_client: RedisClient = Depends(get_redis_client),
+):
+    """Change the caller's password. The current one must match (403). Every
+    other device is signed out; the reply is a fresh token for this one."""
+    repo = UserRepository(mongo_client)
+    doc = await repo.get_user_doc(current_user)
+    if not doc or not await repo.verify_user(doc["user_name"], body.current_password):
+        raise HTTPException(status_code=403, detail="The current password is wrong")
+    await repo.set_password(current_user, body.new_password)
+    await revoke_user_tokens(current_user, redis_client)
+    token = await create_access_token(subject=current_user, redis_client=redis_client, expires_seconds=TOKEN_TTL_SECONDS)
+    return TokenResponse(access_token=token, expires_in=TOKEN_TTL_SECONDS)

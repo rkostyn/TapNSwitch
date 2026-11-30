@@ -87,6 +87,8 @@ If a match selected is already selected by a different coach/ipad, a notice shou
     - It is helpful to know if the device you are on has the lock.  ( I just don't need to know the UUID ).
 If a user is playing an event match, when the match is complete show the events page instead of a new match.
 The event name in the header links back to the event. A refresh returns to the event or match that was on screen.
+While scoring an event match, the header shows the event name and the lane. The status line under the scores shows who is up next on the lane in place of "Match in Progress" / "Waiting for …"; those stay for casual games or when nothing is queued.
+Each user can change their own password under Settings (current password required); other devices are signed out.
 Finished matches show in green; opening one asks before editing it. A Swiss event lists only the round in play (earlier rounds are folded away).
 The bracket shows each match's lane, "Completed" for finished matches, the last 5 characters of a locking device's id, and "Final Match" for the last column.
 When an iPad picks its next match, favor the matches on its lane (the lane it last scored on).
@@ -103,7 +105,7 @@ Baltimore floor (keep this simple):
   - Closing an event frees its colors so the next group can use them
   - The Lanes waiting list is searchable and scrolls after 5 groups; the selected group stays in it until another is picked. Arena cards keep one size.
   - A group on a color shows as a card inside that color, with a link to open the event.
-  - Tapping a color with a group on it asks: open the event, add another color, or remove it from this color.
+  - Tapping a color with a group on it offers: open the event, or open one of that color's lane TVs. Groups aren't taken off colors from Lanes (closing the event frees them).
 
 For tournament events the default match style is Swiss (see Tournament below).
 

@@ -396,6 +396,7 @@
             </li>
           </ul>
           </template>
+          <div v-if="otherMatches.length || earlierMatches.length" class="more-row">
           <button
             v-if="otherMatches.length"
             class="outline-pill-btn more-btn"
@@ -408,6 +409,7 @@
             :aria-expanded="showEarlier"
             @click="showEarlier = !showEarlier"
           >{{ showEarlier ? 'Hide earlier rounds' : `Earlier rounds (${earlierMatches.length})` }}</button>
+          </div>
           <!-- Swiss: the next round is paired from results, when a coach asks -->
           <div v-if="swissRound > 0" class="swiss-round">
             <p class="swiss-round-label">
@@ -879,6 +881,13 @@
   text-transform: uppercase;
   letter-spacing: 1px;
   color: var(--color-muted);
+}
+
+.more-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
 }
 
 .more-btn {

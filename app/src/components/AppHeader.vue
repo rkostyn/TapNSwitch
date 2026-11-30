@@ -27,6 +27,8 @@
     title?: string
     /** The event of the match on the scoreboard: the title opens it */
     titleEventId?: string | null
+    /** The lane that match is on, shown after the event name */
+    titleLane?: string
   }>()
 
   const emit = defineEmits<{
@@ -284,8 +286,8 @@
       type="button"
       :aria-label="`Back to ${title}`"
       @click="openEvents(props.titleEventId)"
-    >{{ title }}</button>
-    <span v-else class="header-title">{{ title }}</span>
+    >{{ title }}<span v-if="titleLane" class="header-lane"> · {{ titleLane }}</span></button>
+    <span v-else class="header-title">{{ title }}<span v-if="titleLane" class="header-lane"> · {{ titleLane }}</span></span>
     <button class="config-btn" aria-label="Match settings" @click="emit('openConfig')">&#9881;</button>
   </header>
 
@@ -389,6 +391,8 @@
 </template>
 
 <style scoped>
+.header-lane { color: #60a5fa; }
+
 .header-link {
   background: none;
   border: none;

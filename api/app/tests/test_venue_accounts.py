@@ -732,3 +732,24 @@ def test_a_taken_arena_refuses_the_new_event(client):
                       headers=headers)
     assert bad.status_code == 400
     assert "Third" not in [e["event_name"] for e in client.get("/event", headers=headers).json()]
+
+
+def test_an_account_changes_its_own_password(client):
+    account = _new_account("own-pw")
+    this_device, other_device = _headers(client, account), _headers(client, account)
+
+    wrong = client.put("/account/password", json={"current_password": "nope", "new_password": "a-better-one"},
+                       headers=this_device)
+    assert wrong.status_code == 403
+    short = client.put("/account/password", json={"current_password": account["password"], "new_password": "short"},
+                       headers=this_device)
+    assert short.status_code == 422
+
+    changed = client.put("/account/password", json={"current_password": account["password"], "new_password": "a-better-one"},
+                         headers=this_device)
+    assert changed.status_code == 200
+    fresh = {"Authorization": f"Bearer {changed.json()['access_token']}"}
+    assert client.get("/account", headers=fresh).status_code == 200
+    assert client.get("/account", headers=other_device).status_code == 401  # signed out elsewhere
+    assert _login(client, account).status_code == 401
+    assert _login(client, account, "a-better-one").status_code == 200
