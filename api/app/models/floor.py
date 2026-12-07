@@ -114,3 +114,14 @@ class CheckfrontSettings(BaseModel):
     api_secret: str = Field(default="", max_length=256)
     player_field_keys: str = Field(default="", max_length=512)
     new_webhook_key: bool = False
+
+
+class BookingSettings(BaseModel):
+    """The booking system a venue typed, plus the API details that system needs."""
+    system_name: str = Field(default="", max_length=80)
+    api_url: str = Field(default="", max_length=512)
+    api_key: str = Field(default="", max_length=512)
+    # Blank keeps the stored secret. TripWorks stores its API key here.
+    api_secret: str = Field(default="", max_length=512)
+    player_field_keys: str = Field(default="", max_length=512)
+    new_webhook_key: bool = False

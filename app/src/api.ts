@@ -107,7 +107,7 @@ export interface ApiEvent {
   /** Player ids */
   late_players: string[]
   timestamp: string
-  source?: 'manual' | 'checkfront'
+  source?: 'manual' | 'checkfront' | 'tripworks'
   checkfront_booking_code?: string | null
   start_timestamp?: string | null
   checkfront_qty?: number
@@ -212,6 +212,24 @@ export interface CheckfrontStatus {
   group_mode: string
 }
 
+/** The venue's booking system, including Checkfront and TripWorks. */
+export interface BookingStatus {
+  configured: boolean
+  supported: boolean
+  system: string
+  system_name: string
+  poll_enabled: boolean
+  sync_interval_seconds: number
+  api_url: string | null
+  group_mode: string
+}
+
+export function bookingSourceLabel(source?: string | null): string {
+  if (source === 'checkfront') return 'Checkfront'
+  if (source === 'tripworks') return 'TripWorks'
+  return ''
+}
+
 export interface CheckfrontSyncResult {
   synced: number
   skipped: number
@@ -226,6 +244,16 @@ export async function getCheckfrontStatus(): Promise<CheckfrontStatus> {
 
 export async function syncCheckfrontBookings(): Promise<CheckfrontSyncResult> {
   const { data } = await http.post('/integrations/checkfront/sync')
+  return data
+}
+
+export async function getBookingStatus(): Promise<BookingStatus> {
+  const { data } = await http.get('/integrations/booking/status')
+  return data
+}
+
+export async function syncBookings(): Promise<CheckfrontSyncResult> {
+  const { data } = await http.post('/integrations/booking/sync')
   return data
 }
 
@@ -738,6 +766,50 @@ export async function clearCheckfrontSettings(): Promise<CheckfrontSettings> {
 
 export async function testCheckfront(): Promise<{ ok: boolean; bookings_today: number }> {
   const { data } = await http.post('/account/checkfront/test')
+  return data
+}
+
+/** The account's booking system. Secrets are never sent back. */
+export interface BookingSettings {
+  system: string
+  system_name: string
+  supported: boolean
+  configured: boolean
+  from_env?: boolean
+  api_url?: string
+  api_key?: string
+  has_secret?: boolean
+  has_webhook_key?: boolean
+  player_field_keys?: string
+  unreadable?: boolean
+  webhook_path: string
+  webhook_key?: string | null
+}
+
+export async function getBookingSettings(): Promise<BookingSettings> {
+  const { data } = await http.get('/account/booking')
+  return data
+}
+
+export async function saveBookingSettings(settings: {
+  system_name: string
+  api_url: string
+  api_key: string
+  api_secret: string
+  player_field_keys: string
+  new_webhook_key?: boolean
+}): Promise<BookingSettings> {
+  const { data } = await http.put('/account/booking', settings)
+  return data
+}
+
+export async function clearBookingSettings(): Promise<BookingSettings> {
+  const { data } = await http.delete('/account/booking')
+  return data
+}
+
+export async function testBooking(): Promise<{ ok: boolean; bookings_today: number }> {
+  const { data } = await http.post('/account/booking/test')
   return data
 }
 

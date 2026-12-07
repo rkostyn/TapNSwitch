@@ -28,32 +28,43 @@
     </section>
 
     <section class="control-section">
-        <div class="related-header">Checkfront</div>
-        {% if u.checkfront.from_env %}
+        <div class="related-header">Booking system</div>
+        <p class="control-hint">Bookings from this venue's system become groups. Type the system this venue uses, then its API details. Leave the name blank if the venue doesn't use one.</p>
+        {% if u.booking.from_env %}
         <p class="control-hint">Using the server's CHECKFRONT_* environment credentials (this is the CHECKFRONT_OWNER account). Saving here replaces them for this account.</p>
         {% endif %}
-        {% if u.checkfront.unreadable %}
+        {% if u.booking.unreadable %}
         <p class="control-hint warn">The stored secret cannot be decrypted with the current SECRETS_KEY. Enter it again.</p>
         {% endif %}
         {% if not u.secrets_key_set %}
         <p class="control-hint warn">SECRETS_KEY is not set on the server, so credentials cannot be stored yet.</p>
         {% endif %}
         <div class="control-grid">
-            <label>API URL <input class="edit-input" id="cf-url" value="{{ u.checkfront.api_url or '' }}" placeholder="https://yourvenue.checkfront.com/api/3.0"></label>
-            <label>API key <input class="edit-input" id="cf-key" value="{{ u.checkfront.api_key or '' }}" autocomplete="off"></label>
-            <label>API secret <input class="edit-input" id="cf-secret" type="password" autocomplete="off"
-                placeholder="{{ 'stored — leave blank to keep' if u.checkfront.has_secret else '' }}"></label>
-            <label>thrower field keys <input class="edit-input" id="cf-fields" value="{{ u.checkfront.player_field_keys or '' }}" placeholder="comma separated, optional"></label>
+            <label>booking system <input class="edit-input" id="bk-system" value="{{ u.booking.system_name or '' }}" placeholder="Checkfront or TripWorks" maxlength="80"></label>
+            <label>API URL <input class="edit-input" id="bk-url" value="{{ u.booking.api_url or '' }}" placeholder="https://yourvenue.checkfront.com/api/3.0 or https://yourvenue.tripworks.com"></label>
+            <label>API key <input class="edit-input" id="bk-key" value="{{ u.booking.api_key or '' }}" autocomplete="off"
+                placeholder="{{ 'TripWorks: paste the key, or leave blank to keep it' if u.booking.system == 'tripworks' and u.booking.has_secret else '' }}"></label>
+            <label>API secret <input class="edit-input" id="bk-secret" type="password" autocomplete="off"
+                placeholder="{{ 'stored — leave blank to keep' if u.booking.has_secret else 'Checkfront secret. TripWorks can use the API key field.' }}"></label>
+            <label>thrower field keys <input class="edit-input" id="bk-fields" value="{{ u.booking.player_field_keys or '' }}" placeholder="comma separated, optional"></label>
         </div>
         <div class="control-row">
-            <button class="btn-save" onclick="saveCheckfront(false)">save</button>
-            <button class="btn-cancel" onclick="testCheckfront()">test connection</button>
-            <button class="btn-cancel" onclick="saveCheckfront(true)">new webhook key</button>
-            <button class="btn-delete" onclick="clearCheckfront()">remove credentials</button>
+            <button class="btn-save" onclick="saveBooking(false)">save</button>
+            <button class="btn-cancel" onclick="testBooking()">test connection</button>
+            {% if u.booking.system == 'checkfront' or not u.booking.system %}
+            <button class="btn-cancel" onclick="saveBooking(true)">new webhook key</button>
+            {% endif %}
+            <button class="btn-delete" onclick="clearBooking()">remove credentials</button>
         </div>
+        {% if u.booking.system == 'checkfront' or u.booking.has_webhook_key %}
         <p class="control-hint">Webhook URL: <code>{{ u.webhook_path }}</code> on the API, sending the key in an <code>X-Checkfront-Webhook-Key</code> header.
-            {% if u.checkfront.has_webhook_key %}A webhook key is stored; it is only shown when created.{% endif %}</p>
-        <p class="control-hint" id="cf-result"></p>
+            {% if u.booking.has_webhook_key %}A webhook key is stored; it is only shown when created.{% endif %}</p>
+        {% elif u.booking.system == 'tripworks' %}
+        <p class="control-hint">The TripWorks key needs Bookings Read and Manifest Read. Create it under Setup, Integrations, REST API. It is shown only once.</p>
+        {% elif u.booking.system == 'other' %}
+        <p class="control-hint">{{ u.booking.system_name }} is saved. TapNSwitch does not import that system yet.</p>
+        {% endif %}
+        <p class="control-hint" id="bk-result"></p>
     </section>
 
     <section class="control-section">
@@ -126,12 +137,13 @@ function signOutEverywhere() {
     run(() => call("POST", "/signout"));
 }
 
-async function saveCheckfront(newWebhookKey) {
-    const result = await run(() => call("PUT", "/checkfront", {
-        api_url: document.getElementById("cf-url").value,
-        api_key: document.getElementById("cf-key").value,
-        api_secret: document.getElementById("cf-secret").value,
-        player_field_keys: document.getElementById("cf-fields").value,
+async function saveBooking(newWebhookKey) {
+    const result = await run(() => call("PUT", "/booking", {
+        system_name: document.getElementById("bk-system").value,
+        api_url: document.getElementById("bk-url").value,
+        api_key: document.getElementById("bk-key").value,
+        api_secret: document.getElementById("bk-secret").value,
+        player_field_keys: document.getElementById("bk-fields").value,
         new_webhook_key: newWebhookKey,
     }), false);
     if (!result) return;
@@ -141,20 +153,20 @@ async function saveCheckfront(newWebhookKey) {
     window.location.reload();
 }
 
-async function testCheckfront() {
-    const out = document.getElementById("cf-result");
+async function testBooking() {
+    const out = document.getElementById("bk-result");
     out.textContent = "testing…";
     try {
-        const result = await call("POST", "/checkfront/test");
+        const result = await call("POST", "/booking/test");
         out.textContent = `Connected: ${result.bookings_today} booking(s) today.`;
     } catch (e) {
         out.textContent = "Failed: " + e.message;
     }
 }
 
-function clearCheckfront() {
-    if (!confirm("Remove this account's Checkfront credentials?")) return;
-    run(() => call("DELETE", "/checkfront"));
+function clearBooking() {
+    if (!confirm("Remove this account's booking credentials?")) return;
+    run(() => call("DELETE", "/booking"));
 }
 
 function copyLane(laneId) {

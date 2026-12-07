@@ -7,7 +7,7 @@
   import { displayPlayer, listedPlayers } from '../roster'
   import { boardUrl } from '../displayRoute'
   import { rememberedLane } from '../deviceLane'
-  import type { ApiEvent, RosterPlayer } from '../api'
+  import { bookingSourceLabel, type ApiEvent, type RosterPlayer } from '../api'
   import type { SelectMatchPayload } from '../match'
   import { laneLabel } from '../venue'
   import { useEventDetail } from '../composables/useEventDetail'
@@ -239,8 +239,8 @@
           <span class="toggle-indicator">{{ playersCollapsed ? '▸' : '▾' }}</span>
         </button>
         <template v-if="!playersCollapsed">
-        <p v-if="event.source === 'checkfront'" class="checkfront-players-note">
-          Players imported from Checkfront
+        <p v-if="bookingSourceLabel(event.source)" class="checkfront-players-note">
+          Players imported from {{ bookingSourceLabel(event.source) }}
           <span v-if="event.checkfront_booking_code">({{ event.checkfront_booking_code }})</span>.
           Add names below for extra throwers or walk-ins.
         </p>

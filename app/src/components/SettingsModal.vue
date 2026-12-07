@@ -1,24 +1,24 @@
 <script setup lang="ts">
-  // The signed-in account's settings: venue name, lane TV timeout, Checkfront,
-  // and its lanes (arenas and their lanes) with each lane's TV link.
+  // The signed-in account's settings: venue name, lane TV timeout, booking
+  // system, and its lanes (arenas and their lanes) with each lane's TV link.
   import { onMounted, ref } from 'vue'
   import {
     addArena,
     addLane,
     apiErrorMessage,
     changePassword,
-    clearCheckfrontSettings,
+    clearBookingSettings,
     getAccount,
-    getCheckfrontSettings,
+    getBookingSettings,
     getFloor,
     regenerateLaneLink,
     removeArena,
     removeLane,
-    saveCheckfrontSettings,
-    testCheckfront,
+    saveBookingSettings,
+    testBooking,
     updateAccount,
     updateArena,
-    type CheckfrontSettings,
+    type BookingSettings,
     type Floor,
     type FloorArena,
     type FloorLane,
@@ -61,29 +61,50 @@
     }, 'Failed to change the password.')
   }
 
-  // Checkfront
-  const checkfront = ref<CheckfrontSettings | null>(null)
+  // Booking system. Checkfront and TripWorks import groups; any other name is kept.
+  const booking = ref<BookingSettings | null>(null)
+  const systemName = ref('')
   const cfUrl = ref('')
   const cfKey = ref('')
   const cfSecret = ref('')
   const cfFields = ref('')
   const cfResult = ref('')
-  // A webhook key is only ever shown in the reply that created it
   const newWebhookKey = ref<string | null>(null)
-  const webhookUrl = () => `${config.apiUrl || location.origin}${checkfront.value?.webhook_path ?? ''}`
+  const webhookUrl = () => `${config.apiUrl || location.origin}${booking.value?.webhook_path ?? ''}`
 
-  function showCheckfront(settings: CheckfrontSettings) {
-    checkfront.value = settings
+  function bookingKind(name: string): '' | 'checkfront' | 'tripworks' | 'other' {
+    const key = name.trim().toLowerCase()
+    if (!key) return ''
+    if (key === 'checkfront') return 'checkfront'
+    if (key === 'tripworks' || key === 'trip works') return 'tripworks'
+    return 'other'
+  }
+
+  const kind = () => bookingKind(systemName.value)
+  const urlPlaceholder = () => {
+    if (kind() === 'tripworks') return 'https://yourvenue.tripworks.com'
+    if (kind() === 'checkfront') return 'https://yourvenue.checkfront.com/api/3.0'
+    return 'https://'
+  }
+
+  function showBooking(settings: BookingSettings) {
+    booking.value = settings
+    systemName.value = settings.system_name ?? ''
     cfUrl.value = settings.api_url ?? ''
     cfKey.value = settings.api_key ?? ''
     cfFields.value = settings.player_field_keys ?? ''
     cfSecret.value = ''
   }
 
-  function saveCheckfront(newKey = false) {
+  function saveBooking(newKey = false) {
+    if (!systemName.value.trim()) {
+      error.value = 'Enter the booking system this venue uses, such as Checkfront or TripWorks.'
+      return
+    }
     if (newKey && !window.confirm('Make a new webhook key? Checkfront needs the new key before its next webhook works.')) return
     void run(async () => {
-      const saved = await saveCheckfrontSettings({
+      const saved = await saveBookingSettings({
+        system_name: systemName.value.trim(),
         api_url: cfUrl.value.trim(),
         api_key: cfKey.value.trim(),
         api_secret: cfSecret.value,
@@ -91,31 +112,33 @@
         new_webhook_key: newKey,
       })
       newWebhookKey.value = saved.webhook_key ?? null
-      showCheckfront(saved)
-      cfResult.value = 'Saved.'
-    }, 'Failed to save the Checkfront settings.')
+      showBooking(saved)
+      cfResult.value = saved.supported || saved.system === 'checkfront' || saved.system === 'tripworks'
+        ? 'Saved.'
+        : `${saved.system_name} is saved. Import for that system is not connected yet.`
+    }, 'Failed to save the booking settings.')
   }
 
-  function runCheckfrontTest() {
+  function runBookingTest() {
     cfResult.value = 'Testing…'
     void run(async () => {
       try {
-        const result = await testCheckfront()
+        const result = await testBooking()
         cfResult.value = `Connected: ${result.bookings_today} booking${result.bookings_today === 1 ? '' : 's'} today.`
       } catch (e) {
         cfResult.value = ''
         throw e
       }
-    }, 'Checkfront refused the connection.')
+    }, 'The booking system refused the connection.')
   }
 
-  function removeCheckfront() {
-    if (!window.confirm('Remove this account\'s Checkfront credentials? Bookings stop importing.')) return
+  function removeBooking() {
+    if (!window.confirm('Remove this account\'s booking credentials? Bookings stop importing.')) return
     void run(async () => {
-      showCheckfront(await clearCheckfrontSettings())
+      showBooking(await clearBookingSettings())
       newWebhookKey.value = null
       cfResult.value = 'Removed.'
-    }, 'Failed to remove the Checkfront settings.')
+    }, 'Failed to remove the booking settings.')
   }
 
   // New arena form
@@ -132,8 +155,8 @@
     loading.value = true
     error.value = ''
     try {
-      const [account, loaded, cf] = await Promise.all([getAccount(), getFloor(), getCheckfrontSettings()])
-      showCheckfront(cf)
+      const [account, loaded, cf] = await Promise.all([getAccount(), getFloor(), getBookingSettings()])
+      showBooking(cf)
       venueName.value = account.venue_name
       userName.value = account.user_name
       idleMinutes.value = account.tv_idle_minutes
@@ -271,39 +294,69 @@
           </section>
 
           <section class="section">
-            <h3 class="section-title">Checkfront</h3>
-            <p class="hint">Bookings from this venue's Checkfront become groups. Leave Checkfront blank if the venue doesn't use it.</p>
-            <p v-if="checkfront?.from_env" class="hint warn">Using the server's Checkfront settings. Saving here replaces them for this venue.</p>
-            <p v-if="checkfront?.unreadable" class="hint warn">The stored API secret can't be read any more. Enter it again.</p>
+            <h3 class="section-title">Booking system</h3>
+            <p class="hint">Bookings from this venue's system become groups. Type the system this venue uses, then its API details. Leave the name blank if the venue doesn't use one.</p>
+            <p v-if="booking?.from_env && kind() === 'checkfront'" class="hint warn">Using the server's saved settings. Saving here replaces them for this venue.</p>
+            <p v-if="booking?.unreadable" class="hint warn">The stored API secret can't be read any more. Enter it again.</p>
+            <label class="modal-label" for="bk-system">Booking system</label>
+            <input id="bk-system" class="modal-input" v-model="systemName" placeholder="Checkfront, TripWorks, or another system" maxlength="80" autocomplete="off" :disabled="busy" />
             <label class="modal-label" for="cf-url">API URL</label>
-            <input id="cf-url" class="modal-input" v-model="cfUrl" placeholder="https://yourvenue.checkfront.com/api/3.0" autocomplete="off" :disabled="busy" />
-            <label class="modal-label" for="cf-key">API key</label>
-            <input id="cf-key" class="modal-input" v-model="cfKey" autocomplete="off" :disabled="busy" />
-            <label class="modal-label" for="cf-secret">API secret</label>
             <input
-              id="cf-secret"
+              id="cf-url"
               class="modal-input"
-              type="password"
-              v-model="cfSecret"
-              autocomplete="new-password"
-              :placeholder="checkfront?.has_secret ? 'Stored. Leave blank to keep it' : ''"
+              v-model="cfUrl"
+              :placeholder="urlPlaceholder()"
+              autocomplete="off"
               :disabled="busy"
             />
+            <template v-if="kind() === 'tripworks'">
+              <label class="modal-label" for="cf-secret">API key</label>
+              <input
+                id="cf-secret"
+                class="modal-input"
+                type="password"
+                v-model="cfSecret"
+                autocomplete="new-password"
+                :placeholder="booking?.has_secret ? 'Stored. Leave blank to keep it' : ''"
+                :disabled="busy"
+              />
+              <p class="hint">TripWorks shows this key once, under Setup → Integrations → REST API. It needs Bookings Read and Manifest Read.</p>
+            </template>
+            <template v-else>
+              <label class="modal-label" for="cf-key">API key</label>
+              <input id="cf-key" class="modal-input" v-model="cfKey" autocomplete="off" :disabled="busy" />
+              <label class="modal-label" for="cf-secret">API secret</label>
+              <input
+                id="cf-secret"
+                class="modal-input"
+                type="password"
+                v-model="cfSecret"
+                autocomplete="new-password"
+                :placeholder="booking?.has_secret ? 'Stored. Leave blank to keep it' : ''"
+                :disabled="busy"
+              />
+            </template>
             <label class="modal-label" for="cf-fields">Thrower name fields (optional)</label>
-            <input id="cf-fields" class="modal-input" v-model="cfFields" placeholder="Comma-separated Checkfront field keys" :disabled="busy" />
-            <!-- One size for all four -->
+            <input
+              id="cf-fields"
+              class="modal-input"
+              v-model="cfFields"
+              placeholder="Comma-separated field names, if the system has them"
+              :disabled="busy"
+            />
+            <p v-if="kind() === 'other'" class="hint">These details are saved. TapNSwitch does not import {{ systemName.trim() }} yet.</p>
             <div class="cf-actions">
-              <button class="cf-btn primary" :disabled="busy" @click="saveCheckfront()">Save</button>
-              <button class="cf-btn" :disabled="busy || !checkfront?.configured" @click="runCheckfrontTest">Test Connection</button>
-              <button class="cf-btn" :disabled="busy || !checkfront?.has_webhook_key" @click="saveCheckfront(true)">New Webhook Key</button>
-              <button class="cf-btn danger" :disabled="busy || !(checkfront?.configured || checkfront?.has_webhook_key)" @click="removeCheckfront">Remove</button>
+              <button class="cf-btn primary" :disabled="busy || !systemName.trim()" @click="saveBooking()">Save</button>
+              <button class="cf-btn" :disabled="busy || !booking?.configured" @click="runBookingTest">Test Connection</button>
+              <button v-if="kind() === 'checkfront'" class="cf-btn" :disabled="busy || !booking?.has_webhook_key" @click="saveBooking(true)">New Webhook Key</button>
+              <button class="cf-btn danger" :disabled="busy || !(booking?.configured || booking?.has_webhook_key || booking?.system_name)" @click="removeBooking">Remove</button>
             </div>
             <span v-if="cfResult" class="saved">{{ cfResult }}</span>
             <div v-if="newWebhookKey" class="webhook-key">
               <strong>Webhook key:</strong> <code>{{ newWebhookKey }}</code>
-              <span class="hint">Copy it into Checkfront now (header <code>X-Checkfront-Webhook-Key</code>). It won't be shown again.</span>
+              <span class="hint">Copy it into the booking system now (header <code>X-Checkfront-Webhook-Key</code>). It won't be shown again.</span>
             </div>
-            <p v-if="checkfront?.has_webhook_key || newWebhookKey" class="hint">Webhook URL: <code>{{ webhookUrl() }}</code></p>
+            <p v-if="kind() === 'checkfront' && (booking?.has_webhook_key || newWebhookKey)" class="hint">Webhook URL: <code>{{ webhookUrl() }}</code></p>
           </section>
 
           <section class="section">

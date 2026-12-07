@@ -20,9 +20,10 @@ from app.dependencies import (
     revoke_user_tokens,
 )
 from app.integrations.checkfront.client import CheckfrontApiError
+from app.integrations.tripworks.client import TripworksApiError
 from app.logger import get_logger
 from app.models.event import EventCreate
-from app.models.floor import AccountUpdate
+from app.models.floor import AccountUpdate, BookingSettings
 from app.models.match import MatchCreate
 from app.models.player import PlayerCreate
 from app.models.round import RoundCreate
@@ -35,7 +36,7 @@ from app.repositories.round_repository import RoundRepository
 from app.repositories.throw_repository import ThrowRepository
 from app.repositories.user_repository import UserRepository
 from app.routes.account import update_account
-from app.services import cascade, checkfront_accounts
+from app.services import booking_accounts, cascade, checkfront_accounts
 from app.services.floors import delete_floor, get_floor, regenerate_lane
 from app.services.lane_status import tv_idle_minutes
 from app.settings import get_settings
@@ -460,6 +461,7 @@ async def _user_admin_context(mongo_client, user_id: str) -> dict:
         "disabled": bool(full.get("disabled")),
         "tv_idle_minutes": await tv_idle_minutes(mongo_client, user_id),
         "checkfront": checkfront_accounts.summary(full),
+        "booking": booking_accounts.summary(full),
         "webhook_path": f"/integrations/checkfront/webhook/{user_id}",
         "lanes": [{**link, "url": _app_link(f"/tv/{link['lane_uuid']}")} for link in links],
         "is_last_admin": bool(full.get("is_admin")) and await repo.count_active_admins() <= 1,
@@ -593,6 +595,41 @@ async def admin_test_checkfront(
     try:
         count = await checkfront_accounts.test_connection(mongo_client, user_id)
     except CheckfrontApiError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    return {"ok": True, "bookings_today": count}
+
+
+@router.put("/users/{user_id}/booking", response_class=JSONResponse)
+async def admin_set_booking(
+    user_id: str,
+    body: BookingSettings,
+    _: str = Depends(require_admin_api),
+    mongo_client=Depends(get_mongo_client),
+):
+    """Store the venue's booking system name and API details."""
+    await _user_doc_or_404(mongo_client, user_id)
+    return await booking_accounts.save(mongo_client, user_id, body.model_dump())
+
+
+@router.delete("/users/{user_id}/booking", response_class=JSONResponse)
+async def admin_clear_booking(
+    user_id: str,
+    _: str = Depends(require_admin_api),
+    mongo_client=Depends(get_mongo_client),
+):
+    await booking_accounts.clear(mongo_client, user_id)
+    return {"ok": True}
+
+
+@router.post("/users/{user_id}/booking/test", response_class=JSONResponse)
+async def admin_test_booking(
+    user_id: str,
+    _: str = Depends(require_admin_api),
+    mongo_client=Depends(get_mongo_client),
+):
+    try:
+        count = await booking_accounts.test_connection(mongo_client, user_id)
+    except (CheckfrontApiError, TripworksApiError) as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
     return {"ok": True, "bookings_today": count}
 

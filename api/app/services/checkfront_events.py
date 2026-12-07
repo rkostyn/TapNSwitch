@@ -55,7 +55,10 @@ def is_placeholder_booking(booking: CheckfrontBooking) -> bool:
 
 
 async def sync_checkfront_booking(
-    repo: EventRepository, booking: CheckfrontBooking, owner: str | None = None
+    repo: EventRepository,
+    booking: CheckfrontBooking,
+    owner: str | None = None,
+    source: str = "checkfront",
 ) -> Event | None:
     """Create or update the event for a booking on ``owner``'s floor (None: the
     legacy CHECKFRONT_OWNER, unscoped lookups)."""
@@ -103,6 +106,7 @@ async def sync_checkfront_booking(
             suggested_count=hints["suggested_arena_count"],
             suggested_ids=hints["suggested_arena_ids"],
             owner=owner,
+            source=source,
         )
 
     session_key = booking.session_key
@@ -145,4 +149,5 @@ async def sync_checkfront_booking(
         suggested_count=hints["suggested_arena_count"],
         suggested_ids=hints["suggested_arena_ids"],
         owner=owner,
+        source=source,
     )
