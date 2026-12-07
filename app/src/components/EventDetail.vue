@@ -239,8 +239,8 @@
           <span class="toggle-indicator">{{ playersCollapsed ? '▸' : '▾' }}</span>
         </button>
         <template v-if="!playersCollapsed">
-        <p v-if="bookingSourceLabel(event.source)" class="checkfront-players-note">
-          Players imported from {{ bookingSourceLabel(event.source) }}
+        <p v-if="bookingSourceLabel(event.source, event.booking_system)" class="checkfront-players-note">
+          Players imported from {{ bookingSourceLabel(event.source, event.booking_system) }}
           <span v-if="event.checkfront_booking_code">({{ event.checkfront_booking_code }})</span>.
           Add names below for extra throwers or walk-ins.
         </p>

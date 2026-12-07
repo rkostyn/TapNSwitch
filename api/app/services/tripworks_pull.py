@@ -51,7 +51,11 @@ async def pull_tripworks_bookings(
             continue
         try:
             event = await sync_checkfront_booking(
-                repo, booking, account.owner if account else None, source="tripworks"
+                repo,
+                booking,
+                account.owner if account else None,
+                source="booking",
+                booking_system=(account.system_name if account else None) or "TripWorks",
             )
         except Exception:
             logger.exception("Failed to sync TripWorks booking %s", booking.code)

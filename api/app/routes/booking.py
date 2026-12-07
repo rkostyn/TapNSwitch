@@ -4,13 +4,13 @@ from pydantic import BaseModel
 
 from app.db.mongo import MongoClient
 from app.dependencies import get_current_user, get_mongo_client
+from app.integrations.booking_feed import BookingFeedError
 from app.integrations.checkfront.client import CheckfrontApiError
 from app.integrations.tripworks.client import TripworksApiError
 from app.models.event import Event
 from app.repositories.event_repository import EventRepository
-from app.services.booking_accounts import account_for, as_checkfront
-from app.services.checkfront_pull import pull_checkfront_bookings
-from app.services.tripworks_pull import pull_tripworks_bookings
+from app.services.booking_accounts import account_for
+from app.services.booking_pull import pull_account_bookings
 from app.settings import get_settings
 
 router = APIRouter(prefix="/integrations/booking", tags=["Booking"])
@@ -52,7 +52,7 @@ async def booking_status(
         poll_enabled=configured and supported and interval > 0,
         sync_interval_seconds=interval,
         api_url=(account.api_url if account else None) or None,
-        group_mode="booking" if account and account.system == "tripworks" else settings.checkfront_group_mode,
+        group_mode="booking" if account and account.system != "checkfront" else settings.checkfront_group_mode,
     )
 
 
@@ -62,22 +62,12 @@ async def booking_sync(
     mongo_client: MongoClient = Depends(get_mongo_client),
 ):
     account = await account_for(mongo_client, current_user)
-    if account is None or not account.system:
-        raise HTTPException(status_code=503, detail="Booking API credentials are not configured for this account")
-    if not account.supported:
-        raise HTTPException(
-            status_code=409,
-            detail=f"{account.system_name} is saved. TapNSwitch does not import that system yet.",
-        )
-    if not account.api_configured:
+    if account is None or not account.system or not account.api_configured:
         raise HTTPException(status_code=503, detail="Booking API credentials are not configured for this account")
     repo = EventRepository(mongo_client)
     try:
-        if account.system == "tripworks":
-            result = await pull_tripworks_bookings(repo, account=account)
-        else:
-            result = await pull_checkfront_bookings(repo, account=as_checkfront(account))
-    except (CheckfrontApiError, TripworksApiError) as exc:
+        result = await pull_account_bookings(repo, account)
+    except (CheckfrontApiError, TripworksApiError, BookingFeedError) as exc:
         raise HTTPException(status_code=exc.status_code or 502, detail=str(exc)) from exc
     return BookingSyncResponse(
         synced=result.synced, skipped=result.skipped, failed=result.failed, events=result.events

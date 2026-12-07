@@ -107,7 +107,8 @@ export interface ApiEvent {
   /** Player ids */
   late_players: string[]
   timestamp: string
-  source?: 'manual' | 'checkfront' | 'tripworks'
+  source?: 'manual' | 'checkfront' | 'tripworks' | 'booking'
+  booking_system?: string | null
   checkfront_booking_code?: string | null
   start_timestamp?: string | null
   checkfront_qty?: number
@@ -224,9 +225,11 @@ export interface BookingStatus {
   group_mode: string
 }
 
-export function bookingSourceLabel(source?: string | null): string {
+export function bookingSourceLabel(source?: string | null, systemName?: string | null): string {
+  if (systemName) return systemName
   if (source === 'checkfront') return 'Checkfront'
   if (source === 'tripworks') return 'TripWorks'
+  if (source === 'booking') return 'Booking'
   return ''
 }
 

@@ -19,6 +19,7 @@ from app.dependencies import (
     resolve_subject,
     revoke_user_tokens,
 )
+from app.integrations.booking_feed import BookingFeedError
 from app.integrations.checkfront.client import CheckfrontApiError
 from app.integrations.tripworks.client import TripworksApiError
 from app.logger import get_logger
@@ -629,7 +630,7 @@ async def admin_test_booking(
 ):
     try:
         count = await booking_accounts.test_connection(mongo_client, user_id)
-    except (CheckfrontApiError, TripworksApiError) as exc:
+    except (CheckfrontApiError, TripworksApiError, BookingFeedError) as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
     return {"ok": True, "bookings_today": count}
 

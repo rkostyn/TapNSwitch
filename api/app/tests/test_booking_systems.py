@@ -78,7 +78,8 @@ def test_a_venue_types_tripworks_and_imports_todays_manifest(client, secrets_key
     assert synced.status_code == 200, synced.text
     assert synced.json()["synced"] == 1
     event = synced.json()["events"][0]
-    assert event["source"] == "tripworks"
+    assert event["source"] == "booking"
+    assert event["booking_system"] == "TripWorks"
     assert event["owner"] == durham["user_id"]
     assert event["players"] == ["Maria Gonzalez", "Luis Gonzalez"]
     assert event["checkfront_booking_code"] == "TW-48213"
@@ -87,26 +88,42 @@ def test_a_venue_types_tripworks_and_imports_todays_manifest(client, secrets_key
     assert event["event_id"] in [row["event_id"] for row in active]
 
 
-def test_an_unknown_booking_system_is_saved_and_not_imported(client, secrets_key):
+def test_any_named_booking_system_imports_its_list(client, secrets_key, monkeypatch):
     venue = _new_account("other-system")
     headers = _headers(client, venue)
     saved = client.put("/account/booking", headers=headers, json={
         "system_name": "FareHarbor",
-        "api_url": "https://api.fareharbor.example",
+        "api_url": "https://api.fareharbor.example/bookings",
         "api_key": "key",
         "api_secret": "secret",
     })
     assert saved.status_code == 200, saved.text
     assert saved.json()["system"] == "other"
     assert saved.json()["system_name"] == "FareHarbor"
-    assert saved.json()["supported"] is False
+    assert saved.json()["supported"] is True
     assert "api_secret" not in saved.json()
     stored = next(doc for doc in _fake_mongo._get_or_create(DB_NAME, "users")._docs if doc["user_id"] == venue["user_id"])
     assert stored["booking"]["api_secret"] != "secret"
 
-    sync = client.post("/integrations/booking/sync", headers=headers)
-    assert sync.status_code == 409
-    assert "FareHarbor" in sync.json()["detail"]
+    from app.integrations.booking_feed import BookingFeedClient
+
+    async def fake_list(self):
+        return [{
+            "id": "fh-1",
+            "code": "FH-100",
+            "customer_name": "Avery Lane",
+            "guests": ["Avery Lane", "Blair Lane"],
+            "item": "Yellow Lane",
+        }]
+
+    monkeypatch.setattr(BookingFeedClient, "list_bookings", fake_list)
+    synced = client.post("/integrations/booking/sync", headers=headers)
+    assert synced.status_code == 200, synced.text
+    event = synced.json()["events"][0]
+    assert event["source"] == "booking"
+    assert event["booking_system"] == "FareHarbor"
+    assert event["players"] == ["Avery Lane", "Blair Lane"]
+    assert event["checkfront_booking_code"] == "FH-100"
 
     cleared = client.delete("/account/booking", headers=headers)
     assert cleared.status_code == 200
@@ -132,5 +149,5 @@ def test_typing_checkfront_still_connects_checkfront(client, secrets_key):
 def test_booking_filter_matches_tripworks_events():
     assert _matches_filter(
         {"source": "tripworks", "is_finished": False},
-        {"source": {"$in": ["checkfront", "tripworks"]}, "is_finished": False},
+        {"source": {"$in": ["checkfront", "tripworks", "booking"]}, "is_finished": False},
     )

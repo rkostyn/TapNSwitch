@@ -59,6 +59,7 @@ async def sync_checkfront_booking(
     booking: CheckfrontBooking,
     owner: str | None = None,
     source: str = "checkfront",
+    booking_system: str | None = None,
 ) -> Event | None:
     """Create or update the event for a booking on ``owner``'s floor (None: the
     legacy CHECKFRONT_OWNER, unscoped lookups)."""
@@ -107,6 +108,7 @@ async def sync_checkfront_booking(
             suggested_ids=hints["suggested_arena_ids"],
             owner=owner,
             source=source,
+            booking_system=booking_system,
         )
 
     session_key = booking.session_key
@@ -150,4 +152,5 @@ async def sync_checkfront_booking(
         suggested_ids=hints["suggested_arena_ids"],
         owner=owner,
         source=source,
+        booking_system=booking_system,
     )

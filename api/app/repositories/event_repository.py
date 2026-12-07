@@ -87,6 +87,7 @@ class EventRepository:
         suggested_ids: list[str] | None = None,
         owner: str | None = None,
         source: str = "checkfront",
+        booking_system: str | None = None,
     ) -> Event:
         collection = await self._collection()
         players = event_create.players
@@ -102,6 +103,7 @@ class EventRepository:
             event_type="standard",
             owner=owner,
             source=source,
+            booking_system=booking_system,
             checkfront={
                 "checkfront_booking_id": booking_id,
                 "checkfront_booking_code": booking_code,
@@ -141,7 +143,7 @@ class EventRepository:
     ) -> list[Event]:
         collection = await self._collection()
         filters: list[dict] = [
-            {"source": {"$in": ["checkfront", "tripworks"]}, "is_finished": False},
+            {"source": {"$in": ["checkfront", "tripworks", "booking"]}, "is_finished": False},
             *_scoped(owner),
         ]
         if booking_date is not None:

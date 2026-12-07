@@ -234,7 +234,7 @@
                   {{ event.event_name }}
                   <ArenaChips :arenaIds="event.arena_ids" />
                   <span v-if="eventTypeOf(event) === 'tournament'" class="type-badge tournament">Tournament</span>
-                  <span v-if="bookingSourceLabel(event.source)" class="checkfront-badge">{{ bookingSourceLabel(event.source) }}</span>
+                  <span v-if="bookingSourceLabel(event.source, event.booking_system)" class="checkfront-badge">{{ bookingSourceLabel(event.source, event.booking_system) }}</span>
                   <span v-if="event.is_finished" class="closed-badge">Closed</span>
                 </span>
                 <span class="event-meta">

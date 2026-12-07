@@ -81,11 +81,6 @@
   }
 
   const kind = () => bookingKind(systemName.value)
-  const urlPlaceholder = () => {
-    if (kind() === 'tripworks') return 'https://yourvenue.tripworks.com'
-    if (kind() === 'checkfront') return 'https://yourvenue.checkfront.com/api/3.0'
-    return 'https://'
-  }
 
   function showBooking(settings: BookingSettings) {
     booking.value = settings
@@ -113,9 +108,7 @@
       })
       newWebhookKey.value = saved.webhook_key ?? null
       showBooking(saved)
-      cfResult.value = saved.supported || saved.system === 'checkfront' || saved.system === 'tripworks'
-        ? 'Saved.'
-        : `${saved.system_name} is saved. Import for that system is not connected yet.`
+      cfResult.value = 'Saved.'
     }, 'Failed to save the booking settings.')
   }
 
@@ -299,43 +292,28 @@
             <p v-if="booking?.from_env && kind() === 'checkfront'" class="hint warn">Using the server's saved settings. Saving here replaces them for this venue.</p>
             <p v-if="booking?.unreadable" class="hint warn">The stored API secret can't be read any more. Enter it again.</p>
             <label class="modal-label" for="bk-system">Booking system</label>
-            <input id="bk-system" class="modal-input" v-model="systemName" placeholder="Checkfront, TripWorks, or another system" maxlength="80" autocomplete="off" :disabled="busy" />
+            <input id="bk-system" class="modal-input" v-model="systemName" placeholder="Name of the booking system" maxlength="80" autocomplete="off" :disabled="busy" />
             <label class="modal-label" for="cf-url">API URL</label>
             <input
               id="cf-url"
               class="modal-input"
               v-model="cfUrl"
-              :placeholder="urlPlaceholder()"
+              placeholder="https://"
               autocomplete="off"
               :disabled="busy"
             />
-            <template v-if="kind() === 'tripworks'">
-              <label class="modal-label" for="cf-secret">API key</label>
-              <input
-                id="cf-secret"
-                class="modal-input"
-                type="password"
-                v-model="cfSecret"
-                autocomplete="new-password"
-                :placeholder="booking?.has_secret ? 'Stored. Leave blank to keep it' : ''"
-                :disabled="busy"
-              />
-              <p class="hint">TripWorks shows this key once, under Setup → Integrations → REST API. It needs Bookings Read and Manifest Read.</p>
-            </template>
-            <template v-else>
-              <label class="modal-label" for="cf-key">API key</label>
-              <input id="cf-key" class="modal-input" v-model="cfKey" autocomplete="off" :disabled="busy" />
-              <label class="modal-label" for="cf-secret">API secret</label>
-              <input
-                id="cf-secret"
-                class="modal-input"
-                type="password"
-                v-model="cfSecret"
-                autocomplete="new-password"
-                :placeholder="booking?.has_secret ? 'Stored. Leave blank to keep it' : ''"
-                :disabled="busy"
-              />
-            </template>
+            <label class="modal-label" for="cf-key">API key</label>
+            <input id="cf-key" class="modal-input" v-model="cfKey" autocomplete="off" :disabled="busy" />
+            <label class="modal-label" for="cf-secret">API secret</label>
+            <input
+              id="cf-secret"
+              class="modal-input"
+              type="password"
+              v-model="cfSecret"
+              autocomplete="new-password"
+              :placeholder="booking?.has_secret ? 'Stored. Leave blank to keep it' : 'Optional when the key is a bearer token'"
+              :disabled="busy"
+            />
             <label class="modal-label" for="cf-fields">Thrower name fields (optional)</label>
             <input
               id="cf-fields"
@@ -344,7 +322,6 @@
               placeholder="Comma-separated field names, if the system has them"
               :disabled="busy"
             />
-            <p v-if="kind() === 'other'" class="hint">These details are saved. TapNSwitch does not import {{ systemName.trim() }} yet.</p>
             <div class="cf-actions">
               <button class="cf-btn primary" :disabled="busy || !systemName.trim()" @click="saveBooking()">Save</button>
               <button class="cf-btn" :disabled="busy || !booking?.configured" @click="runBookingTest">Test Connection</button>

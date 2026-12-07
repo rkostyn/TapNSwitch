@@ -2,8 +2,8 @@
 
 Checkfront credentials stay in the user's ``checkfront`` field (including the
 legacy CHECKFRONT_* environment variables for CHECKFRONT_OWNER). TripWorks and
-any other named system are stored on ``booking``. The name is what staff type;
-Checkfront and TripWorks are the systems TapNSwitch can import.
+any other named system are stored on ``booking``. The name is what staff type. Checkfront and TripWorks use their own
+APIs when the name matches; every other name is called at the saved URL.
 """
 from dataclasses import dataclass, field
 
@@ -47,7 +47,7 @@ class BookingAccount:
 
     @property
     def supported(self) -> bool:
-        return self.system in {"checkfront", "tripworks"}
+        return bool(self.system)
 
     @property
     def api_configured(self) -> bool:
@@ -182,7 +182,7 @@ async def save(mongo_client: MongoClient, user_id: str, fields: dict) -> dict:
     """Store the system name and its API details. A blank secret keeps the stored one."""
     slug, label = resolve_system(fields.get("system_name") or "")
     if not slug:
-        raise ConflictError("Enter the booking system this venue uses, such as Checkfront or TripWorks")
+        raise ConflictError("Enter the booking system this venue uses")
     repo = UserRepository(mongo_client)
     doc = await repo.get_user_doc(user_id)
     if doc is None:
@@ -225,19 +225,22 @@ async def test_connection(mongo_client: MongoClient, user_id: str) -> int:
     account = await account_for(mongo_client, user_id)
     if account is None or account.system == "":
         raise ConflictError("No booking system is set for this account")
-    if account.system == "other":
-        raise ConflictError(
-            f"{account.system_name} is saved. TapNSwitch does not import that system yet."
-        )
     if not account.api_configured:
         raise ConflictError(f"No {account.system_name} API credentials stored")
     if account.system == "checkfront":
         return await checkfront_accounts.test_connection(mongo_client, user_id)
+    if account.system == "tripworks":
+        from app.integrations.tripworks.client import TripworksApiClient
+        from app.services.tripworks_pull import venue_today
 
-    from app.integrations.tripworks.client import TripworksApiClient
-    from app.services.tripworks_pull import venue_today
+        client = TripworksApiClient.from_account(account)
+        if client is None:
+            raise ConflictError(f"No {account.system_name} API credentials stored")
+        return len(await client.list_manifest(on_date=venue_today()))
 
-    client = TripworksApiClient.from_account(account)
-    if client is None:
-        raise ConflictError("No TripWorks API credentials stored")
-    return len(await client.list_manifest(on_date=venue_today()))
+    from app.integrations.booking_feed import BookingFeedClient
+
+    feed = BookingFeedClient.from_account(account)
+    if feed is None:
+        raise ConflictError(f"No {account.system_name} API credentials stored")
+    return len(await feed.list_bookings())

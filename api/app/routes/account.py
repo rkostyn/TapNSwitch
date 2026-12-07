@@ -11,6 +11,7 @@ from app.dependencies import (
     rate_limit,
     revoke_user_tokens,
 )
+from app.integrations.booking_feed import BookingFeedError
 from app.integrations.checkfront.client import CheckfrontApiError
 from app.integrations.tripworks.client import TripworksApiError
 from app.models.auth import TokenResponse
@@ -256,7 +257,7 @@ async def test_booking(
     """Try the stored credentials against today's bookings."""
     try:
         count = await booking_accounts.test_connection(mongo_client, current_user)
-    except (CheckfrontApiError, TripworksApiError) as exc:
+    except (CheckfrontApiError, TripworksApiError, BookingFeedError) as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
     return {"ok": True, "bookings_today": count}
 

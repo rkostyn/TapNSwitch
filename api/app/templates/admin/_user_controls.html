@@ -40,12 +40,11 @@
         <p class="control-hint warn">SECRETS_KEY is not set on the server, so credentials cannot be stored yet.</p>
         {% endif %}
         <div class="control-grid">
-            <label>booking system <input class="edit-input" id="bk-system" value="{{ u.booking.system_name or '' }}" placeholder="Checkfront or TripWorks" maxlength="80"></label>
-            <label>API URL <input class="edit-input" id="bk-url" value="{{ u.booking.api_url or '' }}" placeholder="https://yourvenue.checkfront.com/api/3.0 or https://yourvenue.tripworks.com"></label>
-            <label>API key <input class="edit-input" id="bk-key" value="{{ u.booking.api_key or '' }}" autocomplete="off"
-                placeholder="{{ 'TripWorks: paste the key, or leave blank to keep it' if u.booking.system == 'tripworks' and u.booking.has_secret else '' }}"></label>
+            <label>booking system <input class="edit-input" id="bk-system" value="{{ u.booking.system_name or '' }}" placeholder="Name of the booking system" maxlength="80"></label>
+            <label>API URL <input class="edit-input" id="bk-url" value="{{ u.booking.api_url or '' }}" placeholder="https://"></label>
+            <label>API key <input class="edit-input" id="bk-key" value="{{ u.booking.api_key or '' }}" autocomplete="off"></label>
             <label>API secret <input class="edit-input" id="bk-secret" type="password" autocomplete="off"
-                placeholder="{{ 'stored — leave blank to keep' if u.booking.has_secret else 'Checkfront secret. TripWorks can use the API key field.' }}"></label>
+                placeholder="{{ 'stored — leave blank to keep' if u.booking.has_secret else 'Optional when the key is a bearer token' }}"></label>
             <label>thrower field keys <input class="edit-input" id="bk-fields" value="{{ u.booking.player_field_keys or '' }}" placeholder="comma separated, optional"></label>
         </div>
         <div class="control-row">
@@ -59,10 +58,6 @@
         {% if u.booking.system == 'checkfront' or u.booking.has_webhook_key %}
         <p class="control-hint">Webhook URL: <code>{{ u.webhook_path }}</code> on the API, sending the key in an <code>X-Checkfront-Webhook-Key</code> header.
             {% if u.booking.has_webhook_key %}A webhook key is stored; it is only shown when created.{% endif %}</p>
-        {% elif u.booking.system == 'tripworks' %}
-        <p class="control-hint">The TripWorks key needs Bookings Read and Manifest Read. Create it under Setup, Integrations, REST API. It is shown only once.</p>
-        {% elif u.booking.system == 'other' %}
-        <p class="control-hint">{{ u.booking.system_name }} is saved. TapNSwitch does not import that system yet.</p>
         {% endif %}
         <p class="control-hint" id="bk-result"></p>
     </section>

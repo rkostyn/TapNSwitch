@@ -36,9 +36,8 @@ from app.routes.match import router as match_router
 from app.routes.player import router as player_router
 from app.routes.round import router as round_router
 from app.routes.throw import router as throw_router
-from app.services.booking_accounts import as_checkfront, pollable_accounts
-from app.services.checkfront_pull import pull_checkfront_bookings
-from app.services.tripworks_pull import pull_tripworks_bookings
+from app.services.booking_accounts import pollable_accounts
+from app.services.booking_pull import pull_account_bookings
 from app.services.errors import DomainError
 from app.settings import get_settings
 
@@ -69,11 +68,7 @@ async def _checkfront_sync_loop(mongo_client: MongoClient) -> None:
             accounts = []
         for account in accounts:
             try:
-                repo = EventRepository(mongo_client)
-                if account.system == "tripworks":
-                    await pull_tripworks_bookings(repo, account=account)
-                elif account.system == "checkfront":
-                    await pull_checkfront_bookings(repo, account=as_checkfront(account))
+                await pull_account_bookings(EventRepository(mongo_client), account)
             except Exception:
                 logger.exception("Background booking sync failed for %s", account.owner)
         await asyncio.sleep(interval)

@@ -33,6 +33,7 @@ def new_event_document(
     checkfront: dict | None = None,
     owner: str | None = None,
     source: str | None = None,
+    booking_system: str | None = None,
     now: datetime | None = None,
 ) -> dict:
     """A new event. ``checkfront`` holds the ``checkfront_*`` fields for an
@@ -51,6 +52,7 @@ def new_event_document(
         "created_by": created_by,
         "owner": owner,
         "source": source if source is not None else ("checkfront" if checkfront is not None else "manual"),
+        "booking_system": booking_system,
         **(checkfront or {}),
         "suggested_arena_count": suggested_arena_count,
         "suggested_arena_ids": list(suggested_arena_ids),
