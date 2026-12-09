@@ -85,7 +85,7 @@ def test_assign_group_to_arena_and_see_it_on_the_board(client, auth_token):
     board = client.get("/lanes", headers=auth_headers(auth_token))
     assert board.status_code == 200
     data = board.json()
-    assert data["venue"] == "Baltimore Urban Axes"
+    assert data["venue"] == "testuser"  # the account's venue name, else its user name
     assert len(data["arenas"]) == 6
     red = next(arena for arena in data["arenas"] if arena["arena_id"] == "red")
     assert [lane["lane_id"] for lane in red["lanes"]] == ["red-1", "red-2"]
@@ -183,8 +183,8 @@ def test_swiss_generate_deals_matches_onto_group_lanes(client, auth_token):
     black = next(arena for arena in board["arenas"] if arena["arena_id"] == "black")
     assert black["group"]["event_type"] == "tournament"
     matches = client.post(f"/event/{event_id}/swiss/generate", headers=auth_headers(auth_token)).json()
-    assert len(matches) == 4  # swiss by default
-    assert [m["arena_id"] for m in matches] == ["black-1", "black-2", "black-1", "black-2"]
+    assert len(matches) == 2  # swiss by default: round 1 only
+    assert [m["arena_id"] for m in matches] == ["black-1", "black-2"]
 
 
 def test_swiss_generate_without_arenas_leaves_lane_empty(client, auth_token):
@@ -197,14 +197,15 @@ def test_swiss_generate_without_arenas_leaves_lane_empty(client, auth_token):
     assert matches and all(m["arena_id"] is None for m in matches)
 
 
-def test_standard_event_does_not_assign_lanes(client, auth_token):
+def test_standard_event_deals_matches_onto_its_lanes(client, auth_token):
     event_id = _event_on_arena(client, auth_token, "white")
     board = client.get("/lanes", headers=auth_headers(auth_token)).json()
     white = next(arena for arena in board["arenas"] if arena["arena_id"] == "white")
     assert white["group"]["event_type"] == "standard"
     matches = client.post(f"/event/{event_id}/swiss/generate", headers=auth_headers(auth_token)).json()
     assert len(matches) == 6  # round robin on the floor
-    assert all(m["arena_id"] is None for m in matches)
+    lanes = [m["arena_id"] for m in sorted(matches, key=lambda m: m["sequence"])]
+    assert lanes == ["white-1", "white-2"] * 3  # dealt round the group's lanes in play order
 
 
 def test_waiting_groups_carry_event_type(client, auth_token):
@@ -225,6 +226,7 @@ async def test_standard_and_tournament_events_coexist():
     from app.db.mongo import DB_NAME
     from app.models.event import EventCreate
     from app.repositories.match_repository import MatchRepository
+    from app.services import roster_edits
     from app.services.event_stages import generate_swiss_matches
     from app.services.lanes import assign_event_arenas, build_lane_board
     from app.tests.fakes import FakeRedisClient
@@ -242,10 +244,10 @@ async def test_standard_and_tournament_events_coexist():
 
     floor_matches = await generate_swiss_matches(mongo, floor.event_id)
     tourney_matches = await generate_swiss_matches(mongo, tourney.event_id)
-    assert len(floor_matches) == 6 and all(m.arena_id is None for m in floor_matches)
-    assert [m.arena_id for m in tourney_matches] == ["blue-1", "blue-2", "green-1", "green-2"]
+    assert len(floor_matches) == 6 and {m.arena_id for m in floor_matches} == {"red-1", "red-2"}
+    assert [m.arena_id for m in tourney_matches] == ["blue-1", "blue-2"]  # swiss round 1
 
-    board = await build_lane_board(repo)
+    board = await build_lane_board(repo, "coach")
     types = {a.arena_id: a.group.event_type for a in board.arenas if a.group}
     assert types == {"red": "standard", "blue": "tournament", "green": "tournament"}
 
@@ -254,16 +256,18 @@ async def test_standard_and_tournament_events_coexist():
     for event, matches in ((floor, floor_matches), (tourney, tourney_matches)):
         await throws.insert_one({
             "throw_id": f"t-{event.event_id}", "event_id": event.event_id,
-            "match_id": matches[0].match_id, "round_id": "r", "player_id": "Alex",
+            "match_id": matches[0].match_id, "round_id": "r", "player_id": event.roster[0].player_id,
             "points": 5, "timestamp": event.timestamp,
         })
-        await repo.add_player(event.event_id, "Eve")
+        await repo.update_roster(event.event_id, lambda roster, _late: roster_edits.add(roster, "Eve"))
     floor_all = await generate_swiss_matches(mongo, floor.event_id)
     tourney_all = await generate_swiss_matches(mongo, tourney.event_id)
-    floor_new = [m for m in floor_all if "Eve" in (m.player_1_id, m.player_2_id)]
-    tourney_new = [m for m in tourney_all if "Eve" in (m.player_1_id, m.player_2_id)]
-    assert len(floor_new) == 4 and all(m.arena_id is None for m in floor_new)
-    assert len(tourney_new) == 2
+    floor_eve = (await repo.get_event(floor.event_id)).roster[-1].player_id
+    tourney_eve = (await repo.get_event(tourney.event_id)).roster[-1].player_id
+    floor_new = [m for m in floor_all if floor_eve in (m.player_1_id, m.player_2_id)]
+    tourney_new = [m for m in tourney_all if tourney_eve in (m.player_1_id, m.player_2_id)]
+    assert len(floor_new) == 4 and all(m.arena_id in {"red-1", "red-2"} for m in floor_new)
+    assert len(tourney_new) == 1  # joins the round in progress (a bye)
     assert all(m.arena_id in {"blue-1", "blue-2", "green-1", "green-2"} for m in tourney_new)
     assert len(await MatchRepository(mongo).get_matches_by_event(floor.event_id)) == 10
 

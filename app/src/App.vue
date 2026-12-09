@@ -1,18 +1,20 @@
 <script setup lang="ts">
-  import { ref, nextTick, computed, useTemplateRef } from 'vue'
+  import { ref, nextTick, computed, onMounted, useTemplateRef } from 'vue'
+  import { getEvent, getMatch, isSignedIn } from './api'
+  import { readAppLocation, setAppLocation } from './appLocation'
+  import { lockForScoring } from './matchLock'
   import ScoreBoard from './components/ScoreBoard.vue'
   import AppHeader from './components/AppHeader.vue'
-  import TvScoreView from './components/TvScoreView.vue'
-  import { GHOST_PLAYER_ID, GHOST_DISPLAY_NAME } from './config'
-  import { arenaLabel } from './venue'
+  import TvLaneView from './components/TvLaneView.vue'
+  import TournamentBoard from './components/TournamentBoard.vue'
+  import { displayPlayer } from './roster'
+  import { arenaLabel, laneLabel } from './venue'
   import { useEventsModal } from './composables/useEventsModal'
   import { readDisplayRoute } from './displayRoute'
   import type { ApiEvent } from './api'
   import type { MatchContext, SelectMatchPayload } from './match'
 
   const displayRoute = readDisplayRoute()
-
-  const displayName = (id: string) => (id === GHOST_PLAYER_ID ? GHOST_DISPLAY_NAME : id)
 
   const totalRounds = ref(3)
   const player1Name = ref('Player 1')
@@ -51,6 +53,7 @@
 
   function applyConfig() {
     matchContext.value = null
+    setAppLocation(null)
     totalRounds.value = configRounds.value
     player1Name.value = configP1.value || 'Player 1'
     player2Name.value = configP2.value || 'Player 2'
@@ -64,25 +67,75 @@
       console.error('Selected match has an undecided player; not opening it', match)
       return
     }
-    player1Name.value = displayName(match.player_1_id)
-    player2Name.value = displayName(match.player_2_id)
+    const roster = event?.roster ?? []
+    player1Name.value = displayPlayer(match.player_1_id, roster)
+    player2Name.value = displayPlayer(match.player_2_id, roster)
     totalRounds.value = match.rounds_per_match
     matchContext.value = {
       matchId: match.match_id,
       eventId: match.event_id,
       player1Id: match.player_1_id,
       player2Id: match.player_2_id,
+      roster,
       eventName: event?.event_name ?? '',
       arenaIds: event?.arena_ids ?? [],
       arenaLabel: matchArenaLabel ?? '',
+      laneId: match.arena_id ?? null,
+      rules: {
+        tiebreakers: event?.tiebreakers ?? true,
+        outOfReach: event?.out_of_reach ?? false,
+        playAllRounds: event?.play_all_rounds ?? true,
+      },
+      bracket: match.match_type === 'bracket',
       isFinished: match.is_finished,
     }
     showConfig.value = false
+    // A refresh comes back to this match
+    setAppLocation({ kind: 'match', matchId: match.match_id })
+  }
+
+  // After a refresh: back to the event or match that was on screen. A match
+  // another device has taken in the meantime opens its event instead.
+  async function restoreLocation() {
+    const where = readAppLocation()
+    if (!where || !isSignedIn() || displayRoute.kind !== 'app') return
+    if (where.kind === 'event') {
+      showConfig.value = false
+      openEvents(where.eventId)
+      return
+    }
+    try {
+      const match = await getMatch(where.matchId)
+      const event = match.event_id ? await getEvent(match.event_id) : null
+      const lock = await lockForScoring(match.match_id, false)
+      if (lock.status === 'locked') {
+        onSelectMatch({ match: lock.match, event, arenaLabel: laneLabel(lock.match.arena_id) })
+      } else if (event) {
+        showConfig.value = false
+        openEvents(event.event_id)
+      }
+    } catch (e) {
+      console.warn('Could not reopen the match from the last visit', e)
+      setAppLocation(null)
+    }
+  }
+
+  onMounted(() => { void restoreLocation() })
+
+  // Keep what is already on screen in step with a rename or other roster edit
+  function onRosterChanged(event: ApiEvent) {
+    if (activeGroup.value?.event_id === event.event_id) activeGroup.value = event
+    const context = matchContext.value
+    if (!context || context.eventId !== event.event_id) return
+    context.roster = event.roster
+    player1Name.value = displayPlayer(context.player1Id, event.roster)
+    player2Name.value = displayPlayer(context.player2Id, event.roster)
   }
 
   function onMatchDone() {
     const eventId = matchContext.value?.eventId ?? null
     matchContext.value = null
+    setAppLocation(null)
     if (eventId) {
       openEvents(eventId)
     } else {
@@ -92,9 +145,18 @@
 </script>
 
 <template>
-  <TvScoreView v-if="displayRoute.isDisplay" :arenaId="displayRoute.arenaId" />
+  <TvLaneView v-if="displayRoute.kind === 'tv'" :laneUuid="displayRoute.laneUuid" />
+  <TournamentBoard v-else-if="displayRoute.kind === 'board'" :eventId="displayRoute.eventId" />
   <div v-else class="page">
-    <AppHeader @openConfig="openConfig" @selectMatch="onSelectMatch" @selectGroup="onSelectGroup" />
+    <AppHeader
+      :title="matchContext?.eventName ?? ''"
+      :titleEventId="matchContext?.eventId ?? null"
+      :titleLane="laneLabel(matchContext?.laneId)"
+      @openConfig="openConfig"
+      @selectMatch="onSelectMatch"
+      @selectGroup="onSelectGroup"
+      @rosterChanged="onRosterChanged"
+    />
 
     <div class="content">
       <ScoreBoard

@@ -3,7 +3,9 @@ annotated-types==0.7.0
 anyio==4.13.0
 bcrypt==5.0.0
 certifi==2026.2.25
+cffi==2.0.0
 click==8.3.2
+cryptography==46.0.3
 dnspython==2.8.0
 email-validator==2.3.0
 fastapi==0.135.3
@@ -21,6 +23,7 @@ MarkupSafe==3.0.3
 mdurl==0.1.2
 prometheus-fastapi-instrumentator==7.1.0
 prometheus_client==0.24.1
+pycparser==2.23
 pydantic==2.12.5
 pydantic-extra-types==2.11.2
 pydantic-settings==2.14.0

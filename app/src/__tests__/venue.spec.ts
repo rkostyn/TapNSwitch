@@ -2,7 +2,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { VenueLayout } from '../api'
 
 const getVenue = vi.fn<() => Promise<VenueLayout>>()
-vi.mock('../api', () => ({ getVenue: () => getVenue() }))
+const getFloor = vi.fn()
+let signedIn = false
+vi.mock('../api', () => ({ getVenue: () => getVenue(), getFloor: () => getFloor(), isSignedIn: () => signedIn }))
 
 const layout: VenueLayout = {
   venue: 'Baltimore Urban Axes',
@@ -21,6 +23,8 @@ async function load() {
 describe('venue store', () => {
   beforeEach(() => {
     getVenue.mockReset()
+    getFloor.mockReset()
+    signedIn = false
     vi.spyOn(console, 'error').mockImplementation(() => {})
   })
 
@@ -41,9 +45,8 @@ describe('venue store', () => {
     expect(v.arenaById('white')?.color).toBe('#e5e7eb')
     expect(v.arenaLabel(['red', 'white', 'mystery'])).toBe('Red / White / mystery')
     expect(v.laneLabel('red-2')).toBe('Red · Lane 2')
-    // Unknown lane number on a known arena, and a bare arena id
-    expect(v.laneLabel('white-3')).toBe('White · Lane 3')
-    expect(v.laneLabel('red')).toBe('Red')
+    // Lanes are the floor's own: one not on it (removed) shows its id
+    expect(v.laneLabel('white-3')).toBe('white-3')
     expect(v.laneLabel('nowhere-1')).toBe('nowhere-1')
   })
 
@@ -65,5 +68,23 @@ describe('venue store', () => {
     await Promise.all([v.loadVenue(), v.loadVenue()])
     await v.loadVenue()
     expect(getVenue).toHaveBeenCalledTimes(1)
+  })
+
+  it('uses the account floor when signed in, and reloads it', async () => {
+    signedIn = true
+    getFloor.mockResolvedValue({
+      venue_name: 'Durham Urban Axes',
+      arenas: [{ arena_id: 'axe-pit', name: 'Axe Pit', color: '#fde047', text_color: '#111827', lanes: [{ lane_id: 'axe-pit-1', label: 'Lane 1', lane_uuid: 'u' }] }],
+    })
+    const v = await load()
+    await v.loadVenue()
+    expect(getVenue).not.toHaveBeenCalled()
+    expect(v.venue.name).toBe('Durham Urban Axes')
+    expect(v.laneLabel('axe-pit-1')).toBe('Axe Pit · Lane 1')
+
+    signedIn = false
+    getVenue.mockResolvedValue(layout)
+    await v.reloadVenue()
+    expect(v.venue.name).toBe('Baltimore Urban Axes')
   })
 })

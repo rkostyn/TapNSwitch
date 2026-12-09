@@ -13,9 +13,12 @@ import {
   generateBracket,
   generateSwissMatches,
   generateSwissScores,
+  pairNextSwissRound,
   getEvent,
   getMatchesByEvent,
+  playerLeaves,
   removePlayer,
+  renamePlayer,
   setEventType,
   setPlayerLate,
   updateMatchRounds,
@@ -24,18 +27,21 @@ import {
   type ApiMatch,
   type EventType,
 } from '../api'
-import { isDelayedByLate, sortForMatchList } from '../eventMatches'
+import { isDelayedByLate, matchLabel, sortForMatchList } from '../eventMatches'
 import { eventTypeOf, eventTypeRules, pairingStyleOf } from '../eventType'
 import { lockForScoring } from '../matchLock'
 import type { SelectMatchPayload } from '../match'
 import type { PairingStyle } from '../config'
 import { laneLabel } from '../venue'
+import { rememberLane } from '../deviceLane'
 
 export interface EventDetailHooks {
   /** After every successful event load (initial and after regeneration). */
   onLoaded: (event: ApiEvent) => void
   /** A match has been locked for this device and should open on the scoreboard. */
   onMatchSelected: (payload: SelectMatchPayload) => void
+  /** A thrower was added, renamed, left or removed. */
+  onRosterChanged: (event: ApiEvent) => void
   /** The event has been closed. */
   onClosed: () => void
 }
@@ -59,6 +65,10 @@ export function useEventDetail(eventId: () => string, hooks: EventDetailHooks) {
   // Bracket prompt
   const showBracketPrompt = ref(false)
   const bracketRounds = ref(3)
+  // How many of the top of the standings go through; null: everyone
+  const bracketPlayers = ref<number | null>(null)
+  // Quarterfinals, semifinals and final; null: as the rest
+  const bracketFinalsRounds = ref<number | null>(null)
 
   // Takeover state: a match another device holds, awaiting override confirmation
   const takeover = ref<{ match: ApiMatch; lockedBy: string } | null>(null)
@@ -131,30 +141,62 @@ export function useEventDetail(eventId: () => string, hooks: EventDetailHooks) {
     }
   }
 
+  // The schedule may no longer match the roster: offer to update it
+  function offerRegen() {
+    if (swissGenerated.value && !bracketGenerated.value) needsRegen.value = true
+  }
+
+  function rosterChanged(updated: ApiEvent) {
+    event.value = updated
+    hooks.onRosterChanged(updated)
+  }
+
   async function submitAddPlayer() {
     const name = newPlayer.value.trim()
     if (!name) return
     await run(async () => {
-      event.value = await addPlayer(eventId(), name)
+      rosterChanged(await addPlayer(eventId(), name))
       newPlayer.value = ''
-      // A new player needs matches — surface the generate controls again.
-      if (swissGenerated.value) needsRegen.value = true
+      offerRegen()
     }, 'Failed to add player.')
   }
 
-  async function removePlayerFromEvent(player: string) {
+  // Resolves true on success, so the edit panel knows whether to close
+  async function renameEventPlayer(playerId: string, name: string): Promise<boolean> {
+    let renamed = false
     await run(async () => {
-      event.value = await removePlayer(eventId(), player)
-      // The schedule no longer matches the roster — offer to rebuild it.
-      if (swissGenerated.value) needsRegen.value = true
-    }, 'Failed to remove player.')
+      rosterChanged(await renamePlayer(eventId(), playerId, name))
+      renamed = true
+    }, 'Failed to rename player.')
+    return renamed
   }
 
-  async function toggleLate(player: string) {
-    if (!event.value) return
-    const late = !event.value.late_players.includes(player)
+  // Leaving or removing also changes matches, so reload them (without the
+  // full-screen loading state, which would collapse the player list)
+  async function depart(action: typeof playerLeaves, playerId: string, fallback: string) {
     await run(async () => {
-      event.value = await setPlayerLate(eventId(), player, late)
+      rosterChanged(await action(eventId(), playerId))
+      matches.value = await getMatchesByEvent(eventId())
+      offerRegen()
+    }, fallback)
+  }
+
+  const leaveEarly = (playerId: string) => depart(playerLeaves, playerId, 'Failed to update player.')
+  const removeFromEvent = (playerId: string) => depart(removePlayer, playerId, 'Failed to remove player.')
+
+  // Adding the name of someone who left brings them back under the same id
+  async function returnPlayer(name: string) {
+    await run(async () => {
+      rosterChanged(await addPlayer(eventId(), name))
+      offerRegen()
+    }, 'Failed to bring the player back.')
+  }
+
+  async function toggleLate(playerId: string) {
+    if (!event.value) return
+    const late = !event.value.late_players.includes(playerId)
+    await run(async () => {
+      event.value = await setPlayerLate(eventId(), playerId, late)
     }, 'Failed to update player.')
   }
 
@@ -179,7 +221,34 @@ export function useEventDetail(eventId: () => string, hooks: EventDetailHooks) {
     }, 'Failed to update matches.')
   }
 
+  // Swiss: which round is in play, and whether the next can be paired yet
+  const swissRound = computed(() => event.value?.swiss_round ?? 0)
+  const swissRounds = computed(() => event.value?.swiss_matches_per_player ?? 0)
+  const roundMatchesLeft = computed(() =>
+    swissMatches.value.filter(m => m.swiss_round === swissRound.value && !m.is_finished).length,
+  )
+  const canPairNextRound = computed(() =>
+    swissRound.value > 0 && swissRound.value < swissRounds.value && !bracketGenerated.value,
+  )
+
+  // The coach is asked first when the round still has matches open
+  async function pairNextRound() {
+    const left = roundMatchesLeft.value
+    if (left && !window.confirm(
+      `${left} match${left === 1 ? '' : 'es'} in round ${swissRound.value} ${left === 1 ? "isn't" : "aren't"} finished. `
+      + `Pair round ${swissRound.value + 1} anyway? Open matches can still be played and count once finished.`,
+    )) return
+    await run(async () => {
+      await pairNextSwissRound(eventId(), left > 0)
+      await load()
+    }, 'Failed to pair the next round.')
+  }
+
   async function generateScores() {
+    const left = swissRound.value ? roundMatchesLeft.value : 0
+    if (left && !window.confirm(
+      `${left} match${left === 1 ? '' : 'es'} in the last round ${left === 1 ? "isn't" : "aren't"} finished. Generate the standings anyway?`,
+    )) return
     await run(async () => {
       const result = await generateSwissScores(eventId())
       if (event.value) event.value = { ...event.value, swiss_standings: result }
@@ -188,7 +257,9 @@ export function useEventDetail(eventId: () => string, hooks: EventDetailHooks) {
 
   async function confirmBracket() {
     await run(async () => {
-      await generateBracket(eventId(), bracketRounds.value)
+      const players = bracketPlayers.value ? Math.round(bracketPlayers.value) : null
+      const finals = bracketFinalsRounds.value ? Math.round(bracketFinalsRounds.value) : null
+      await generateBracket(eventId(), bracketRounds.value, players, finals)
       showBracketPrompt.value = false
       await load()
     }, 'Failed to generate bracket.')
@@ -206,7 +277,8 @@ export function useEventDetail(eventId: () => string, hooks: EventDetailHooks) {
       error.value = 'Both players must be decided before this match can start.'
       return
     }
-    // Finished matches open directly — scores stay editable after the fact
+    // A finished match opens for editing its scores, once the coach confirms
+    if (match.is_finished && !window.confirm(`${matchLabel(match, event.value?.roster ?? [])} is finished. Edit its scores?`)) return
     await acquire(match, false)
   }
 
@@ -219,6 +291,8 @@ export function useEventDetail(eventId: () => string, hooks: EventDetailHooks) {
         takeover.value = { match, lockedBy: result.lockedBy }
       } else {
         const locked = result.match
+        // This iPad is now on that lane: its next visit here lists that lane first
+        rememberLane(locked.arena_id)
         hooks.onMatchSelected({ match: locked, event: event.value, arenaLabel: laneLabel(locked.arena_id) })
       }
     } catch (e) {
@@ -281,6 +355,8 @@ export function useEventDetail(eventId: () => string, hooks: EventDetailHooks) {
     needsRegen,
     showBracketPrompt,
     bracketRounds,
+    bracketPlayers,
+    bracketFinalsRounds,
     takeover,
     sortedSwissMatches,
     lateMatch,
@@ -293,11 +369,19 @@ export function useEventDetail(eventId: () => string, hooks: EventDetailHooks) {
     canChangeType,
     load,
     submitAddPlayer,
-    removePlayerFromEvent,
+    renameEventPlayer,
+    leaveEarly,
+    removeFromEvent,
+    returnPlayer,
     toggleLate,
     saveConfigAndGenerate,
     regenerateMatches,
     generateScores,
+    swissRound,
+    swissRounds,
+    roundMatchesLeft,
+    canPairNextRound,
+    pairNextRound,
     confirmBracket,
     changeMatchRounds,
     selectMatch,

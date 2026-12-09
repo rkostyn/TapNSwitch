@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <title>Admin / {{ collection }} / {{ doc_id }}</title>
-    <link rel="stylesheet" href="/static/admin.css?v=6">
+    <link rel="stylesheet" href="/static/admin.css?v=7">
 </head>
 <body>
 
@@ -141,6 +141,8 @@ async function confirmDelete() {
         </tr>
         {% endfor %}
     </table>
+
+    {% if user_admin %}{% include "admin/_user_controls.html" %}{% endif %}
 
     {# ── Player cards ── #}
     {% if collection == "throws" and doc.player_id %}

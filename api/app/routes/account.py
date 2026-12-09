@@ -1,0 +1,218 @@
+"""The signed-in venue account's settings and floor (arenas and lanes)."""
+from fastapi import APIRouter, Depends, HTTPException
+
+from app.db.mongo import DB_NAME, MongoClient
+from app.db.redis import RedisClient
+from app.dependencies import (
+    create_access_token,
+    get_current_user,
+    get_mongo_client,
+    get_redis_client,
+    rate_limit,
+    revoke_user_tokens,
+)
+from app.integrations.checkfront.client import CheckfrontApiError
+from app.models.auth import TokenResponse
+from app.models.floor import AccountUpdate, ArenaCreate, ArenaUpdate, CheckfrontSettings, Floor, PasswordChange
+from app.repositories.user_repository import UserRepository
+from app.routes.auth import TOKEN_TTL_SECONDS
+from app.services import checkfront_accounts, floors
+from app.services.lane_status import tv_idle_minutes
+
+router = APIRouter(tags=["Account"])
+
+
+async def account_settings(mongo_client: MongoClient, user_id: str) -> dict:
+    doc = await UserRepository(mongo_client).get_user_doc(user_id)
+    if not doc:
+        raise HTTPException(status_code=404, detail="User not found")
+    return {
+        "user_id": doc["user_id"],
+        "user_name": doc["user_name"],
+        "venue_name": doc.get("venue_name") or "",
+        "tv_idle_minutes": await tv_idle_minutes(mongo_client, user_id),
+        "is_admin": bool(doc.get("is_admin")),
+    }
+
+
+async def update_account(mongo_client: MongoClient, user_id: str, body: AccountUpdate) -> dict:
+    repo = UserRepository(mongo_client)
+    fields: dict = {}
+    unset: tuple[str, ...] = ()
+    if body.venue_name is not None:
+        if body.venue_name.strip():
+            fields["venue_name"] = body.venue_name.strip()
+        else:
+            unset = ("venue_name",)
+    if body.tv_idle_minutes is not None:
+        fields["tv_idle_minutes"] = body.tv_idle_minutes
+    if fields or unset:
+        await repo.update_fields(user_id, fields, unset=unset)
+    return await account_settings(mongo_client, user_id)
+
+
+@router.get("/account")
+async def get_account(
+    current_user: str = Depends(get_current_user),
+    mongo_client: MongoClient = Depends(get_mongo_client),
+):
+    return await account_settings(mongo_client, current_user)
+
+
+@router.put("/account")
+async def put_account(
+    body: AccountUpdate,
+    current_user: str = Depends(get_current_user),
+    mongo_client: MongoClient = Depends(get_mongo_client),
+):
+    """Venue name and lane TV timeout."""
+    return await update_account(mongo_client, current_user, body)
+
+
+@router.get("/floor", response_model=Floor)
+async def get_floor(
+    current_user: str = Depends(get_current_user),
+    mongo_client: MongoClient = Depends(get_mongo_client),
+):
+    """The caller's arenas and lanes, with each lane's TV link UUID."""
+    return await floors.get_floor(mongo_client, current_user)
+
+
+@router.post("/floor/arenas", response_model=Floor)
+async def add_arena(
+    body: ArenaCreate,
+    current_user: str = Depends(get_current_user),
+    mongo_client: MongoClient = Depends(get_mongo_client),
+):
+    return await floors.add_arena(mongo_client, current_user, body.name, body.color, body.lanes)
+
+
+@router.patch("/floor/arenas/{arena_id}", response_model=Floor)
+async def update_arena(
+    arena_id: str,
+    body: ArenaUpdate,
+    current_user: str = Depends(get_current_user),
+    mongo_client: MongoClient = Depends(get_mongo_client),
+):
+    return await floors.update_arena(mongo_client, current_user, arena_id, body.name, body.color)
+
+
+@router.delete("/floor/arenas/{arena_id}", response_model=Floor)
+async def remove_arena(
+    arena_id: str,
+    current_user: str = Depends(get_current_user),
+    mongo_client: MongoClient = Depends(get_mongo_client),
+):
+    """Refused (409) while an open group is on the arena."""
+    return await floors.remove_arena(mongo_client, current_user, arena_id)
+
+
+@router.post("/floor/arenas/{arena_id}/lanes", response_model=Floor)
+async def add_lane(
+    arena_id: str,
+    current_user: str = Depends(get_current_user),
+    mongo_client: MongoClient = Depends(get_mongo_client),
+):
+    return await floors.add_lane(mongo_client, current_user, arena_id)
+
+
+@router.delete("/floor/lanes/{lane_id}", response_model=Floor)
+async def remove_lane(
+    lane_id: str,
+    current_user: str = Depends(get_current_user),
+    mongo_client: MongoClient = Depends(get_mongo_client),
+):
+    return await floors.remove_lane(mongo_client, current_user, lane_id)
+
+
+@router.post("/floor/lanes/{lane_id}/regenerate", response_model=Floor)
+async def regenerate_lane(
+    lane_id: str,
+    current_user: str = Depends(get_current_user),
+    mongo_client: MongoClient = Depends(get_mongo_client),
+):
+    """A new TV link for the lane; the old link stops working."""
+    await floors.regenerate_lane(mongo_client, current_user, lane_id)
+    return await floors.get_floor(mongo_client, current_user)
+
+
+# ---------------------------------------------------------------------------
+# The account's own Checkfront credentials
+# ---------------------------------------------------------------------------
+
+async def _checkfront_summary(mongo_client: MongoClient, user_id: str) -> dict:
+    collection = await mongo_client.get_collection(DB_NAME, "users")
+    doc = await collection.find_one({"user_id": user_id}, {"_id": 0, "password_hash": 0})
+    if not doc:
+        raise HTTPException(status_code=404, detail="User not found")
+    return {
+        **checkfront_accounts.summary(doc),
+        # The API path; the app puts the API's address in front of it
+        "webhook_path": f"/integrations/checkfront/webhook/{user_id}",
+    }
+
+
+@router.get("/account/checkfront")
+async def get_checkfront(
+    current_user: str = Depends(get_current_user),
+    mongo_client: MongoClient = Depends(get_mongo_client),
+):
+    """The account's Checkfront settings, without its secret or webhook key."""
+    return await _checkfront_summary(mongo_client, current_user)
+
+
+@router.put("/account/checkfront")
+async def put_checkfront(
+    body: CheckfrontSettings,
+    current_user: str = Depends(get_current_user),
+    mongo_client: MongoClient = Depends(get_mongo_client),
+):
+    """Store the account's credentials. A blank secret keeps the stored one. A
+    webhook key is made the first time, or on request, and returned only then."""
+    created = await checkfront_accounts.save(mongo_client, current_user, body.model_dump())
+    return {**await _checkfront_summary(mongo_client, current_user), **created}
+
+
+@router.delete("/account/checkfront")
+async def delete_checkfront(
+    current_user: str = Depends(get_current_user),
+    mongo_client: MongoClient = Depends(get_mongo_client),
+):
+    await checkfront_accounts.clear(mongo_client, current_user)
+    return await _checkfront_summary(mongo_client, current_user)
+
+
+@router.post("/account/checkfront/test")
+async def test_checkfront(
+    current_user: str = Depends(get_current_user),
+    mongo_client: MongoClient = Depends(get_mongo_client),
+):
+    """Try the stored credentials by listing today's bookings."""
+    try:
+        count = await checkfront_accounts.test_connection(mongo_client, current_user)
+    except CheckfrontApiError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    return {"ok": True, "bookings_today": count}
+
+
+# ---------------------------------------------------------------------------
+# The account's own password
+# ---------------------------------------------------------------------------
+
+@router.put("/account/password", response_model=TokenResponse, dependencies=[Depends(rate_limit(10, 60))])
+async def change_password(
+    body: PasswordChange,
+    current_user: str = Depends(get_current_user),
+    mongo_client: MongoClient = Depends(get_mongo_client),
+    redis_client: RedisClient = Depends(get_redis_client),
+):
+    """Change the caller's password. The current one must match (403). Every
+    other device is signed out; the reply is a fresh token for this one."""
+    repo = UserRepository(mongo_client)
+    doc = await repo.get_user_doc(current_user)
+    if not doc or not await repo.verify_user(doc["user_name"], body.current_password):
+        raise HTTPException(status_code=403, detail="The current password is wrong")
+    await repo.set_password(current_user, body.new_password)
+    await revoke_user_tokens(current_user, redis_client)
+    token = await create_access_token(subject=current_user, redis_client=redis_client, expires_seconds=TOKEN_TTL_SECONDS)
+    return TokenResponse(access_token=token, expires_in=TOKEN_TTL_SECONDS)

@@ -41,13 +41,24 @@ class Settings(BaseSettings):
     app_name: str | None = None
     log_level: str = "INFO"
     cors_origins: str = ""
+    # Public address of the scoring app, for the TV and board links shown in
+    # the admin panel (e.g. https://scores.example.com). Unset: paths only.
+    app_url: str = ""
 
     # First admin, created on startup when no admin exists
     initial_admin_password: str = ""
     initial_admin_username: str = "admin"
     initial_admin_email: str = "admin@local.dev"
 
-    # Checkfront
+    # Encrypts per-user secrets (Checkfront credentials) at rest: a Fernet key,
+    # e.g. from ``python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"``
+    secrets_key: str = ""
+
+    # Checkfront. Each user (venue account) stores its own credentials from the
+    # admin panel. The CHECKFRONT_API_* / CHECKFRONT_WEBHOOK_SECRET variables are
+    # the legacy single-venue setup and only apply to the CHECKFRONT_OWNER user,
+    # who also owns Checkfront events imported before events had owners.
+    checkfront_owner: str = ""
     checkfront_webhook_secret: str = ""
     checkfront_api_url: str = ""
     checkfront_api_key: str = ""

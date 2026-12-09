@@ -15,16 +15,27 @@
   import { getOrCreateClientId } from '../clientId'
   import EventsModal from './EventsModal.vue'
   import LanesBoard from './LanesBoard.vue'
-  import { arenaLabel } from '../venue'
+  import SettingsModal from './SettingsModal.vue'
+  import { arenaLabel, reloadVenue } from '../venue'
   import { useEventsModal } from '../composables/useEventsModal'
 
   const clientId = getOrCreateClientId()
   const shortClientId = clientId.slice(0, 8)
 
+  /** The event of the match on the scoreboard, shown in the middle of the bar */
+  const props = defineProps<{
+    title?: string
+    /** The event of the match on the scoreboard: the title opens it */
+    titleEventId?: string | null
+    /** The lane that match is on, shown after the event name */
+    titleLane?: string
+  }>()
+
   const emit = defineEmits<{
     openConfig: []
     selectMatch: [payload: SelectMatchPayload]
     selectGroup: [group: ApiEvent | null]
+    rosterChanged: [event: ApiEvent]
   }>()
 
   const showLogin = ref(false)
@@ -36,6 +47,7 @@
   const loggedInUser = ref(getCookie('username') ?? '')
   const { showEvents, eventsInitialId, openEvents, closeEvents } = useEventsModal()
   const showLanes = ref(false)
+  const showSettings = ref(false)
 
   const checkfrontGroups = ref<ApiEvent[]>([])
   const selectedGroupId = ref('')
@@ -186,6 +198,14 @@
     loadCheckfrontGroups()
   }
 
+  // Settings may have just connected (or removed) Checkfront
+  function openMenu() {
+    showMenu.value = true
+    void loadCheckfrontStatus().then(() => {
+      if (checkfrontStatus.value?.configured) void loadCheckfrontGroups()
+    })
+  }
+
   function openLanes() {
     showLanes.value = true
   }
@@ -213,6 +233,7 @@
     deleteCookie('username')
     deleteCookie('token_issued_at')
     loggedInUser.value = ''
+    void reloadVenue()
   }
 
   async function submitLogin() {
@@ -226,6 +247,8 @@
       setCookie('token_issued_at', String(Date.now()), data.expires_in)
       loggedInUser.value = username.value
       showLogin.value = false
+      // This account's own floor replaces the default layout
+      void reloadVenue()
     } catch (e) {
       const status = errorStatus(e)
       if (status === 401) {
@@ -252,21 +275,30 @@
       class="menu-btn"
       type="button"
       aria-label="Menu"
-      @click="showMenu = true"
+      @click="openMenu"
     >Menu</button>
     <template v-else>
       <button class="auth-btn login-btn" @click="openLogin">Log In</button>
     </template>
+    <button
+      v-if="title && titleEventId"
+      class="header-title header-link"
+      type="button"
+      :aria-label="`Back to ${title}`"
+      @click="openEvents(props.titleEventId)"
+    >{{ title }}<span v-if="titleLane" class="header-lane"> · {{ titleLane }}</span></button>
+    <span v-else class="header-title">{{ title }}<span v-if="titleLane" class="header-lane"> · {{ titleLane }}</span></span>
     <button class="config-btn" aria-label="Match settings" @click="emit('openConfig')">&#9881;</button>
   </header>
 
   <Teleport to="body">
     <div v-if="showMenu" class="modal-overlay" @click.self="showMenu = false">
-      <div class="modal menu-sheet" role="dialog" aria-labelledby="staff-menu-title">
-        <h2 id="staff-menu-title" class="modal-title">Staff</h2>
+      <div class="modal menu-sheet" role="dialog" aria-label="Menu">
         <button class="modal-submit" type="button" @click="showMenu = false; openLanes()">Lanes</button>
         <button class="modal-submit" type="button" @click="showMenu = false; openEvents()">Events</button>
-        <label class="group-picker">
+        <button class="modal-submit" type="button" @click="showMenu = false; showSettings = true">Settings</button>
+        <!-- Bookings only for a venue with Checkfront set up -->
+        <label v-if="checkfrontStatus?.configured" class="group-picker">
           <span class="group-picker-label" :title="`Bookings for ${todayLabel}`">Today</span>
           <input
             class="group-search-input"
@@ -291,12 +323,13 @@
           </select>
         </label>
         <button
+          v-if="checkfrontStatus?.configured"
           class="auth-btn sync-btn"
           type="button"
           :disabled="syncLoading"
           @click="syncCheckfront"
         >{{ syncLoading ? 'Syncing…' : 'Sync' }}</button>
-        <p v-if="syncMessage" class="sync-message">{{ syncMessage }}</p>
+        <p v-if="checkfrontStatus?.configured && syncMessage" class="sync-message">{{ syncMessage }}</p>
         <p class="menu-user">{{ loggedInUser }} · {{ shortClientId }}</p>
         <div class="modal-actions">
           <button class="modal-cancel" type="button" @click="logout(); showMenu = false">Log Out</button>
@@ -312,8 +345,10 @@
     :initialEventId="eventsInitialId"
     @close="onEventsClose"
     @selectMatch="emit('selectMatch', $event)"
+    @rosterChanged="emit('rosterChanged', $event)"
   />
   <LanesBoard v-if="showLanes" @close="onLanesClose" @openEvent="openEventFromLanes" />
+  <SettingsModal v-if="showSettings" @close="showSettings = false" />
 
   <Teleport to="body">
     <div v-if="showLogin" class="modal-overlay" @click.self="showLogin = false">
@@ -356,6 +391,33 @@
 </template>
 
 <style scoped>
+.header-lane { color: #60a5fa; }
+
+.header-link {
+  background: none;
+  border: none;
+  font-family: inherit;
+  cursor: pointer;
+  text-decoration: underline;
+  text-decoration-color: #34d39966;
+  text-underline-offset: 4px;
+}
+
+.header-title {
+  flex: 1;
+  min-width: 0;
+  padding: 0 12px;
+  text-align: center;
+  font-size: 0.85rem;
+  font-weight: bold;
+  text-transform: uppercase;
+  letter-spacing: 2px;
+  color: #34d399;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .app-header {
   position: sticky;
   top: 0;

@@ -1,9 +1,10 @@
-// The venue floor layout (arenas, their colors and lanes), loaded once from
-// `GET /venue` at start-up. Until it loads, or if it fails, the label helpers
-// fall back to the raw ids.
+// The floor layout (arenas, their colors and lanes). Signed in, it is the
+// account's own floor (`GET /floor`); signed out, the default layout
+// (`GET /venue`). Until it loads, or if it fails, the label helpers fall back
+// to the raw ids.
 
 import { reactive, readonly } from 'vue'
-import { getVenue, type VenueArena } from './api'
+import { getFloor, getVenue, isSignedIn, type VenueArena } from './api'
 
 export type { VenueArena } from './api'
 
@@ -17,18 +18,41 @@ export const venue = readonly(state)
 
 let loading: Promise<void> | null = null
 
-/** Load the layout. Never rejects; a failed load can be retried by calling again. */
+async function fetchLayout(): Promise<{ name: string | null; arenas: VenueArena[] }> {
+  if (isSignedIn()) {
+    const floor = await getFloor()
+    return { name: floor.venue_name, arenas: floor.arenas }
+  }
+  const layout = await getVenue()
+  return { name: layout.venue, arenas: layout.arenas }
+}
+
+/** Load the layout once. Never rejects; a failed load can be retried by calling again. */
 export function loadVenue(): Promise<void> {
-  loading ??= getVenue()
+  loading ??= fetchLayout()
     .then(layout => {
-      state.name = layout.venue
+      if (!Array.isArray(layout.arenas)) throw new Error('The floor layout has no arenas list')
+      state.name = layout.name
       state.arenas = layout.arenas
     })
     .catch(e => {
-      console.error('Failed to load the venue layout; arena and lane labels will show raw ids', e)
+      console.error('Failed to load the floor layout; arena and lane labels will show raw ids', e)
       loading = null
     })
   return loading
+}
+
+/** Load the layout again: after signing in or out, or editing the floor. */
+export function reloadVenue(): Promise<void> {
+  loading = null
+  return loadVenue()
+}
+
+/** Show a floor the caller already has (an edit's reply) without another request. */
+export function setVenueArenas(arenas: VenueArena[], name?: string | null): void {
+  if (!Array.isArray(arenas)) return
+  state.arenas = arenas
+  if (name !== undefined) state.name = name
 }
 
 export function arenaById(arenaId: string): VenueArena | undefined {
@@ -42,11 +66,9 @@ export function arenaLabel(arenaIds: string[] | null | undefined): string {
 
 export function laneLabel(laneId: string | null | undefined): string {
   if (!laneId) return ''
-  const arenaId = laneId.includes('-') ? laneId.slice(0, laneId.lastIndexOf('-')) : laneId
-  const arena = arenaById(arenaId)
-  if (!arena) return laneId
-  const lane = arena.lanes.find(l => l.lane_id === laneId)
-  if (lane) return `${arena.name} · ${lane.label}`
-  const num = laneId.slice(arenaId.length + 1)
-  return num ? `${arena.name} · Lane ${num}` : arena.name
+  for (const arena of state.arenas) {
+    const lane = arena.lanes.find(l => l.lane_id === laneId)
+    if (lane) return `${arena.name} · ${lane.label}`
+  }
+  return laneId
 }

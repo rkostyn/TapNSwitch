@@ -36,5 +36,5 @@ export async function releaseMatch(matchId: string): Promise<void> {
 /** Who holds a lock, for the "In use by …" labels. */
 export function holderLabel(lockedBy: string | null, clientId: string): string {
   if (!lockedBy) return ''
-  return lockedBy === clientId ? 'this device' : `device ${lockedBy.slice(0, 8)}`
+  return lockedBy === clientId ? 'this device' : `device …${lockedBy.slice(-5)}`
 }
