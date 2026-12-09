@@ -189,8 +189,9 @@
 
 <template>
   <Teleport to="body">
-    <div class="modal-overlay" @click.self="emit('close')">
+    <div class="modal-overlay">
       <div class="modal" :class="{ wide: view === 'detail' }">
+        <button type="button" class="modal-close" aria-label="Close" @click="emit('close')">✕</button>
 
         <!-- Event detail view -->
         <EventDetail

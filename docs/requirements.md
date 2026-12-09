@@ -6,10 +6,11 @@ Product requirements, one section per area. Terms follow `GLOSSARY.md`.
 
 This app should be written with IPad's in mind.
   - We also want to support desktop and phones just in case.
+  - Every popup closes from a ✕ in its top-right corner (or its own Cancel / Done / Back). Tapping outside a popup doesn't close it, so a stray tap can't lose what's been entered.
 
 ## Admin
 
-In development (ENV=development), the API recreates mock events for the initial admin on every start: Round Robin events of 3 and 10 Players, and Swiss tournaments of 5 (2 Swiss Rounds, 2-round matches) and 25 (5 Swiss Rounds, 3-round matches), both with the top 8 to the Bracket. Names are random.
+In development (ENV=development), the API recreates mock events for the initial admin on every start. On IATF: Round Robin events of 3 and 10 Players, and Swiss tournaments of 5 (2 Swiss Rounds, 2-round matches) and 25 (5 Swiss Rounds, 3-round matches), both with the top 8 to the Bracket. On Urban: a Round Robin event of 4 Players ("Mock Urban Party") and a Swiss tournament of 7 (3 Swiss Rounds, 2-round matches, a Ghost Match each Swiss Round, top 4 to the Bracket: "Mock Urban Cup"). Names are random.
 
 A User is an account that signs in, not a Player (users != players).
   - A Venue is a User on a paid plan (e.g. Baltimore, Durham). Only Venues get a Floor (Arenas, Lanes and Lane TV links) and Checkfront. (Paid plans are not built yet; today every User gets a Floor.)

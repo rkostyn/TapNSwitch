@@ -221,8 +221,9 @@
     </div>
 
     <Teleport to="body">
-      <div v-if="showConfig" class="modal-overlay" @click.self="showConfig = false">
+      <div v-if="showConfig" class="modal-overlay">
         <div class="modal" role="dialog" aria-labelledby="match-settings-title">
+          <button type="button" class="modal-close" aria-label="Close" @click="showConfig = false">✕</button>
           <h2 id="match-settings-title" class="modal-title">Match Settings</h2>
 
           <p v-if="activeGroup" class="modal-group-note">

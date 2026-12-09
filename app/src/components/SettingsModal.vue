@@ -246,8 +246,9 @@
 
 <template>
   <Teleport to="body">
-    <div class="modal-overlay" @click.self="emit('close')">
+    <div class="modal-overlay">
       <div class="modal settings" role="dialog" aria-labelledby="settings-title">
+        <button type="button" class="modal-close" aria-label="Close" @click="emit('close')">✕</button>
         <div class="modal-header">
           <h2 id="settings-title" class="modal-title">Settings</h2>
           <button class="modal-cancel close-btn" @click="emit('close')">Done</button>
