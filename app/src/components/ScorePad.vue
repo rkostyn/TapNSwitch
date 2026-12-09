@@ -165,8 +165,8 @@
 }
 
 .button-wide {
-  width: 100%;
-  height: clamp(64px, 16vw, 84px);
+  width: 90%;
+  height: clamp(58px, 14.4vw, 76px);
   border-radius: 999px;
 }
 

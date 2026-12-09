@@ -38,7 +38,7 @@ export interface RulesetDescription {
 export const RULESETS: Record<Ruleset, RulesetDescription> = {
   iatf: { name: 'IATF', scores: [3, 1, 0, 5], clutchScores: [0, 7], drop: true, bull: 5 },
   // A dropped axe is scored as 0: Urban has no Drop button
-  urban: { name: 'Urban', scores: [0, 1, 2, 3, 4, 5], clutchScores: [0, 6, 7], drop: false, bull: 5 },
+  urban: { name: 'Urban', scores: [2, 1, 4, 3, 0, 5], clutchScores: [0, 6, 7], drop: false, bull: 5 },
 }
 
 export const DEFAULT_RULESET: Ruleset = 'iatf'
