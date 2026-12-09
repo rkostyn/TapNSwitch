@@ -437,7 +437,7 @@ describe('scoring options', () => {
 
   it('tie breakers off: the higher total wins a match level on rounds', () => {
     const rounds = [round([5, 5, 5, 5, 5], [1, 1, 1, 1, 1]), round([1, 1, 1, 1, 1], [3, 3, 3, 3, 3])]
-    expect(gameOutcome(rounds, DEFAULT_MATCH_OPTIONS)).toBe('tie')                       // big axe decides
+    expect(gameOutcome(rounds, DEFAULT_MATCH_OPTIONS)).toBe('tie')                       // the Tie Breaker decides
     expect(gameOutcome(rounds, { ...DEFAULT_MATCH_OPTIONS, tiebreakers: false })).toBe('p1')  // 30 v 20
     const level = [round([5, 5, 5, 5, 5], [4, 4, 4, 4, 4]), round([4, 4, 4, 4, 4], [5, 5, 5, 5, 5])]
     expect(gameOutcome(level, { ...DEFAULT_MATCH_OPTIONS, tiebreakers: false })).toBe('tie')
@@ -486,8 +486,8 @@ describe('rulesets', () => {
     expect(RULESETS.urban.bull).toBe(5)
   })
 
-  it('Urban: the pad shows 0 to 5 in reading order, two to a row', () => {
-    expect(RULESETS.urban.scores).toEqual([0, 1, 2, 3, 4, 5])
+  it('Urban: the pad shows 2 and 1, 4 and 3, then 0 and 5, two to a row', () => {
+    expect(RULESETS.urban.scores).toEqual([2, 1, 4, 3, 0, 5])
   })
 
   it('every Ruleset matches docs/rulesets.json, the scores the API checks too', () => {

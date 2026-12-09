@@ -22,13 +22,13 @@
   const totalRounds = ref(3)
   const player1Name = ref('Player 1')
   const player2Name = ref('Player 2')
-  // The Ruleset of the Match on the scoreboard
+  // The Ruleset of the Match on the scoring screen
   const ruleset = ref<Ruleset>(DEFAULT_RULESET)
   const matchContext = ref<MatchContext | null>(null)
-  // The Match on the scoreboard is done: the next one is a new Casual Match
+  // The Match on the scoring screen is done: the next one is a new Casual Match
   const scoreboardDone = ref(false)
   // Neither applied in Match Settings nor replaced by an Event's Match: the
-  // Casual Match the scoreboard opens on, which takes the User's default
+  // Casual Match the scoring screen opens on, which takes the User's default
   let firstCasualMatch = true
   const activeGroup = ref<ApiEvent | null>(null)
 
@@ -43,8 +43,8 @@
     scoreboardRuleset: ruleset.value,
     scoreboard: matchContext.value?.eventId ? 'event' : scoreboardDone.value ? 'done' : 'casual',
   }))
-  // With an Event active (a group picked, or one of its Matches on the
-  // scoreboard) Match Settings shows the Event's Ruleset and can't change it
+  // With an Event active (an Event picked in the header, or one of its Matches on the
+  // scoring screen) Match Settings shows the Event's Ruleset and can't change it
   const eventRuleset = computed(() => settingsRuleset.value.setByEvent ? settingsRuleset.value.ruleset : null)
 
   function seedConfigRuleset() {
@@ -156,7 +156,7 @@
     }
   }
 
-  // The scoreboard opens on a new Casual Match: it starts on the User's default
+  // The scoring screen opens on a new Casual Match: it starts on the User's default
   async function startFirstCasualMatch() {
     ruleset.value = defaultRuleset.value
     await startOnDefault(configRuleset)

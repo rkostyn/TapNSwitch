@@ -41,7 +41,7 @@
   const wideClutch = computed(() => !description.value.drop)
 
   // The Ruleset's normal scores (0 means the axe hit the board outside the
-  // target), then the Clutch circle, which switches the grid to Clutch scoring,
+  // rings), then the Clutch circle, which switches the grid to Clutch scoring,
   // and Drop (scores 0, recorded as a drop) when the Ruleset has one.
   const regularButtons = computed<PadButton[]>(() => [
     ...description.value.scores.map(scoreButton),

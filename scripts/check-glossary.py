@@ -41,7 +41,8 @@ def read_glossary() -> tuple[list[str], dict[str, str]]:
 def word_pattern(word: str) -> re.Pattern[str]:
     # Lower case or a leading capital, never mixed case, so code names pass
     forms = {word, word[:1].upper() + word[1:]}
-    return re.compile(r"(?<![\w-])(" + "|".join(map(re.escape, sorted(forms))) + r")(?![\w-])")
+    # A word in a path such as /account is a route, not prose
+    return re.compile(r"(?<![\w/-])(" + "|".join(map(re.escape, sorted(forms))) + r")(?![\w/-])")
 
 
 def spaced_strings(code: str) -> str:
