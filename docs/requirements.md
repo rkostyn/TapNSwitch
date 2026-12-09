@@ -6,10 +6,11 @@ Product requirements, one section per area. Terms follow `GLOSSARY.md`.
 
 This app should be written with IPad's in mind.
   - We also want to support desktop and phones just in case.
+  - Every popup closes from a ✕ in its top-right corner (or its own Cancel / Done / Back). Tapping outside a popup doesn't close it, so a stray tap can't lose what's been entered.
 
 ## Admin
 
-In development (ENV=development), the API recreates mock events for the initial admin on every start: Round Robin events of 3 and 10 Players, and Swiss tournaments of 5 (2 Swiss Rounds, 2-round matches) and 25 (5 Swiss Rounds, 3-round matches), both with the top 8 to the Bracket. Names are random.
+In development (ENV=development), the API recreates mock events for the initial admin on every start. On IATF: Round Robin events of 3 and 10 Players, and Swiss tournaments of 5 (2 Swiss Rounds, 2-round matches) and 25 (5 Swiss Rounds, 3-round matches), both with the top 8 to the Bracket. On Urban: a Round Robin event of 4 Players ("Mock Urban Party") and a Swiss tournament of 7 (3 Swiss Rounds, 2-round matches, a Ghost Match each Swiss Round, top 4 to the Bracket: "Mock Urban Cup"). Names are random.
 
 A User is an account that signs in, not a Player (users != players).
   - A Venue is a User on a paid plan (e.g. Baltimore, Durham). Only Venues get a Floor (Arenas, Lanes and Lane TV links) and Checkfront. (Paid plans are not built yet; today every User gets a Floor.)
@@ -18,6 +19,7 @@ A User is an account that signs in, not a Player (users != players).
   - Events are locked to their User: no other User can see or change them, their matches, rounds or throws. Only Lane TVs and Boards are public.
   - Each Venue creates and removes its own Arenas and Lanes under Settings in the app, and sets its Lane TV timeout there.
   - Each Venue sets its own Checkfront credentials under Settings in the app (an admin can also set them in the admin panel).
+  - Each User sets a default Ruleset (IATF or Urban) in the Scoring section of Settings. It is stored on the server, so every Client signed in to that User shares it; IATF when unset. The new event form, a new Casual Match's Match Settings and Events created from Bookings start on it. Changing it never changes an existing Event or Match.
   - The admin panel can set a User's password, venue name, admin access, disabled state, Checkfront credentials, sign them out everywhere, and list/copy/regenerate their Lane TV links.
   - One User can be signed in on many Clients (iPads, phones, computers) at once; each Client has its own client_id.
 
@@ -43,6 +45,10 @@ As a user I want a Lane TV that shows only the match (names on the correct sides
 As a user I want the ability to add Players to an event. 
 As a user I want to put a new event on one or more Arenas while creating it; Arenas already in use show who has them.
 The new event form has Advanced options:
+  - Ruleset (IATF or Urban; starts on the User's default Ruleset from Settings): how every Match in the Event is scored. It is locked once the Event is created; no route changes it, and a wrong Ruleset is fixed by recreating the Event. Changing the Event Type keeps it.
+    - Every Match in an Event, Pool Play (Round Robin and Swiss), Ghost Matches and Bracket Matches included, is scored on the Event's Ruleset; the server sets it, whatever the Client sends.
+    - The Event detail shows an "Urban" tag when the Event isn't IATF.
+    - With an Event active, Match Settings shows the Event's Ruleset, greyed out.
   - Out of reach (off by default): a round ends early when the trailing Player can no longer catch up.
   - Tie breaker (on by default): a match level on rounds goes to a Tie Breaker. Off: the higher total score wins; level totals are a tie (a Bracket match still goes to a Tie Breaker).
   - Play all rounds (on by default): off, a match ends once someone has won most rounds.
@@ -102,6 +108,7 @@ Baltimore Floor (keep this simple):
   - 6 Arenas, named by color: red, green, blue, yellow, white, black
   - Each Arena has 2 Lanes, so 12 Lanes and two people can throw at the same time
   - Checkfront Bookings become Events. Staff put an Event on one or more Arenas
+  - An Event created from a Booking starts on its User's default Ruleset (IATF when unset), locked once it is created
   - Booking size hints how many Arenas they need: 1–6 → 1, 7–10 → 2, 11–20 → 3
   - If Checkfront's item name mentions a color, that Arena is suggested
   - Closing an event frees its Arenas so the next Event can use them
@@ -122,6 +129,18 @@ If a match is tied, then there is a Tie Breaker.
 A Tie Breaker is a single throw for each side. If both sides get a bull, they can go for clutch.
 In a Tie Breaker, if three clutches in a row are missed Players must go back down to hit bulls.  If they both hit their bulls they can go up for clutch again.
 In a Tie Breaker, this can use the same buttons.  It should also prevent the match from being finished.
+
+Every Match is scored on a Ruleset: **IATF** (the default) or **Urban**. A Match stored without one scores as IATF.
+  - The scoring pad shows the buttons for the Match's Ruleset.
+  - IATF pad: 0, 1, 3, 5, Drop and Clutch. Tapping Clutch offers only 0 and 7.
+  - Urban pad: 0, 1, 2, 3, 4, 5 in two columns, three rows, with a wide Clutch button across both columns below. There is no Drop button; a dropped axe is scored as 0. Tapping Clutch lights up only 0, 6 and 7, greys out the other cells, and the wide button becomes Cancel.
+  - Under both Rulesets, Clutch is only available on a Player's last axe of a Round, or in the Tie Breaker's clutch phase.
+  - A score keeps its colour under both Rulesets; 2, 4 and 6 have colours of their own.
+  - The scoring screen shows a small "Urban" tag when the Match isn't IATF.
+  - Tie Breaker under Urban: both Players hitting 5 (the bull) go up to clutch; the higher throw wins, so 7 beats 6; three clutch attempts in a row where both miss go back to bulls.
+  - Out of reach gives the same results under both Rulesets.
+  - A Casual Match picks its Ruleset in Match Settings. The dropdown starts on the current Casual Match's Ruleset, or on the User's default Ruleset for a new Casual Match; a change goes through Apply & Reset, so a Match never mixes scores from two Rulesets.
+  - The API rejects a Throw whose points aren't valid for its Match's Ruleset: a normal score unless a Clutch was called, a Clutch score if one was. A Drop scores 0 and only exists under IATF. Edits to a finished Match's Throws are checked the same way.
 
 ## Tournament
 

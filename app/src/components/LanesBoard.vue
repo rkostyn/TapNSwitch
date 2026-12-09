@@ -186,8 +186,9 @@
 
 <template>
   <Teleport to="body">
-    <div class="modal-overlay" @click.self="emit('close')">
+    <div class="modal-overlay">
       <div class="modal lanes-modal">
+        <button type="button" class="modal-close" aria-label="Close" @click="emit('close')">✕</button>
         <div class="modal-header">
           <div>
             <h2 class="modal-title">Lanes</h2>
@@ -288,8 +289,9 @@
     </div>
 
     <!-- A color with a group on it: what to do -->
-    <div v-if="arenaMenu" class="modal-overlay arena-menu-overlay" @click.self="arenaMenu = null">
+    <div v-if="arenaMenu" class="modal-overlay arena-menu-overlay">
       <div class="modal arena-menu" role="dialog" aria-labelledby="arena-menu-title">
+        <button type="button" class="modal-close" aria-label="Close" @click="arenaMenu = null">✕</button>
         <h3 id="arena-menu-title" class="modal-title">{{ arenaMenu.name }}</h3>
         <template v-if="arenaMenu.group">
           <p class="arena-menu-group">{{ groupTitle(arenaMenu.group) }} · {{ arenaMenu.group.players.length }} players</p>

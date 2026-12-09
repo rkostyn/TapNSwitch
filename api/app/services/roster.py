@@ -6,6 +6,7 @@ from app.db.mongo import MongoClient
 from app.logger import get_logger
 from app.models.event import Event
 from app.models.match import Match
+from app.models.ruleset import Ruleset
 from app.models.throw import ThrowsGet
 from app.repositories.documents import new_match_document
 from app.repositories.event_repository import EventRepository
@@ -90,12 +91,12 @@ async def _withdraw_from_matches(mongo_client: MongoClient, event: Event, player
         await cascade.delete_match(mongo_client, match.match_id)
         opponent = pair[1] if pair[0] == player_id else pair[0]
         if opponent in still_playing:
-            await match_repo.insert_matches([_solo_match(match, opponent)])
+            await match_repo.insert_matches([_solo_match(match, opponent, event.ruleset)])
     await resolve_walkovers(mongo_client, event)
     logger.info("Withdrew player %s from the matches of event %s", player_id, event.event_id)
 
 
-def _solo_match(replaced: Match, player_id: str) -> dict:
+def _solo_match(replaced: Match, player_id: str, ruleset: Ruleset) -> dict:
     lane = {"arena_id": replaced.arena_id} if replaced.arena_id else {}
     return new_match_document(
         event_id=replaced.event_id,
@@ -105,5 +106,6 @@ def _solo_match(replaced: Match, player_id: str) -> dict:
         match_type=replaced.match_type,
         rounds_per_match=replaced.rounds_per_match,
         now=datetime.now(UTC),
+        ruleset=ruleset,
         **lane,
     )

@@ -199,7 +199,7 @@ def test_standings_ignores_non_swiss_matches():
 # ---------------------------------------------------------------------------
 
 def test_bracket_four_players():
-    matches = build_bracket_matches(["S1", "S2", "S3", "S4"], "ev1", 3)
+    matches = build_bracket_matches(["S1", "S2", "S3", "S4"], "ev1", 3, ruleset="iatf")
     assert len(matches) == 3
     round1 = [m for m in matches if m["bracket_round"] == 1]
     final = [m for m in matches if m["bracket_round"] == 2]
@@ -211,7 +211,7 @@ def test_bracket_four_players():
 
 
 def test_bracket_byes_advance_top_seeds():
-    matches = build_bracket_matches(["S1", "S2", "S3"], "ev1", 3)
+    matches = build_bracket_matches(["S1", "S2", "S3"], "ev1", 3, ruleset="iatf")
     round1 = {m["bracket_slot"]: m for m in matches if m["bracket_round"] == 1}
     final = [m for m in matches if m["bracket_round"] == 2][0]
     # S1 had a bye and sits in the final already
@@ -222,7 +222,7 @@ def test_bracket_byes_advance_top_seeds():
 
 
 def test_bracket_two_players_single_final():
-    matches = build_bracket_matches(["S1", "S2"], "ev1", 1)
+    matches = build_bracket_matches(["S1", "S2"], "ev1", 1, ruleset="iatf")
     assert len(matches) == 1
     assert matches[0]["rounds_per_match"] == 1
 

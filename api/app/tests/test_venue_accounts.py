@@ -219,6 +219,20 @@ def test_account_webhook_imports_onto_that_account_only(client, secrets_key, mon
     assert event["event_id"] not in seen(durham)
 
 
+@pytest.mark.parametrize("group_mode", ["booking", "session"])
+def test_booking_event_takes_the_owners_default_ruleset(client, secrets_key, monkeypatch, group_mode):
+    monkeypatch.setenv("CHECKFRONT_GROUP_MODE", group_mode)
+    account = _new_account(f"wh-urban-{group_mode}")
+    headers = _headers(client, account)
+    client.put("/account", json={"default_ruleset": "urban"}, headers=headers)
+    key = client.put(f"/admin/users/{account['user_id']}/checkfront", cookies=admin_cookies(), json={}).json()["webhook_key"]
+
+    response = client.post(f"/integrations/checkfront/webhook/{account['user_id']}", json=SAMPLE_BOOKING,
+                           headers={"X-Checkfront-Webhook-Key": key})
+    assert response.status_code == 200, response.text
+    assert response.json()["ruleset"] == "urban"
+
+
 def test_environment_credentials_belong_to_the_checkfront_owner(client, monkeypatch):
     account = _new_account("legacy")
     monkeypatch.setenv("CHECKFRONT_API_URL", "https://legacy.checkfront.com/api/3.0")
@@ -646,6 +660,35 @@ def test_account_sets_its_venue_name(client):
     assert client.get("/floor", headers=headers).json()["venue_name"] == "Durham Urban Axes"
     client.put("/account", json={"venue_name": ""}, headers=headers)
     assert client.get("/account", headers=headers).json()["venue_name"] == ""
+
+
+def test_account_default_ruleset_is_iatf_until_set(client):
+    account, other = _new_account("ruleset"), _new_account("ruleset-other")
+    headers = _headers(client, account)
+    assert client.get("/account", headers=headers).json()["default_ruleset"] == "iatf"
+
+    settings = client.put("/account", json={"default_ruleset": "urban"}, headers=headers).json()
+    assert settings["default_ruleset"] == "urban"
+    # Every Client signed in to the User reads the same default
+    assert client.get("/account", headers=_headers(client, account)).json()["default_ruleset"] == "urban"
+    assert client.get("/account", headers=_headers(client, other)).json()["default_ruleset"] == "iatf"
+    # Other settings leave it alone
+    client.put("/account", json={"tv_idle_minutes": 30}, headers=headers)
+    assert client.get("/account", headers=headers).json()["default_ruleset"] == "urban"
+    assert client.put("/account", json={"default_ruleset": "darts"}, headers=headers).status_code == 422
+
+
+def test_changing_the_default_ruleset_keeps_existing_events_and_matches(client):
+    account = _new_account("ruleset-keep")
+    headers = _headers(client, account)
+    event = _event(client, headers, ruleset="iatf")
+    match = client.post("/match", json={"player_1_id": "Ann", "player_2_id": "Ben", "sequence": 1, "ruleset": "iatf"},
+                        headers=headers)
+    assert match.status_code == 200, match.text
+
+    client.put("/account", json={"default_ruleset": "urban"}, headers=headers)
+    assert client.get(f"/event/{event['event_id']}", headers=headers).json()["ruleset"] == "iatf"
+    assert client.get(f"/match/{match.json()['match_id']}", headers=headers).json()["ruleset"] == "iatf"
 
 
 # ---------------------------------------------------------------------------

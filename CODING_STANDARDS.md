@@ -4,7 +4,7 @@ Read at review time. Each rule is a judgement call. Lint (ruff, eslint), types (
 
 ## Domain terms
 
-New names in code, tests, comments and UI use the `GLOSSARY.md` term, never a word it lists under _Avoid_. Watch for terms the glossary defines for something else: a **Bye** is a Bracket seed going through without a Match, so the Player given a Ghost Match is a `ghost_player`, not a `bye`. Pre-existing names a diff only touches are out of scope (#63); sentences a diff rewrites are in scope.
+New names in code, tests, comments and UI use the `GLOSSARY.md` term, never a word it lists under _Avoid_. CI runs `scripts/check-glossary.py` on the plain _Avoid_ words in added prose; review covers code names, qualified entries such as "Round (alone)", and meaning. Watch for terms the glossary defines for something else: a **Bye** is a Bracket seed going through without a Match, so the Player given a Ghost Match is a `ghost_player`, not a `bye`. Pre-existing names a diff only touches are out of scope (#63); sentences a diff rewrites are in scope.
 
 ## Standings
 

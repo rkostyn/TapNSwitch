@@ -1,7 +1,14 @@
+import { readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import type { ApiThrow } from '../../api'
 import {
-  DEFAULT_RULES,
+  DEFAULT_MATCH_OPTIONS,
+  RULESETS,
+  RULESET_CHOICES,
+  clutchScoresText,
+  rulesetOrDefault,
+  rulesetTag,
   THROWS,
   countRoundWins,
   emptyRound,
@@ -408,36 +415,36 @@ describe('scoring options', () => {
   const round = (a: number[], b: number[]) => ({ scores1: slots(...a), scores2: slots(...b) })
 
   it('out of reach: ends a round once the trailing side cannot catch up', () => {
-    const outOfReach = { ...DEFAULT_RULES, outOfReach: true }
+    const outOfReach = { ...DEFAULT_MATCH_OPTIONS, outOfReach: true }
     // 4 axes left for p2: 5 + 5 + 5 + a clutch 7 = 22
     const p2 = slots(1, null, null, null, null)
     expect(maxStillToScore(p2)).toBe(22)
     expect(isOutOfReach(slots(5, 5, 5, 5, 4), p2)).toBe(true)   // 24 v at most 23
     expect(isOutOfReach(slots(5, 5, 5, 5, 3), p2)).toBe(false)  // 23 v 23: still a tie to play for
     expect(isRoundOver(slots(5, 5, 5, 5, 5), slots(0, null, null, null, null), outOfReach)).toBe(true)
-    expect(isRoundOver(slots(5, 5, 5, 5, 5), slots(0, null, null, null, null), DEFAULT_RULES)).toBe(false)
+    expect(isRoundOver(slots(5, 5, 5, 5, 5), slots(0, null, null, null, null), DEFAULT_MATCH_OPTIONS)).toBe(false)
     // Catchable with the clutch: stays open
     expect(isRoundOver(slots(5, 5, 5, 5, 5), slots(3, null, null, null, null), outOfReach)).toBe(false)
   })
 
   it('play all rounds off: a match ends once someone has won most rounds', () => {
-    const shorter = { ...DEFAULT_RULES, playAllRounds: false }
+    const shorter = { ...DEFAULT_MATCH_OPTIONS, playAllRounds: false }
     expect(isGameOver(true, 2, 3, { p1: 2, p2: 0 }, shorter)).toBe(true)
     expect(isGameOver(true, 2, 3, { p1: 1, p2: 1 }, shorter)).toBe(false)
-    expect(isGameOver(true, 2, 3, { p1: 2, p2: 0 }, DEFAULT_RULES)).toBe(false)
-    expect(isGameOver(true, 3, 3, { p1: 1, p2: 1 }, DEFAULT_RULES)).toBe(true)
+    expect(isGameOver(true, 2, 3, { p1: 2, p2: 0 }, DEFAULT_MATCH_OPTIONS)).toBe(false)
+    expect(isGameOver(true, 3, 3, { p1: 1, p2: 1 }, DEFAULT_MATCH_OPTIONS)).toBe(true)
   })
 
   it('tie breakers off: the higher total wins a match level on rounds', () => {
     const rounds = [round([5, 5, 5, 5, 5], [1, 1, 1, 1, 1]), round([1, 1, 1, 1, 1], [3, 3, 3, 3, 3])]
-    expect(gameOutcome(rounds, DEFAULT_RULES)).toBe('tie')                       // big axe decides
-    expect(gameOutcome(rounds, { ...DEFAULT_RULES, tiebreakers: false })).toBe('p1')  // 30 v 20
+    expect(gameOutcome(rounds, DEFAULT_MATCH_OPTIONS)).toBe('tie')                       // the Tie Breaker decides
+    expect(gameOutcome(rounds, { ...DEFAULT_MATCH_OPTIONS, tiebreakers: false })).toBe('p1')  // 30 v 20
     const level = [round([5, 5, 5, 5, 5], [4, 4, 4, 4, 4]), round([4, 4, 4, 4, 4], [5, 5, 5, 5, 5])]
-    expect(gameOutcome(level, { ...DEFAULT_RULES, tiebreakers: false })).toBe('tie')
+    expect(gameOutcome(level, { ...DEFAULT_MATCH_OPTIONS, tiebreakers: false })).toBe('tie')
   })
 
   it('restores a match that ended early as finished on its last round played', () => {
-    const shorter = { ...DEFAULT_RULES, playAllRounds: false }
+    const shorter = { ...DEFAULT_MATCH_OPTIONS, playAllRounds: false }
     const ids = { 1: 'r1', 2: 'r2' }
     const throws = ['r1', 'r2'].flatMap((roundId, r) => [0, 1, 2, 3, 4].flatMap(i => [
       { throw_id: `${roundId}a${i}`, round_id: roundId, player_id: 'a', points: 5, match_id: 'm', timestamp: `2026-01-0${r + 1}T00:00:0${i}Z` },
@@ -446,6 +453,151 @@ describe('scoring options', () => {
     const restored = restoreMatch(ids, throws as ApiThrow[], 'a', 'b', 3, shorter)
     expect(restored.currentRound).toBe(2)
     expect(restored.completed).toHaveLength(1)
-    expect(restoreMatch(ids, throws as ApiThrow[], 'a', 'b', 3, DEFAULT_RULES).currentRound).toBe(3)
+    expect(restoreMatch(ids, throws as ApiThrow[], 'a', 'b', 3, DEFAULT_MATCH_OPTIONS).currentRound).toBe(3)
+  })
+})
+
+describe('rulesets', () => {
+  const sorted = (values: number[]) => [...values].sort((a, b) => a - b)
+
+  it('IATF: a Throw scores 0, 1, 3 or 5, with a Drop button', () => {
+    expect(sorted(RULESETS.iatf.scores)).toEqual([0, 1, 3, 5])
+    expect(RULESETS.iatf.drop).toBe(true)
+  })
+
+  it('IATF: a called Clutch scores 0 or 7', () => {
+    expect(sorted(RULESETS.iatf.clutchScores)).toEqual([0, 7])
+  })
+
+  it('IATF: the bull is 5', () => {
+    expect(RULESETS.iatf.bull).toBe(5)
+  })
+
+  it('Urban: a Throw scores 0 to 5, with no Drop button', () => {
+    expect(sorted(RULESETS.urban.scores)).toEqual([0, 1, 2, 3, 4, 5])
+    expect(RULESETS.urban.drop).toBe(false)
+  })
+
+  it('Urban: a called Clutch scores 0, 6 or 7', () => {
+    expect(sorted(RULESETS.urban.clutchScores)).toEqual([0, 6, 7])
+  })
+
+  it('Urban: the bull is 5', () => {
+    expect(RULESETS.urban.bull).toBe(5)
+  })
+
+  it('Urban: the pad shows 2 and 1, 4 and 3, then 0 and 5, two to a row', () => {
+    expect(RULESETS.urban.scores).toEqual([2, 1, 4, 3, 0, 5])
+  })
+
+  it('every Ruleset matches docs/rulesets.json, the scores the API checks too', () => {
+    const path = fileURLToPath(new URL('../../../../docs/rulesets.json', import.meta.url))
+    const expected = JSON.parse(readFileSync(path, 'utf8')).rulesets
+    const actual = Object.fromEntries(Object.entries(RULESETS).map(([key, r]) => [
+      key, { name: r.name, scores: sorted(r.scores), clutchScores: sorted(r.clutchScores), drop: r.drop },
+    ]))
+    expect(actual).toEqual(expected)
+  })
+
+  it('each Ruleset has a name for Staff', () => {
+    expect(RULESETS.iatf.name).toBe('IATF')
+    expect(RULESETS.urban.name).toBe('Urban')
+  })
+
+  it('only a Ruleset other than IATF gets a tag', () => {
+    expect(rulesetTag('urban')).toBe('Urban')
+    expect(rulesetTag('iatf')).toBe('')
+    expect(rulesetTag(undefined)).toBe('')
+    expect(rulesetTag(null)).toBe('')
+  })
+
+  it('a Match with no Ruleset scores as IATF', () => {
+    expect(rulesetOrDefault(undefined)).toBe('iatf')
+    expect(rulesetOrDefault(null)).toBe('iatf')
+    expect(rulesetOrDefault('urban')).toBe('urban')
+    expect(rulesetOrDefault('iatf')).toBe('iatf')
+  })
+
+  it('an unknown Ruleset from the server scores as IATF', () => {
+    expect(rulesetOrDefault('darts')).toBe('iatf')
+  })
+
+  it('the dropdowns offer every Ruleset by name, IATF first', () => {
+    expect(RULESET_CHOICES).toEqual([{ value: 'iatf', name: 'IATF' }, { value: 'urban', name: 'Urban' }])
+  })
+
+  it('names the called Clutch scores highest first', () => {
+    expect(clutchScoresText('iatf')).toBe('7 or 0')
+    expect(clutchScoresText('urban')).toBe('7, 6 or 0')
+  })
+})
+
+describe('Urban tie breaker', () => {
+  function attempt(tb: Tiebreak, v1: number, v2: number) {
+    recordTiebreakThrow(tb, 1, { value: v1 })
+    recordTiebreakThrow(tb, 2, { value: v2 })
+    return resolveTiebreakAttempt(tb, 'urban')
+  }
+
+  it('both hitting 5 goes up to clutch', () => {
+    const tb = newTiebreak()
+    expect(attempt(tb, 5, 5)).toBe('next')
+    expect(tb.phase).toBe('clutch')
+  })
+
+  it('level 4s stay at bulls', () => {
+    const tb = newTiebreak()
+    expect(attempt(tb, 4, 4)).toBe('next')
+    expect(tb.phase).toBe('bull')
+  })
+
+  it('in the clutch phase a 7 beats a 6', () => {
+    const tb = newTiebreak()
+    attempt(tb, 5, 5)
+    expect(attempt(tb, 6, 7)).toBe('decided')
+    expect(tb.winner).toBe(2)
+  })
+
+  it('both landing a 6 stays at clutch', () => {
+    const tb = newTiebreak()
+    attempt(tb, 5, 5)
+    attempt(tb, 0, 0)
+    expect(attempt(tb, 6, 6)).toBe('next')
+    expect(tb.phase).toBe('clutch')
+    expect(tb.missedClutchRounds).toBe(0)
+  })
+
+  it('three both-missed clutch attempts in a row drop back to bulls', () => {
+    const tb = newTiebreak()
+    attempt(tb, 5, 5)
+    attempt(tb, 0, 0)
+    attempt(tb, 0, 0)
+    expect(tb.phase).toBe('clutch')
+    attempt(tb, 0, 0)
+    expect(tb.phase).toBe('bull')
+  })
+})
+
+describe('Out of Reach under each Ruleset', () => {
+  const outOfReach = { ...DEFAULT_MATCH_OPTIONS, outOfReach: true }
+  const cases: Array<[(number | null)[], (number | null)[]]> = [
+    [[5, 5, 5, 5, 4], [1, null, null, null, null]],
+    [[5, 5, 5, 5, 3], [1, null, null, null, null]],
+    [[5, 5, 5, 5, 5], [0, null, null, null, null]],
+    [[5, 5, 5, 5, 5], [3, null, null, null, null]],
+    [[4, 4, 4, 4, null], [0, 0, 0, null, null]],
+    [[2, 2, null, null, null], [0, 0, null, null, null]],
+  ]
+
+  it('gives the same results under IATF and Urban', () => {
+    for (const [a, b] of cases) {
+      const iatf = isRoundOver(s(...a), s(...b), outOfReach, 'iatf')
+      expect(isRoundOver(s(...a), s(...b), outOfReach, 'urban')).toBe(iatf)
+      expect(maxStillToScore(s(...b), 'urban')).toBe(maxStillToScore(s(...b), 'iatf'))
+    }
+  })
+
+  it('a side with 4 axes left can still add 22 under Urban', () => {
+    expect(maxStillToScore(s(1, null, null, null, null), 'urban')).toBe(22)
   })
 })

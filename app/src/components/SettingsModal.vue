@@ -1,6 +1,6 @@
 <script setup lang="ts">
-  // The signed-in account's settings: venue name, lane TV timeout, Checkfront,
-  // and its lanes (arenas and their lanes) with each lane's TV link.
+  // The signed-in User's settings: venue name, lane TV timeout, default
+  // Ruleset, Checkfront, and its lanes (arenas and their lanes) with each lane's TV link.
   import { onMounted, ref } from 'vue'
   import {
     addArena,
@@ -24,6 +24,8 @@
     type FloorLane,
   } from '../api'
   import { config } from '../config'
+  import { setDefaultRuleset } from '../defaultRuleset'
+  import { DEFAULT_RULESET, RULESET_CHOICES, rulesetOrDefault, type Ruleset } from '../scoring/rules'
   import { setCookie } from '../cookies'
   import { tvUrl } from '../displayRoute'
   import { setVenueArenas } from '../venue'
@@ -34,6 +36,9 @@
   const venueName = ref('')
   const userName = ref('')
   const idleMinutes = ref(60)
+  // Where a new Event and a new Casual Match start; saved as soon as it's picked
+  const defaultRulesetChoice = ref<Ruleset>(DEFAULT_RULESET)
+  const rulesetSaved = ref('')
   const loading = ref(true)
   const busy = ref(false)
   const error = ref('')
@@ -137,6 +142,8 @@
       venueName.value = account.venue_name
       userName.value = account.user_name
       idleMinutes.value = account.tv_idle_minutes
+      defaultRulesetChoice.value = rulesetOrDefault(account.default_ruleset)
+      setDefaultRuleset(account.default_ruleset)
       showFloor(loaded)
     } catch (e) {
       console.error('Failed to load settings', e)
@@ -173,6 +180,16 @@
       saved.value = 'Saved.'
       showFloor({ ...(floor.value ?? { arenas: [] }), venue_name: account.venue_name || account.user_name })
     }, 'Failed to save settings.')
+  }
+
+  function saveDefaultRuleset() {
+    rulesetSaved.value = ''
+    void run(async () => {
+      const account = await updateAccount({ default_ruleset: defaultRulesetChoice.value })
+      defaultRulesetChoice.value = rulesetOrDefault(account.default_ruleset)
+      setDefaultRuleset(account.default_ruleset)
+      rulesetSaved.value = 'Saved.'
+    }, 'Failed to save the default Ruleset.')
   }
 
   const edit = (action: () => Promise<Floor>, fallback: string) =>
@@ -229,8 +246,9 @@
 
 <template>
   <Teleport to="body">
-    <div class="modal-overlay" @click.self="emit('close')">
+    <div class="modal-overlay">
       <div class="modal settings" role="dialog" aria-labelledby="settings-title">
+        <button type="button" class="modal-close" aria-label="Close" @click="emit('close')">✕</button>
         <div class="modal-header">
           <h2 id="settings-title" class="modal-title">Settings</h2>
           <button class="modal-cancel close-btn" @click="emit('close')">Done</button>
@@ -251,6 +269,18 @@
               <button class="modal-submit" :disabled="busy" @click="saveAccount">Save</button>
               <span v-if="saved" class="saved">{{ saved }}</span>
             </div>
+          </section>
+
+          <section class="section">
+            <h3 class="section-title">Scoring</h3>
+            <label class="modal-label" for="settings-ruleset">Default Ruleset</label>
+            <div class="row">
+              <select id="settings-ruleset" class="modal-input ruleset-select" v-model="defaultRulesetChoice" :disabled="busy" @change="saveDefaultRuleset">
+                <option v-for="choice in RULESET_CHOICES" :key="choice.value" :value="choice.value">{{ choice.name }}</option>
+              </select>
+              <span v-if="rulesetSaved" class="saved">{{ rulesetSaved }}</span>
+            </div>
+            <p class="hint">New Events and new Casual Matches start on this Ruleset, on every Client signed in to this User. Existing Events and Matches keep theirs.</p>
           </section>
 
           <section class="section">
@@ -368,7 +398,7 @@
 
 <style scoped>
 .settings {
-  width: min(720px, 94vw);
+  width: clamp(min(720px, 94vw), 80vw, 1440px);
   max-height: 88vh;
   overflow-y: auto;
   display: flex;
@@ -440,6 +470,7 @@
 }
 .saved { font-size: 0.8rem; color: #34d399; }
 .idle-input { width: 120px; }
+.ruleset-select { width: 200px; max-width: 100%; }
 
 .arena-card {
   display: flex;

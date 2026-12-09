@@ -10,6 +10,7 @@
   import type { ApiEvent, RosterPlayer } from '../api'
   import type { SelectMatchPayload } from '../match'
   import { laneLabel } from '../venue'
+  import { rulesetTag } from '../scoring/rules'
   import { useEventDetail } from '../composables/useEventDetail'
   import BracketView from './BracketView.vue'
   import ArenaChips from './ArenaChips.vue'
@@ -183,6 +184,7 @@
         {{ event?.event_name ?? 'Event' }}
         <ArenaChips :arenaIds="event?.arena_ids" />
         <span v-if="event" class="type-badge" :class="eventType">{{ eventType === 'tournament' ? 'Tournament' : 'Standard' }}</span>
+        <span v-if="event && rulesetTag(event.ruleset)" class="type-badge ruleset">{{ rulesetTag(event.ruleset) }}</span>
       </h2>
       <button class="modal-cancel back-btn" @click="emit('back')">Back</button>
     </div>

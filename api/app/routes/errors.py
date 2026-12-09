@@ -6,6 +6,7 @@ from app.services.errors import (
     ConflictError,
     DomainError,
     ForbiddenError,
+    InvalidError,
     LockedError,
     NotFoundError,
 )
@@ -13,6 +14,7 @@ from app.services.errors import (
 STATUS_BY_ERROR: dict[type[DomainError], int] = {
     NotFoundError: 404,
     ConflictError: 409,
+    InvalidError: 422,
     LockedError: 423,
     ForbiddenError: 403,
 }

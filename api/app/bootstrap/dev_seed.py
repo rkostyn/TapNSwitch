@@ -1,10 +1,12 @@
 """Mock events for development (ENV=development).
 
 On every API start the mock events are deleted and made again for the initial
-admin user, with fresh random thrower names: two everyday round robin groups
-(3 and 10 throwers) and two Swiss tournaments (5 throwers, 2 rounds of 2-round
-matches; 25 throwers, 5 rounds of 3-round matches), each sending its top 8 to
-the bracket. Group-stage matches (round 1 for Swiss) are generated.
+admin user, with fresh random Player names. On IATF: two everyday Round Robin
+Events (3 and 10 Players) and two Swiss Tournaments (5 Players, 2 Swiss Rounds
+of 2-round Matches; 25 Players, 5 Swiss Rounds of 3-round Matches), each
+sending its top 8 to the Bracket. On Urban: a Round Robin Event of 4 Players
+and a Swiss Tournament of 7 (a Ghost Match each Swiss Round, top 4 to the
+Bracket). Pool Play Matches (the first Swiss Round for Swiss) are generated.
 """
 import random
 
@@ -40,6 +42,9 @@ MOCK_EVENTS = [
      "swiss_matches_per_player": 2, "swiss_rounds_per_match": 2, "bracket_size": 8},
     {"event_name": "Mock League Night", "players": 25, "event_type": "tournament",
      "swiss_matches_per_player": 5, "swiss_rounds_per_match": 3, "bracket_size": 8},
+    {"event_name": "Mock Urban Party", "players": 4, "event_type": "standard", "ruleset": "urban"},
+    {"event_name": "Mock Urban Cup", "players": 7, "event_type": "tournament", "ruleset": "urban",
+     "swiss_matches_per_player": 3, "swiss_rounds_per_match": 2, "bracket_size": 4},
 ]
 
 

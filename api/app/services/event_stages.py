@@ -10,6 +10,7 @@ from app.db.mongo import MongoClient
 from app.logger import get_logger
 from app.models.event import Event, EventType, default_pairing_style
 from app.models.match import Match
+from app.models.ruleset import Ruleset
 from app.models.throw import ThrowsGet
 from app.repositories.documents import new_match_document
 from app.repositories.event_repository import EventRepository, event_type_condition
@@ -52,9 +53,12 @@ def swiss_match_docs(
     start_sequence: int = 1,
     lane_ids: list[str] | None = None,
     swiss_round: int | None = None,
+    *,
+    ruleset: Ruleset,
 ) -> list[dict]:
-    """Match documents for a swiss schedule. With ``lane_ids`` (even empty),
-    each match gets an ``arena_id``, dealt round-robin onto the lanes."""
+    """Match documents for a swiss schedule, on the Event's ``ruleset``. With
+    ``lane_ids`` (even empty), each match gets an ``arena_id``, dealt
+    round-robin onto the lanes."""
     docs = []
     for i, (p1, p2) in enumerate(pairings):
         extra = {}
@@ -68,6 +72,7 @@ def swiss_match_docs(
             match_type="swiss",
             rounds_per_match=rounds_per_match,
             now=now,
+            ruleset=ruleset,
             **extra,
         ))
         if swiss_round is not None:
@@ -152,13 +157,15 @@ async def generate_swiss_matches(mongo_client: MongoClient, event_id: str) -> li
         # Swiss is paired a round at a time: round 1 now, at random
         active = event.player_ids()
         pairings = pair_round(active, {p: 0.0 for p in active}, set(), set())
-        docs = swiss_match_docs(event_id, pairings, event.swiss_rounds_per_match, now, swiss_round=1)
+        docs = swiss_match_docs(
+            event_id, pairings, event.swiss_rounds_per_match, now, swiss_round=1, ruleset=event.ruleset,
+        )
         swiss_round = 1
     else:
         pairings = build_group_pairings(
             event.pairing_style, event.player_ids(), event.late_players, event.swiss_matches_per_player
         )
-        docs = swiss_match_docs(event_id, pairings, event.swiss_rounds_per_match, now)
+        docs = swiss_match_docs(event_id, pairings, event.swiss_rounds_per_match, now, ruleset=event.ruleset)
         swiss_round = 0
     matches = await match_repo.insert_matches(docs)
     # Conditional on the type the schedule was built for: if the type was
@@ -200,7 +207,7 @@ async def _schedule_late_entrants(
         pairings = pair_round(new_players, {p: 0.0 for p in new_players}, played_pairs(existing), set())
         docs = swiss_match_docs(
             event.event_id, pairings, event.swiss_rounds_per_match, now, start_sequence,
-            swiss_round=event.swiss_round,
+            swiss_round=event.swiss_round, ruleset=event.ruleset,
         )
     else:
         pairings = build_late_entry_pairings(
@@ -210,6 +217,7 @@ async def _schedule_late_entrants(
         )
         docs = swiss_match_docs(
             event.event_id, pairings, event.swiss_rounds_per_match, now, start_sequence,
+            ruleset=event.ruleset,
         )
     added = await match_repo.insert_matches(docs)
     # New games make the stored standings stale until recomputed.
@@ -260,7 +268,7 @@ async def pair_next_swiss_round(mongo_client: MongoClient, event_id: str, force:
     start_sequence = max((m.sequence for m in matches), default=0) + 1
     docs = swiss_match_docs(
         event_id, pairings, event.swiss_rounds_per_match, datetime.now(UTC), start_sequence,
-        swiss_round=current + 1,
+        swiss_round=current + 1, ruleset=event.ruleset,
     )
     await match_repo.insert_matches(docs)
     await repo.update_event_fields(event_id, {"swiss_standings": None, "standings_generated_at": None})
@@ -335,6 +343,7 @@ async def generate_bracket(
     finals = finals_rounds_per_match or event.finals_rounds_per_match
     docs = build_bracket_matches(
         seeds, event_id, rounds_per_match, start_sequence=len(existing) + 1, finals_rounds_per_match=finals,
+        ruleset=event.ruleset,
     )
     matches = await match_repo.insert_matches(docs)
     await repo.update_event_fields(

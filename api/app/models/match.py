@@ -3,6 +3,8 @@ from typing import Optional
 
 from pydantic import BaseModel, Field
 
+from app.models.ruleset import DEFAULT_RULESET, Ruleset
+
 
 class MatchCreate(BaseModel):
     event_id: Optional[str] = Field(default=None, max_length=64)
@@ -11,6 +13,8 @@ class MatchCreate(BaseModel):
     sequence: int = Field(ge=1)
     match_type: str = Field(default="swiss", pattern="^(swiss|bracket)$")
     rounds_per_match: int = Field(default=2, ge=1, le=10)
+    # A Casual Match keeps the Ruleset it was created with
+    ruleset: Ruleset = DEFAULT_RULESET
 
 
 class MatchRoundsUpdate(BaseModel):
@@ -39,3 +43,5 @@ class Match(BaseModel):
     swiss_round: Optional[int] = None
     # Who a match outside any event belongs to (an event's matches belong to its owner)
     owner: Optional[str] = None
+    # Matches stored before Rulesets existed have none: they score as IATF
+    ruleset: Ruleset = DEFAULT_RULESET

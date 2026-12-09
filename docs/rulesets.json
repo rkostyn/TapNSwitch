@@ -1,0 +1,7 @@
+{
+  "about": "The scores each Ruleset allows (see GLOSSARY.md), in ascending order. The app (app/src/scoring/rules.ts) and the API (api/app/models/ruleset.py) each test their own copy against this file, so a change lands on both sides.",
+  "rulesets": {
+    "iatf": { "name": "IATF", "scores": [0, 1, 3, 5], "clutchScores": [0, 7], "drop": true },
+    "urban": { "name": "Urban", "scores": [0, 1, 2, 3, 4, 5], "clutchScores": [0, 6, 7], "drop": false }
+  }
+}

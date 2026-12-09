@@ -292,8 +292,9 @@
   </header>
 
   <Teleport to="body">
-    <div v-if="showMenu" class="modal-overlay" @click.self="showMenu = false">
+    <div v-if="showMenu" class="modal-overlay">
       <div class="modal menu-sheet" role="dialog" aria-label="Menu">
+        <button type="button" class="modal-close" aria-label="Close" @click="showMenu = false">✕</button>
         <button class="modal-submit" type="button" @click="showMenu = false; openLanes()">Lanes</button>
         <button class="modal-submit" type="button" @click="showMenu = false; openEvents()">Events</button>
         <button class="modal-submit" type="button" @click="showMenu = false; showSettings = true">Settings</button>
@@ -351,8 +352,9 @@
   <SettingsModal v-if="showSettings" @close="showSettings = false" />
 
   <Teleport to="body">
-    <div v-if="showLogin" class="modal-overlay" @click.self="showLogin = false">
+    <div v-if="showLogin" class="modal-overlay">
       <div class="modal" role="dialog" aria-labelledby="login-title">
+        <button type="button" class="modal-close" aria-label="Close" @click="showLogin = false">✕</button>
         <h2 id="login-title" class="modal-title">Log In</h2>
 
         <label class="modal-label" for="login-username">Username</label>
@@ -445,6 +447,8 @@
 .menu-sheet {
   width: min(420px, 94vw);
   gap: 12px;
+  /* No title row: leave the ✕ its own space */
+  padding-top: calc(var(--touch-min) + 12px);
 }
 
 .menu-sheet .group-picker {

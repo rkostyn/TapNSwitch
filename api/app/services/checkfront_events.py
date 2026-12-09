@@ -3,6 +3,7 @@ from app.logger import get_logger
 from app.models.event import Event, EventCreate
 from app.models.floor import Floor
 from app.repositories.event_repository import EventRepository
+from app.repositories.user_repository import UserRepository
 from app.services.event_filters import is_placeholder_event_doc
 from app.services.floors import get_floor
 from app.services.roster_edits import merge_imported
@@ -73,6 +74,8 @@ async def sync_checkfront_booking(
         logger.info("Skipping Checkfront booking %s: no players", booking.code)
         return None
 
+    # No Staff pick for a Booking: a new Event starts on the owner's default Ruleset
+    ruleset = await UserRepository(repo.mongo_client).default_ruleset(owner)
     group_mode = _group_mode()
     if group_mode == "booking":
         existing = await repo.get_event_by_checkfront_booking_id(booking.booking_id, owner)
@@ -91,6 +94,7 @@ async def sync_checkfront_booking(
             event_name=booking.event_name,
             players=players,
             start_timestamp=booking.start_date,
+            ruleset=ruleset,
         )
         hints = _lane_hints(booking, players, floor)
         return await repo.create_checkfront_event(
@@ -133,6 +137,7 @@ async def sync_checkfront_booking(
         event_name=booking.event_name,
         players=players,
         start_timestamp=booking.start_date,
+        ruleset=ruleset,
     )
     hints = _lane_hints(booking, players, floor)
     return await repo.create_checkfront_event(

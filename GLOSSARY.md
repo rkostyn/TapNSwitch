@@ -56,7 +56,7 @@ Two Players throwing a set number of Rounds against each other.
 _Avoid_: Game
 
 **Casual Match**:
-A Match that belongs to no Event.
+A Match that belongs to no Event. It lives only on the Client that scores it and is not saved to the server.
 _Avoid_: Casual game, quick game
 
 **Ghost Match**:
@@ -78,6 +78,13 @@ _Avoid_: Big Axe
 
 **Throw**:
 A single axe throw and the points it scored.
+
+**Clutch**:
+A Throw called before it is thrown, on a Player's last axe of a Round or in the Tie Breaker once both Players hit the bull. It scores more than a bull or nothing.
+
+**Ruleset**:
+The scores a Throw can earn. **IATF** (the default): 0, 1, 3 or 5, and a Clutch scores 7 or 0. **Urban**: 0 to 5, and a Clutch scores 6, 7 or 0. Every Match in an Event uses the Event's Ruleset. It covers scores only, not Tie breaker, Out of reach or Play all rounds.
+_Avoid_: Face, scoring mode
 
 ### Tournaments
 

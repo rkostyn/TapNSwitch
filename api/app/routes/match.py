@@ -33,8 +33,10 @@ async def create_match(
         event = await get_open_event(EventRepository(mongo_client), body.event_id)
         if event.is_locked and event.locked_by != current_user:
             raise HTTPException(status_code=423, detail="Event is locked by another user")
+    else:
+        event = None
     repo = MatchRepository(mongo_client)
-    return await repo.create_match(body, owner=current_user)
+    return await repo.create_match(body, event=event, owner=current_user)
 
 
 @router.get("/event/{event_id}", response_model=list[Match], dependencies=[Depends(event_guard), Depends(rate_limit(60))])
