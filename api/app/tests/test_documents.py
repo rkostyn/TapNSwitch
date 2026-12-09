@@ -13,7 +13,7 @@ from app.tests.fakes import FakeMongoClient
 _MATCH_KEYS = {
     "match_id", "event_id", "player_1_id", "player_2_id", "sequence", "match_type",
     "rounds_per_match", "bracket_round", "bracket_slot", "winner_id", "timestamp",
-    "is_locked", "locked_by", "locked_at", "is_finished", "finished_at",
+    "is_locked", "locked_by", "locked_at", "is_finished", "finished_at", "ruleset",
 }
 
 _EVENT_KEYS = {

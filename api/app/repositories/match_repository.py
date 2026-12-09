@@ -27,6 +27,7 @@ class MatchRepository:
             sequence=match_create.sequence,
             match_type=match_create.match_type,
             rounds_per_match=match_create.rounds_per_match,
+            ruleset=match_create.ruleset,
         )
         if not match_create.event_id and owner:
             doc["owner"] = owner

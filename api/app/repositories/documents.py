@@ -9,6 +9,7 @@ from collections.abc import Iterable
 from datetime import UTC, datetime
 
 from app.models.event import EventType, default_pairing_style
+from app.models.ruleset import DEFAULT_RULESET
 from app.services.roster_edits import active_names, new_roster
 
 _UNSET = object()
@@ -89,6 +90,7 @@ def new_match_document(
     bracket_slot: int | None = None,
     arena_id=_UNSET,
     now: datetime | None = None,
+    ruleset: str = DEFAULT_RULESET,
 ) -> dict:
     """A new, unplayed match. ``arena_id`` is only stored when passed (swiss
     matches dealt onto lanes); other matches have no such key."""
@@ -109,6 +111,7 @@ def new_match_document(
         "locked_at": None,
         "is_finished": False,
         "finished_at": None,
+        "ruleset": ruleset,
     }
     if arena_id is not _UNSET:
         doc["arena_id"] = arena_id

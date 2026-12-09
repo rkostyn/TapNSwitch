@@ -358,3 +358,34 @@ def test_throw_blocked_when_other_device_holds_lock(client, auth_token):
     assert blocked.status_code == 423
     allowed = client.post("/throw/submit", json=payload, headers={**auth_headers(auth_token), "X-Client-ID": "ipad-one"})
     assert allowed.status_code == 200
+
+
+def test_casual_match_keeps_the_ruleset_it_was_created_with(client, auth_token):
+    created = client.post("/match", json={**MATCH_PAYLOAD, "ruleset": "urban"}, headers=auth_headers(auth_token))
+    assert created.status_code == 200
+    assert created.json()["ruleset"] == "urban"
+    fetched = client.get(f"/match/{created.json()['match_id']}", headers=auth_headers(auth_token))
+    assert fetched.json()["ruleset"] == "urban"
+
+
+def test_casual_match_without_a_ruleset_is_iatf(client, auth_token):
+    created = client.post("/match", json=MATCH_PAYLOAD, headers=auth_headers(auth_token))
+    assert created.status_code == 200
+    assert created.json()["ruleset"] == "iatf"
+    fetched = client.get(f"/match/{created.json()['match_id']}", headers=auth_headers(auth_token))
+    assert fetched.json()["ruleset"] == "iatf"
+
+
+def test_create_match_with_an_unknown_ruleset(client, auth_token):
+    response = client.post("/match", json={**MATCH_PAYLOAD, "ruleset": "darts"}, headers=auth_headers(auth_token))
+    assert response.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_match_stored_without_a_ruleset_reads_as_iatf(client, auth_token, mongo_client):
+    created = client.post("/match", json={**MATCH_PAYLOAD, "ruleset": "urban"}, headers=auth_headers(auth_token))
+    match_id = created.json()["match_id"]
+    collection = await mongo_client.get_collection(DB_NAME, "matches")
+    await collection.update_one({"match_id": match_id}, {"$unset": {"ruleset": ""}})
+    response = client.get(f"/match/{match_id}", headers=auth_headers(auth_token))
+    assert response.json()["ruleset"] == "iatf"
