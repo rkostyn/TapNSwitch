@@ -45,7 +45,7 @@ __pycache__/
 *.pyd
 .env
 .venv
-venv/
+venv
 .pytest_cache/
 .coverage
 htmlcov/
@@ -57,3 +57,6 @@ build.sh
 
 # Claude Code local settings
 **/.claude/settings.local.json
+
+# Claude Code agent worktrees
+.claude/worktrees/

@@ -5,6 +5,7 @@ from types import SimpleNamespace
 
 from app.services.swiss import had_bye, match_wins, pair_round, played_pairs, strength_of_bracket
 from app.services.tournament import GHOST_PLAYER_ID, compute_swiss_standings
+from app.tests.helpers import headers, win
 
 GHOST = GHOST_PLAYER_ID
 
@@ -89,10 +90,10 @@ def test_the_bye_goes_to_the_lowest_record_without_one():
 # Records and standings
 # ---------------------------------------------------------------------------
 
-def test_records_count_byes_as_wins_and_draws_as_halves():
+def test_records_count_wins_and_level_matches_as_halves():
     matches = [
         _m("a", "b", "a"),                       # a wins
-        _m("c", GHOST, "c"),                     # c's bye: a win
+        _m("c", GHOST, "c"),                     # c beats the Ghost: a win
         _m("b", "d", None),                      # finished level: half each
         _m("d", "e", "e", finished=False),       # not finished: nothing yet
     ]
@@ -150,42 +151,28 @@ def test_strength_of_bracket_is_the_last_tiebreak():
 # Through the API: a round at a time, on the coach's button
 # ---------------------------------------------------------------------------
 
-def _headers(token):
-    return {"Authorization": f"Bearer {token}"}
-
-
-def _finish(client, token, match, winner):
-    pair = {k: match[k] for k in ("match_id", "player_1_id", "player_2_id")}
-    round_id = client.post("/round", json={**pair, "sequence": 1}, headers=_headers(token)).json()["round_id"]
-    for player in (match["player_1_id"], match["player_2_id"]):
-        throw = {"player_id": player, "round_id": round_id, "match_id": match["match_id"],
-                 "event_id": match["event_id"], "points": 5 if player == winner else 1}
-        assert client.post("/throw/submit", json=throw, headers=_headers(token)).status_code == 200
-    assert client.post(f"/match/{match['match_id']}/finish", headers=_headers(token)).status_code == 200
-
-
 def test_swiss_rounds_are_paired_by_record_on_request(client, auth_token):
     players = [f"T{i}" for i in range(8)]
     body = {"event_name": "Swiss night", "players": players, "event_type": "tournament",
             "swiss_matches_per_player": 3}
-    event = client.post("/event", json=body, headers=_headers(auth_token)).json()
+    event = client.post("/event", json=body, headers=headers(auth_token)).json()
     event_id = event["event_id"]
     url = f"/event/{event_id}/swiss"
 
-    round_matches = client.post(f"{url}/generate", headers=_headers(auth_token)).json()
+    round_matches = client.post(f"{url}/generate", headers=headers(auth_token)).json()
     assert len(round_matches) == 4 and {m["swiss_round"] for m in round_matches} == {1}
-    assert client.get(f"/event/{event_id}", headers=_headers(auth_token)).json()["swiss_round"] == 1
+    assert client.get(f"/event/{event_id}", headers=headers(auth_token)).json()["swiss_round"] == 1
 
     # Not until the round is finished
-    refused = client.post(f"{url}/next-round", headers=_headers(auth_token))
+    refused = client.post(f"{url}/next-round", headers=headers(auth_token))
     assert refused.status_code == 409 and "Round 1 isn't finished" in refused.json()["detail"]
 
     for swiss_round in (1, 2, 3):
         for match in round_matches:
-            _finish(client, auth_token, match, match["player_1_id"])
+            win(client, auth_token, match, match["player_1_id"])
         if swiss_round == 3:
             break
-        everything = client.post(f"{url}/next-round", headers=_headers(auth_token)).json()
+        everything = client.post(f"{url}/next-round", headers=headers(auth_token)).json()
         finished = [m for m in everything if m["is_finished"]]
         wins = {r["player_id"]: sum(m["winner_id"] == r["player_id"] for m in finished) for r in event["roster"]}
         round_matches = [m for m in everything if m["swiss_round"] == swiss_round + 1]
@@ -196,19 +183,19 @@ def test_swiss_rounds_are_paired_by_record_on_request(client, auth_token):
         earlier = {frozenset((m["player_1_id"], m["player_2_id"])) for m in finished}
         assert not earlier & {frozenset((m["player_1_id"], m["player_2_id"])) for m in round_matches}
 
-    done = client.post(f"{url}/next-round", headers=_headers(auth_token))
+    done = client.post(f"{url}/next-round", headers=headers(auth_token))
     assert done.status_code == 409 and "All 3 swiss rounds" in done.json()["detail"]
 
-    standings = client.post(f"{url}/scores", headers=_headers(auth_token)).json()
+    standings = client.post(f"{url}/scores", headers=headers(auth_token)).json()
     assert standings[0]["match_wins"] == 3
     assert [s["match_wins"] for s in standings] == sorted((s["match_wins"] for s in standings), reverse=True)
 
 
 def test_round_robin_is_not_paired_by_round(client, auth_token):
-    event = client.post("/event", json={"event_name": "Floor", "players": ["A", "B", "C"]}, headers=_headers(auth_token)).json()
-    matches = client.post(f"/event/{event['event_id']}/swiss/generate", headers=_headers(auth_token)).json()
+    event = client.post("/event", json={"event_name": "Floor", "players": ["A", "B", "C"]}, headers=headers(auth_token)).json()
+    matches = client.post(f"/event/{event['event_id']}/swiss/generate", headers=headers(auth_token)).json()
     assert len(matches) == 3 and all(m["swiss_round"] is None for m in matches)
-    assert client.post(f"/event/{event['event_id']}/swiss/next-round", headers=_headers(auth_token)).status_code == 409
+    assert client.post(f"/event/{event['event_id']}/swiss/next-round", headers=headers(auth_token)).status_code == 409
 
 
 # ---------------------------------------------------------------------------
@@ -218,10 +205,10 @@ def test_round_robin_is_not_paired_by_round(client, auth_token):
 def _standings_event(client, token, players, **extra):
     body = {"event_name": "Cut", "players": players, "event_type": "tournament",
             "swiss_matches_per_player": 1, **extra}
-    event = client.post("/event", json=body, headers=_headers(token)).json()
-    for match in client.post(f"/event/{event['event_id']}/swiss/generate", headers=_headers(token)).json():
-        _finish(client, token, match, match["player_1_id"])
-    standings = client.post(f"/event/{event['event_id']}/swiss/scores", headers=_headers(token)).json()
+    event = client.post("/event", json=body, headers=headers(token)).json()
+    for match in client.post(f"/event/{event['event_id']}/swiss/generate", headers=headers(token)).json():
+        win(client, token, match, match["player_1_id"])
+    standings = client.post(f"/event/{event['event_id']}/swiss/scores", headers=headers(token)).json()
     return event, [s["player"] for s in standings]
 
 
@@ -229,7 +216,7 @@ def test_only_the_top_of_the_standings_make_the_bracket(client, auth_token):
     event, order = _standings_event(client, auth_token, [f"T{i}" for i in range(8)], bracket_size=4)
     assert event["bracket_size"] == 4
     assert client.get(f"/event/{event['event_id']}/board").json()["bracket_size"] == 4
-    bracket = client.post(f"/event/{event['event_id']}/bracket/generate", json={}, headers=_headers(auth_token)).json()
+    bracket = client.post(f"/event/{event['event_id']}/bracket/generate", json={}, headers=headers(auth_token)).json()
     first_round = sorted((m for m in bracket if m["bracket_round"] == 1), key=lambda m: m["bracket_slot"])
     # Opposite seeds: 1 v 4, 2 v 3
     assert [{m["player_1_id"], m["player_2_id"]} for m in first_round] == [{order[0], order[3]}, {order[1], order[2]}]
@@ -239,17 +226,17 @@ def test_only_the_top_of_the_standings_make_the_bracket(client, auth_token):
 def test_the_cut_can_be_changed_when_the_bracket_starts(client, auth_token):
     event, order = _standings_event(client, auth_token, [f"S{i}" for i in range(8)], bracket_size=4)
     bracket = client.post(f"/event/{event['event_id']}/bracket/generate", json={"players": 8},
-                          headers=_headers(auth_token)).json()
+                          headers=headers(auth_token)).json()
     first_round = sorted((m for m in bracket if m["bracket_round"] == 1), key=lambda m: m["bracket_slot"])
     pairs = [{m["player_1_id"], m["player_2_id"]} for m in first_round]
     # 1 v 8, 4 v 5, 2 v 7, 3 v 6: top against bottom, middle against middle
     assert pairs == [{order[0], order[7]}, {order[3], order[4]}, {order[1], order[6]}, {order[2], order[5]}]
-    assert client.get(f"/event/{event['event_id']}", headers=_headers(auth_token)).json()["bracket_size"] == 8
+    assert client.get(f"/event/{event['event_id']}", headers=headers(auth_token)).json()["bracket_size"] == 8
 
 
 def test_a_cut_that_isnt_a_power_of_two_gives_the_top_seeds_byes(client, auth_token):
     event, order = _standings_event(client, auth_token, [f"B{i}" for i in range(8)], bracket_size=6)
-    bracket = client.post(f"/event/{event['event_id']}/bracket/generate", json={}, headers=_headers(auth_token)).json()
+    bracket = client.post(f"/event/{event['event_id']}/bracket/generate", json={}, headers=headers(auth_token)).json()
     seeded = {p for m in bracket if m["bracket_round"] == 1 for p in (m["player_1_id"], m["player_2_id"]) if p}
     assert seeded == set(order[:6])
     byes = [m for m in bracket if m["bracket_round"] == 1 and m["is_finished"]]
@@ -273,12 +260,12 @@ async def test_standings_saved_before_match_records_show_as_unknown(mongo_client
 
 def test_a_coach_can_pair_the_next_round_with_matches_still_open(client, auth_token):
     body = {"event_name": "Early", "players": ["E1", "E2", "E3", "E4"], "event_type": "tournament"}
-    event_id = client.post("/event", json=body, headers=_headers(auth_token)).json()["event_id"]
-    first, second = client.post(f"/event/{event_id}/swiss/generate", headers=_headers(auth_token)).json()
-    _finish(client, auth_token, first, first["player_1_id"])
+    event_id = client.post("/event", json=body, headers=headers(auth_token)).json()["event_id"]
+    first, second = client.post(f"/event/{event_id}/swiss/generate", headers=headers(auth_token)).json()
+    win(client, auth_token, first, first["player_1_id"])
 
-    assert client.post(f"/event/{event_id}/swiss/next-round", headers=_headers(auth_token)).status_code == 409
-    response = client.post(f"/event/{event_id}/swiss/next-round", params={"force": True}, headers=_headers(auth_token))
+    assert client.post(f"/event/{event_id}/swiss/next-round", headers=headers(auth_token)).status_code == 409
+    response = client.post(f"/event/{event_id}/swiss/next-round", params={"force": True}, headers=headers(auth_token))
     assert response.status_code == 200
     matches = response.json()
     assert {m["swiss_round"] for m in matches} == {1, 2}
@@ -306,7 +293,7 @@ def test_without_tie_breakers_the_higher_total_wins_a_match_level_on_rounds():
 def test_quarterfinals_and_finals_can_be_longer():
     from app.services.tournament import build_bracket_matches
 
-    matches = build_bracket_matches([f"s{i}" for i in range(16)], "e", 3, finals_rounds_per_match=5)
+    matches = build_bracket_matches([f"s{i}" for i in range(16)], "e", 3, finals_rounds_per_match=5, ruleset="iatf")
     by_round = {}
     for m in matches:
         by_round.setdefault(m["bracket_round"], set()).add(m["rounds_per_match"])
@@ -322,10 +309,10 @@ def test_event_settings_carry_into_the_bracket_and_board(client, auth_token):
     event_id = event["event_id"]
     assert client.get(f"/event/{event_id}/board").json()["bracket"] == []
     bracket = client.post(f"/event/{event_id}/bracket/generate", json={"rounds_per_match": 3},
-                          headers=_headers(auth_token)).json()
+                          headers=headers(auth_token)).json()
     assert {m["rounds_per_match"] for m in bracket} == {5}  # 4 seeds: semifinals and final
     board = client.get(f"/event/{event_id}/board").json()["bracket"]
     assert [(m["round"], m["slot"]) for m in board] == [(1, 0), (1, 1), (2, 0)]
     assert {m["player1"] for m in board if m["round"] == 1} <= set(
-        r["name"] for r in client.get(f"/event/{event_id}", headers=_headers(auth_token)).json()["roster"]
+        r["name"] for r in client.get(f"/event/{event_id}", headers=headers(auth_token)).json()["roster"]
     )

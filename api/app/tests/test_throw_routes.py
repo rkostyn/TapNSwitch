@@ -64,10 +64,10 @@ def test_submit_throw_to_finished_match_allowed(client, auth_token):
 def test_finished_match_winner_recomputed_on_edit(client, auth_token):
     _, match_id = make_match(client, auth_token)
     round_id = make_round(client, auth_token, match_id)
-    def submit(player, points):
+    def submit(player, points, clutch=False):
         return client.post(
             "/throw/submit",
-            json={**make_throw_payload(match_id, round_id), "player_id": player, "points": points},
+            json={**make_throw_payload(match_id, round_id), "player_id": player, "points": points, "clutch_called": clutch},
             headers=auth_headers(auth_token),
         )
     submit("player_1", 5)
@@ -76,7 +76,7 @@ def test_finished_match_winner_recomputed_on_edit(client, auth_token):
     assert client.get(f"/match/{match_id}", headers={"Authorization": f"Bearer {auth_token}"}).json()["winner_id"] == "player_1"
 
     # A post-finish correction flips the round — winner updates automatically
-    submit("player_2", 7)
+    submit("player_2", 7, clutch=True)
     assert client.get(f"/match/{match_id}", headers={"Authorization": f"Bearer {auth_token}"}).json()["winner_id"] == "player_2"
 
 
@@ -90,8 +90,8 @@ def test_delete_throw_recomputes_finished_winner(client, auth_token):
             headers=auth_headers(auth_token),
         )
     winning_throw = submit("player_1", 5).json()["throw_id"]
-    submit("player_1", 3)
-    submit("player_2", 4)
+    submit("player_1", 1)
+    submit("player_2", 3)
     client.post(f"/match/{match_id}/finish", headers=auth_headers(auth_token))
     assert client.get(f"/match/{match_id}", headers={"Authorization": f"Bearer {auth_token}"}).json()["winner_id"] == "player_1"
 
@@ -229,3 +229,114 @@ def test_submit_throw_ignores_client_timestamp(client, auth_token):
     throw_id = client.post("/throw/submit", json=payload, headers=auth_headers(auth_token)).json()["throw_id"]
     throw = client.get(f"/throw/{throw_id}", headers={"Authorization": f"Bearer {auth_token}"}).json()
     assert not throw["timestamp"].startswith("2000-")
+
+
+# ---------------------------------------------------------------------------
+# A Throw's points must be valid for its Match's Ruleset
+# ---------------------------------------------------------------------------
+
+def make_casual_match(client, auth_token, ruleset):
+    match_id = client.post("/match", json={**MATCH_PAYLOAD, "ruleset": ruleset}, headers=auth_headers(auth_token)).json()["match_id"]
+    return match_id, make_round(client, auth_token, match_id)
+
+
+def submit_points(client, auth_token, match_id, round_id, points, clutch=False, drop=False):
+    return client.post(
+        "/throw/submit",
+        json={**make_throw_payload(match_id, round_id), "points": points, "clutch_called": clutch, "is_drop": drop},
+        headers=auth_headers(auth_token),
+    )
+
+
+@pytest.mark.parametrize("points", [2, 4, 6])
+def test_iatf_rejects_scores_it_has_no_button_for(client, auth_token, points):
+    match_id, round_id = make_casual_match(client, auth_token, "iatf")
+    response = submit_points(client, auth_token, match_id, round_id, points)
+    assert response.status_code == 422
+    assert "IATF" in response.json()["detail"]
+
+
+def test_iatf_rejects_a_7_without_a_called_clutch(client, auth_token):
+    match_id, round_id = make_casual_match(client, auth_token, "iatf")
+    response = submit_points(client, auth_token, match_id, round_id, 7)
+    assert response.status_code == 422
+    assert "Clutch" in response.json()["detail"]
+
+
+@pytest.mark.parametrize("points", [0, 7])
+def test_iatf_accepts_a_called_clutch_scoring_0_or_7(client, auth_token, points):
+    match_id, round_id = make_casual_match(client, auth_token, "iatf")
+    assert submit_points(client, auth_token, match_id, round_id, points, clutch=True).status_code == 200
+
+
+@pytest.mark.parametrize("points", [1, 3, 5])
+def test_iatf_rejects_a_called_clutch_scoring_a_normal_score(client, auth_token, points):
+    match_id, round_id = make_casual_match(client, auth_token, "iatf")
+    response = submit_points(client, auth_token, match_id, round_id, points, clutch=True)
+    assert response.status_code == 422
+    assert "Clutch" in response.json()["detail"]
+
+
+@pytest.mark.parametrize("points", [0, 1, 2, 3, 4, 5])
+def test_urban_accepts_0_to_5(client, auth_token, points):
+    match_id, round_id = make_casual_match(client, auth_token, "urban")
+    assert submit_points(client, auth_token, match_id, round_id, points).status_code == 200
+
+
+@pytest.mark.parametrize("points", [0, 6, 7])
+def test_urban_accepts_a_called_clutch_scoring_0_6_or_7(client, auth_token, points):
+    match_id, round_id = make_casual_match(client, auth_token, "urban")
+    assert submit_points(client, auth_token, match_id, round_id, points, clutch=True).status_code == 200
+
+
+def test_urban_rejects_a_called_clutch_scoring_3(client, auth_token):
+    match_id, round_id = make_casual_match(client, auth_token, "urban")
+    response = submit_points(client, auth_token, match_id, round_id, 3, clutch=True)
+    assert response.status_code == 422
+    assert "Urban" in response.json()["detail"]
+
+
+def test_urban_rejects_a_6_without_a_called_clutch(client, auth_token):
+    match_id, round_id = make_casual_match(client, auth_token, "urban")
+    assert submit_points(client, auth_token, match_id, round_id, 6).status_code == 422
+
+
+def test_urban_rejects_a_drop(client, auth_token):
+    match_id, round_id = make_casual_match(client, auth_token, "urban")
+    response = submit_points(client, auth_token, match_id, round_id, 0, drop=True)
+    assert response.status_code == 422
+    assert "Drop" in response.json()["detail"]
+
+
+@pytest.mark.parametrize("clutch", [False, True])
+def test_iatf_accepts_a_drop_scoring_0(client, auth_token, clutch):
+    # The IATF pad keeps Drop in Clutch mode, so a dropped Clutch is a called Clutch scoring 0
+    match_id, round_id = make_casual_match(client, auth_token, "iatf")
+    assert submit_points(client, auth_token, match_id, round_id, 0, clutch=clutch, drop=True).status_code == 200
+
+
+def test_an_edit_to_a_finished_match_is_checked_against_its_ruleset(client, auth_token):
+    match_id, round_id = make_casual_match(client, auth_token, "urban")
+    assert submit_points(client, auth_token, match_id, round_id, 4).status_code == 200
+    assert client.post(f"/match/{match_id}/finish", headers=auth_headers(auth_token)).status_code == 200
+    assert submit_points(client, auth_token, match_id, round_id, 3, clutch=True).status_code == 422
+    assert submit_points(client, auth_token, match_id, round_id, 2).status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_a_match_stored_without_a_ruleset_is_checked_as_iatf(client, auth_token, mongo_client):
+    match_id, round_id = make_casual_match(client, auth_token, "urban")
+    collection = await mongo_client.get_collection(DB_NAME, "matches")
+    await collection.update_one({"match_id": match_id}, {"$unset": {"ruleset": ""}})
+    assert "ruleset" not in await collection.find_one({"match_id": match_id})
+    assert submit_points(client, auth_token, match_id, round_id, 2).status_code == 422
+    assert submit_points(client, auth_token, match_id, round_id, 6, clutch=True).status_code == 422
+    assert submit_points(client, auth_token, match_id, round_id, 7, clutch=True).status_code == 200
+    assert submit_points(client, auth_token, match_id, round_id, 0, drop=True).status_code == 200
+
+
+def test_iatf_rejects_a_drop_that_scores(client, auth_token):
+    match_id, round_id = make_casual_match(client, auth_token, "iatf")
+    response = submit_points(client, auth_token, match_id, round_id, 1, drop=True)
+    assert response.status_code == 422
+    assert "Drop" in response.json()["detail"]

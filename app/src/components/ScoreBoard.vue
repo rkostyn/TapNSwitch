@@ -1,8 +1,8 @@
 <script setup lang="ts">
   import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
-  import UrbanScore from './UrbanScore.vue'
+  import ScorePad from './ScorePad.vue'
   import type { MatchContext } from '../match'
-  import { roundTotal, type PlayerSide, type ScorePayload } from '../scoring/rules'
+  import { RULESETS, clutchScoresText, roundTotal, rulesetTag, type PlayerSide, type Ruleset, type ScorePayload } from '../scoring/rules'
   import { useMatchSync } from '../composables/useMatchSync'
   import { useMatchScoring } from '../composables/useMatchScoring'
   import { useTvPublisher } from '../composables/useTvPublisher'
@@ -13,6 +13,8 @@
     player2Name: string
     totalRounds: number
     matchContext: MatchContext | null
+    /** The Match's Ruleset: which buttons the pads show */
+    ruleset: Ruleset
   }>()
   const emit = defineEmits<{
     requestConfig: []
@@ -89,6 +91,10 @@
 
   const total = roundTotal
 
+  // Only a Ruleset other than IATF gets a tag, so the pad is never a surprise
+  const tag = computed(() => rulesetTag(props.ruleset))
+  const clutchScores = computed(() => clutchScoresText(props.ruleset))
+
   function resetGame() {
     void reset()
   }
@@ -109,14 +115,17 @@
     if (await sync.finish()) emit('matchDone')
   }
 
-  // Keyboard scoring: number keys 0, 1, 3 and 5 record a regular throw for the left
-  // player, or the right player when the left side is locked (its turn is up).
+  // Keyboard scoring: a number key for one of the Ruleset's scores (0, 1, 3 and 5
+  // under IATF) records a regular throw for the left player, or the right player
+  // when the left side is locked (its turn is up).
   function handleKeydown(e: KeyboardEvent) {
     if (e.metaKey || e.ctrlKey || e.altKey) return
     const el = e.target as HTMLElement | null
     if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable)) return
-    if (!/^[0135]$/.test(e.key)) return
-    const payload = { points: parseInt(e.key), clutch: false }
+    if (!/^\d$/.test(e.key)) return
+    const points = parseInt(e.key)
+    if (!RULESETS[props.ruleset].scores.includes(points)) return
+    const payload = { points, clutch: false }
     if (!leftDisabled.value) applyScoreLeft(payload)
     else if (!rightDisabled.value) applyScoreRight(payload)
     else return
@@ -140,13 +149,14 @@
 
     <div class="app-layout">
       <div class="tab-panel panel-p1" :class="{ active: activeTab === 'p1' }">
-        <UrbanScore :playerName="leftName" :disabled="leftDisabled" :clutchAvailable="leftClutchAvailable" @score="applyScoreLeft" />
+        <ScorePad :playerName="leftName" :ruleset="ruleset" :disabled="leftDisabled" :clutchAvailable="leftClutchAvailable" @score="applyScoreLeft" />
       </div>
 
       <div class="tab-panel panel-scores">
       <div class="scoreboard">
         <span class="round-label scoreboard-round">
           {{ showTiebreak ? 'Tie Breaker' : `Round ${displayRound} of ${totalRounds}` }}
+          <span v-if="tag" class="ruleset-tag">{{ tag }}</span>
         </span>
 
         <div class="scoreboard-grid">
@@ -221,8 +231,8 @@
           </button>
           <span v-else-if="tiebreakInProgress" class="tiebreak-hint">
             <strong>Sudden death — {{ tiebreak?.phase === 'clutch' ? 'Clutch' : 'Bulls' }}.</strong>
-            <template v-if="tiebreak?.phase === 'bull'"> One throw each; both stick a bull (5) to force clutch.</template>
-            <template v-else> Tap Clutch, then score 7 or 0. Three misses each drops back to bulls.</template>
+            <template v-if="tiebreak?.phase === 'bull'"> One throw each; both stick a bull ({{ RULESETS[ruleset].bull }}) to force clutch.</template>
+            <template v-else> Tap Clutch, then score {{ clutchScores }}. Three misses each drops back to bulls.</template>
           </span>
           <button v-else-if="needsTiebreak && !tiebreak" class="next-round-btn" @click="startTiebreak">
             Drawn — Start Tie Breaker
@@ -252,7 +262,7 @@
       </div>
 
       <div class="tab-panel panel-p2" :class="{ active: activeTab === 'p2' }">
-        <UrbanScore :playerName="rightName" :mirrored="true" :disabled="rightDisabled" :clutchAvailable="rightClutchAvailable" @score="applyScoreRight" />
+        <ScorePad :playerName="rightName" :ruleset="ruleset" :mirrored="true" :disabled="rightDisabled" :clutchAvailable="rightClutchAvailable" @score="applyScoreRight" />
       </div>
     </div>
 
@@ -324,6 +334,20 @@
 
 .scoreboard-round {
   margin-bottom: 40px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ruleset-tag {
+  font-size: 0.7rem;
+  font-weight: bold;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid #a78bfa;
+  color: #c4b5fd;
 }
 
 /* Fixed-height slot keeps the panel height constant whether the status shows

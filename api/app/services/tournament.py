@@ -2,14 +2,16 @@
 from datetime import UTC, datetime
 
 from app.logger import get_logger
+from app.models.ruleset import Ruleset
 from app.repositories.documents import new_match_document
 
 logger = get_logger(__name__)
 
-# Stand-in opponent for an odd player out. A ghost match is thrown solo: the
-# real player throws as normal and the ghost scores 0 on every throw, so the
-# real player always wins it. Kept distinct from a real player name so it can
-# never collide with one.
+# Stand-in opponent for an odd Player out. A Ghost Match is thrown solo: the
+# Player throws as normal and the Ghost scores 0 on every throw, Tie Breaker
+# attempts included, so the Player usually wins it. A level Ghost Match goes
+# to a Tie Breaker like any other Match, and stays level with Tie Breaker off.
+# Kept distinct from a Player id so it can never collide with one.
 GHOST_PLAYER_ID = "__ghost__"
 
 
@@ -232,10 +234,13 @@ def build_bracket_matches(
     rounds_per_match: int,
     start_sequence: int = 1,
     finals_rounds_per_match: int | None = None,
+    *,
+    ruleset: Ruleset,
 ) -> list[dict]:
-    """Build single-elimination match docs for all bracket rounds, seeded so the
-    best seed meets the worst. Bye matches in round 1 are pre-finished and their
-    winners advanced into round 2.
+    """Build single-elimination match docs for every Bracket Round, on the
+    Event's ``ruleset``, seeded so the best seed meets the worst. A first
+    Bracket Round slot holding a Bye is never played: its doc is stored
+    already finished, with the seed as winner moved on to the second Bracket Round.
     """
     n = len(seeds)
     if n < 2:
@@ -268,6 +273,7 @@ def build_bracket_matches(
                 bracket_round=rnd,
                 bracket_slot=slot,
                 now=now,
+                ruleset=ruleset,
             )
             matches.append(doc)
             index[(rnd, slot)] = doc

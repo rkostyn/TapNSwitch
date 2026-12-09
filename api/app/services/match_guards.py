@@ -1,9 +1,18 @@
 """Shared checks before a match is changed."""
 from app.db.mongo import MongoClient
 from app.models.match import Match
+from app.models.ruleset import Ruleset, throw_error
+from app.models.throw import ThrowSubmit
 from app.repositories.event_repository import EventRepository
 from app.repositories.match_repository import MatchRepository
-from app.services.errors import LockedError, NotFoundError
+from app.services.errors import InvalidError, LockedError, NotFoundError
+
+
+def require_valid_throw(ruleset: Ruleset, throw: ThrowSubmit) -> None:
+    """A Throw's points must be a score under its Match's ``ruleset`` (422)."""
+    error = throw_error(ruleset, throw.points, bool(throw.clutch_called), bool(throw.is_drop))
+    if error:
+        raise InvalidError(error)
 
 
 async def get_match_or_404(repo: MatchRepository, match_id: str) -> Match:

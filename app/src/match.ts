@@ -1,5 +1,5 @@
 import type { ApiEvent, ApiMatch, RosterPlayer } from './api'
-import type { MatchRules } from './scoring/rules'
+import type { MatchOptions } from './scoring/rules'
 
 /** Emitted up from EventDetail when a coach has locked a match to score it. */
 export interface SelectMatchPayload {
@@ -23,7 +23,7 @@ export interface MatchContext {
   /** The lane the match was dealt onto (tournaments), e.g. "red-1" */
   laneId: string | null
   /** The event's scoring options */
-  rules: MatchRules
+  options: MatchOptions
   /** A bracket match: it needs a winner, so a full tie always goes to big axe */
   bracket: boolean
   isFinished: boolean

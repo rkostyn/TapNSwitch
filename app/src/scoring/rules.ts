@@ -12,17 +12,72 @@ export type { PlayerSide, RoundScores, ScoreEntry, ScorePayload, Slot } from './
 
 /** Throws per player per regular round. */
 export const THROWS = 5
-/** A bullseye: both sides sticking one in the tie breaker unlocks clutch. */
-export const BULL = 5
 /** Consecutive both-missed clutch attempts before the tie breaker drops back to bulls. */
 export const MISSED_CLUTCH_LIMIT = 3
 
-/** The most one axe can score: a bullseye, or a clutch on a side's last throw. */
-export const MAX_AXE = 5
-export const MAX_CLUTCH = 7
+// --- Rulesets ------------------------------------------------------------------
+// A Ruleset is the scores a Throw can earn. The scoring pad builds its buttons
+// from the description; Out of Reach and the Tie Breaker read it too.
 
-/** An event's scoring options (casual games use the defaults). */
-export interface MatchRules {
+export type Ruleset = 'iatf' | 'urban'
+
+export interface RulesetDescription {
+  /** What Staff see: the dropdowns and the tag on the scoring screen. */
+  name: string
+  /** The scores a normal Throw can earn, in the order the pad shows them. */
+  scores: number[]
+  /** The scores a called Clutch can earn, in the order the pad shows them. */
+  clutchScores: number[]
+  /** The pad has a Drop button (a dropped axe scores 0, recorded as a drop). */
+  drop: boolean
+  /** A bullseye: both sides sticking one in the Tie Breaker unlocks clutch. */
+  bull: number
+}
+
+// The API checks every Throw against the same scores (api/app/models/ruleset.py);
+// both sides are tested against docs/rulesets.json
+export const RULESETS: Record<Ruleset, RulesetDescription> = {
+  iatf: { name: 'IATF', scores: [3, 1, 0, 5], clutchScores: [0, 7], drop: true, bull: 5 },
+  // A dropped axe is scored as 0: Urban has no Drop button
+  urban: { name: 'Urban', scores: [2, 1, 4, 3, 0, 5], clutchScores: [0, 6, 7], drop: false, bull: 5 },
+}
+
+export const DEFAULT_RULESET: Ruleset = 'iatf'
+
+/** The Ruleset a Match is scored on: IATF when it has none (or one this Client doesn't know). */
+export function rulesetOrDefault(value: string | null | undefined): Ruleset {
+  return value != null && Object.prototype.hasOwnProperty.call(RULESETS, value) ? (value as Ruleset) : DEFAULT_RULESET
+}
+
+/** The Ruleset dropdowns' options: Match Settings, the new event form and Settings. */
+export const RULESET_CHOICES: readonly { value: Ruleset; name: string }[] = Object.entries(RULESETS).map(
+  ([value, d]) => ({ value: value as Ruleset, name: d.name }),
+)
+
+/** "7 or 0", "7, 6 or 0": the scores a called Clutch can earn, highest first. */
+export function clutchScoresText(ruleset: Ruleset): string {
+  const scores = [...RULESETS[ruleset].clutchScores].sort((a, b) => b - a).map(String)
+  return scores.length > 1 ? `${scores.slice(0, -1).join(', ')} or ${scores[scores.length - 1]}` : scores.join('')
+}
+
+/** The tag shown on the scoring screen and the Event detail: only a Ruleset other than IATF gets one. */
+export function rulesetTag(value: string | null | undefined): string {
+  const ruleset = rulesetOrDefault(value)
+  return ruleset === DEFAULT_RULESET ? '' : RULESETS[ruleset].name
+}
+
+/** The most one axe can score under a Ruleset. */
+export function maxAxe(ruleset: Ruleset = DEFAULT_RULESET): number {
+  return Math.max(...RULESETS[ruleset].scores)
+}
+
+/** The most a called Clutch can score under a Ruleset. */
+export function maxClutch(ruleset: Ruleset = DEFAULT_RULESET): number {
+  return Math.max(...RULESETS[ruleset].clutchScores)
+}
+
+/** A Match's scoring options: Tie breaker, Out of reach, Play all rounds (Casual Matches use the defaults). */
+export interface MatchOptions {
   /** A match level on rounds goes to big axe; off, the higher total wins (level totals: a tie) */
   tiebreakers: boolean
   /** A round ends early once the trailing side can't catch up */
@@ -31,7 +86,7 @@ export interface MatchRules {
   playAllRounds: boolean
 }
 
-export const DEFAULT_RULES: MatchRules = { tiebreakers: true, outOfReach: false, playAllRounds: true }
+export const DEFAULT_MATCH_OPTIONS: MatchOptions = { tiebreakers: true, outOfReach: false, playAllRounds: true }
 
 export function emptyRound(): Slot[] {
   return Array<Slot>(THROWS).fill(null)
@@ -49,22 +104,30 @@ export function isRoundComplete(scores1: Slot[], scores2: Slot[]): boolean {
   return scores1.every(s => s !== null) && scores2.every(s => s !== null)
 }
 
-/** The most a side can still add this round: 5 an axe, 7 if its last axe is still to come (clutch). */
-export function maxStillToScore(slots: Slot[]): number {
+/**
+ * The most a side can still add this round: the Ruleset's best axe for each
+ * axe left, its best Clutch if its last axe is still to come.
+ */
+export function maxStillToScore(slots: Slot[], ruleset: Ruleset = DEFAULT_RULESET): number {
   const left = slots.length - throwCount(slots)
   if (left <= 0) return 0
-  return (left - 1) * MAX_AXE + MAX_CLUTCH
+  return (left - 1) * maxAxe(ruleset) + maxClutch(ruleset)
 }
 
 /** One side is behind by more than it can still score this round. */
-export function isOutOfReach(scores1: Slot[], scores2: Slot[]): boolean {
+export function isOutOfReach(scores1: Slot[], scores2: Slot[], ruleset: Ruleset = DEFAULT_RULESET): boolean {
   const t1 = roundTotal(scores1), t2 = roundTotal(scores2)
-  return t1 + maxStillToScore(scores1) < t2 || t2 + maxStillToScore(scores2) < t1
+  return t1 + maxStillToScore(scores1, ruleset) < t2 || t2 + maxStillToScore(scores2, ruleset) < t1
 }
 
 /** The round is decided: every axe thrown, or (with Out of Reach) one side can't catch up. */
-export function isRoundOver(scores1: Slot[], scores2: Slot[], rules: MatchRules = DEFAULT_RULES): boolean {
-  return isRoundComplete(scores1, scores2) || (rules.outOfReach && isOutOfReach(scores1, scores2))
+export function isRoundOver(
+  scores1: Slot[],
+  scores2: Slot[],
+  options: MatchOptions = DEFAULT_MATCH_OPTIONS,
+  ruleset: Ruleset = DEFAULT_RULESET,
+): boolean {
+  return isRoundComplete(scores1, scores2) || (options.outOfReach && isOutOfReach(scores1, scores2, ruleset))
 }
 
 export type Outcome = 'p1' | 'p2' | 'tie'
@@ -93,9 +156,14 @@ export function countRoundWins(rounds: RoundScores[]): RoundWins {
  * The live round's scores counted alongside the completed rounds, once the
  * live round is complete.
  */
-export function roundsSoFar(completed: RoundScores[], live: RoundScores, rules: MatchRules = DEFAULT_RULES): RoundScores[] {
+export function roundsSoFar(
+  completed: RoundScores[],
+  live: RoundScores,
+  options: MatchOptions = DEFAULT_MATCH_OPTIONS,
+  ruleset: Ruleset = DEFAULT_RULESET,
+): RoundScores[] {
   const rounds = [...completed]
-  if (isRoundOver(live.scores1, live.scores2, rules)) rounds.push({ scores1: live.scores1, scores2: live.scores2 })
+  if (isRoundOver(live.scores1, live.scores2, options, ruleset)) rounds.push({ scores1: live.scores1, scores2: live.scores2 })
   return rounds
 }
 
@@ -114,20 +182,20 @@ export function isGameOver(
   currentRound: number,
   totalRounds: number,
   wins: RoundWins = { p1: 0, p2: 0 },
-  rules: MatchRules = DEFAULT_RULES,
+  options: MatchOptions = DEFAULT_MATCH_OPTIONS,
 ): boolean {
   if (!liveRoundOver) return false
-  return currentRound === totalRounds || (!rules.playAllRounds && isClinched(wins, totalRounds))
+  return currentRound === totalRounds || (!options.playAllRounds && isClinched(wins, totalRounds))
 }
 
 /**
  * Who won a finished game, without the tie breaker: more rounds, or with tie
  * breakers off and rounds level, the higher total. 'tie' when nothing splits them.
  */
-export function gameOutcome(rounds: RoundScores[], rules: MatchRules = DEFAULT_RULES): Outcome {
+export function gameOutcome(rounds: RoundScores[], options: MatchOptions = DEFAULT_MATCH_OPTIONS): Outcome {
   const wins = countRoundWins(rounds)
   const byRounds = outcome(wins.p1, wins.p2)
-  if (byRounds !== 'tie' || rules.tiebreakers) return byRounds
+  if (byRounds !== 'tie' || options.tiebreakers) return byRounds
   const total = (side: 'scores1' | 'scores2') => rounds.reduce((sum, r) => sum + roundTotal(r[side]), 0)
   return outcome(total('scores1'), total('scores2'))
 }
@@ -145,7 +213,8 @@ export function roundRows(
   live: RoundScores,
   currentRound: number,
   totalRounds: number,
-  rules: MatchRules = DEFAULT_RULES,
+  options: MatchOptions = DEFAULT_MATCH_OPTIONS,
+  ruleset: Ruleset = DEFAULT_RULESET,
 ): RoundRow[] {
   return Array.from({ length: totalRounds }, (_, i) => {
     const round = i + 1
@@ -155,7 +224,7 @@ export function roundRows(
       return { round, t1, t2, status: outcome(t1, t2) }
     } else if (round === currentRound) {
       const t1 = roundTotal(live.scores1), t2 = roundTotal(live.scores2)
-      const done = isRoundOver(live.scores1, live.scores2, rules)
+      const done = isRoundOver(live.scores1, live.scores2, options, ruleset)
       return { round, t1, t2, status: done ? outcome(t1, t2) : 'in-progress' }
     }
     return { round, t1: null, t2: null, status: 'pending' }
@@ -240,7 +309,7 @@ export function recordTiebreakThrow(tb: Tiebreak, player: PlayerSide, entry: Sco
  * 'pending' — a side has yet to throw; 'decided' — `tb.winner` is set;
  * 'next' — still level, a fresh attempt has been opened.
  */
-export function resolveTiebreakAttempt(tb: Tiebreak): 'pending' | 'decided' | 'next' {
+export function resolveTiebreakAttempt(tb: Tiebreak, ruleset: Ruleset = DEFAULT_RULESET): 'pending' | 'decided' | 'next' {
   const idx = tb.s1.length - 1
   const e1 = tb.s1[idx], e2 = tb.s2[idx]
   if (!e1 || !e2) return 'pending'
@@ -251,7 +320,7 @@ export function resolveTiebreakAttempt(tb: Tiebreak): 'pending' | 'decided' | 'n
   }
   if (tb.phase === 'bull') {
     // Both stuck their bulls — they may go up for clutch
-    if (v1 === BULL) tb.phase = 'clutch'
+    if (v1 === RULESETS[ruleset].bull) tb.phase = 'clutch'
   } else if (v1 > 0) {
     // Both landed a clutch — stay up for clutch
     tb.missedClutchRounds = 0
@@ -266,6 +335,27 @@ export function resolveTiebreakAttempt(tb: Tiebreak): 'pending' | 'decided' | 'n
   tb.s1.push(null)
   tb.s2.push(null)
   return 'next'
+}
+
+// --- The Ghost -------------------------------------------------------------------
+// In a Ghost Match the Ghost scores 0 on every throw, Tie Breaker throws
+// included. It never throws by hand: it answers each Player throw.
+
+/** Where the Player just threw: a slot of the round on display, or the Tie Breaker. */
+export type GhostTurn = { round: RoundScores; index: number } | { tiebreak: Tiebreak }
+
+/**
+ * The Ghost answers a Player throw (mutates the round or Tie Breaker): its 0
+ * goes into the matching Round slot, or into the current Tie Breaker attempt.
+ * Returns the Ghost's throw, or null when it has already thrown there.
+ */
+export function ghostAnswers(ghostSide: PlayerSide, turn: GhostTurn): ScoreEntry | null {
+  const entry: ScoreEntry = { value: 0 }
+  if ('tiebreak' in turn) return recordTiebreakThrow(turn.tiebreak, ghostSide, entry) ? entry : null
+  const slots = ghostSide === 1 ? turn.round.scores1 : turn.round.scores2
+  if (slots[turn.index] !== null) return null
+  slots[turn.index] = entry
+  return entry
 }
 
 // --- Scoring pads --------------------------------------------------------------
@@ -326,7 +416,8 @@ export function restoreMatch(
   player1Id: string,
   player2Id: string,
   totalRounds: number,
-  rules: MatchRules = DEFAULT_RULES,
+  options: MatchOptions = DEFAULT_MATCH_OPTIONS,
+  ruleset: Ruleset = DEFAULT_RULESET,
 ): RestoredMatch {
   const bySeq: Record<number, { arr1: Slot[]; arr2: Slot[] }> = {}
   for (const [seq, roundId] of Object.entries(roundIdBySeq)) {
@@ -349,10 +440,10 @@ export function restoreMatch(
   let live: { arr1: Slot[]; arr2: Slot[] } | null = null
   for (let seq = 1; seq <= totalRounds; seq++) {
     const entry = bySeq[seq]
-    const over = !!entry && isRoundOver(entry.arr1, entry.arr2, rules)
+    const over = !!entry && isRoundOver(entry.arr1, entry.arr2, options, ruleset)
     // A round after which the match was already decided (Play All Rounds off)
     // stays the live, last round
-    const decided = !!entry && over && !rules.playAllRounds
+    const decided = !!entry && over && !options.playAllRounds
       && isClinched(countRoundWins([...completed, { scores1: entry.arr1, scores2: entry.arr2 }]), totalRounds)
     if (entry && over && seq < totalRounds && !decided) {
       completed.push({ scores1: entry.arr1, scores2: entry.arr2 })

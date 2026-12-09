@@ -68,6 +68,7 @@ class EventRepository:
             out_of_reach=event_create.out_of_reach,
             play_all_rounds=event_create.play_all_rounds,
             finals_rounds_per_match=event_create.finals_rounds_per_match,
+            ruleset=event_create.ruleset,
             owner=created_by,
         )
         await collection.insert_one(doc)
@@ -101,6 +102,7 @@ class EventRepository:
             suggested_arena_count=suggested_count or suggested_arena_count(max(qty, len(players))),
             suggested_arena_ids=suggested_ids or [],
             event_type="standard",
+            ruleset=event_create.ruleset,
             owner=owner,
             source=source,
             booking_system=booking_system,

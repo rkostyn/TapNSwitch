@@ -48,14 +48,41 @@
   background: var(--color-bg-elevated);
   border-radius: var(--radius-lg);
   padding: clamp(20px, 4vw, 32px);
-  width: min(360px, 94vw);
+  width: clamp(min(360px, 94vw), 60vw, 720px);
   max-height: 90vh;
   overflow-y: auto;
   display: flex;
   flex-direction: column;
   gap: 10px;
   box-shadow: 0 8px 32px rgba(0, 0, 0, 0.5);
+  position: relative;
 }
+
+/* Every popup closes from its ✕ (tapping outside doesn't close it) */
+.modal-close {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: var(--touch-min);
+  height: var(--touch-min);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--color-muted);
+  font-size: 1.3rem;
+  cursor: pointer;
+}
+
+.modal-close:hover { background: var(--color-bg-input); color: var(--color-text); }
+.modal-close:focus-visible { outline: 2px solid var(--color-purple-focus); }
+
+/* Keep the title row clear of the ✕ */
+.modal-close + .modal-title,
+.modal-close + .modal-header,
+.modal-close + * > .modal-header:first-child { padding-right: calc(var(--touch-min) - 4px); }
 
 .modal-header {
   display: flex;
@@ -291,4 +318,11 @@
   background: var(--color-purple-soft);
   color: var(--color-purple);
   box-shadow: inset 0 0 0 1px var(--color-purple-edge);
+}
+
+/* The Event's Ruleset, shown only when it isn't IATF; the scoring screen's tag look */
+.type-badge.ruleset {
+  background: transparent;
+  color: #c4b5fd;
+  box-shadow: inset 0 0 0 1px #a78bfa;
 }

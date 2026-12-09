@@ -25,18 +25,31 @@ export function useMatchSync(context: () => MatchContext | null) {
   const syncError = ref('')
   const finishing = ref(false)
 
+  // Rounds being created, so concurrent saves into one round (a Player throw
+  // and the Ghost's answer) share a single creation
+  let creating = new Map<number, Promise<void>>()
+
   function clear() {
     roundIdBySeq.value = {}
     syncError.value = ''
+    creating = new Map()
   }
 
-  async function ensureRound(seq: number) {
+  function ensureRound(seq: number): Promise<void> {
     const ctx = context()
-    if (!ctx || roundIdBySeq.value[seq]) return
+    if (!ctx || roundIdBySeq.value[seq]) return Promise.resolve()
     // Finished matches can't grow new rounds — only existing ones are editable
-    if (ctx.isFinished) return
-    const round = await startRound(matchId.value, ctx.player1Id, ctx.player2Id, seq)
-    roundIdBySeq.value = { ...roundIdBySeq.value, [seq]: round.round_id }
+    if (ctx.isFinished) return Promise.resolve()
+    const pending = creating.get(seq)
+    if (pending) return pending
+    const inFlight = creating
+    const created = startRound(matchId.value, ctx.player1Id, ctx.player2Id, seq)
+      .then(round => {
+        roundIdBySeq.value = { ...roundIdBySeq.value, [seq]: round.round_id }
+      })
+      .finally(() => inFlight.delete(seq))
+    inFlight.set(seq, created)
+    return created
   }
 
   /** Create a round without waiting; a failure shows `message` in the sync banner. */

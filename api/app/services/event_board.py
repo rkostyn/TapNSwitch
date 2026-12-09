@@ -2,11 +2,9 @@
 on deck, and the standings."""
 from app.db.mongo import MongoClient
 from app.db.redis import RedisClient
-from app.models.throw import ThrowsGet
 from app.repositories.event_repository import EventRepository
 from app.repositories.match_repository import MatchRepository
-from app.repositories.throw_repository import ThrowRepository
-from app.services.event_stages import get_event_or_404
+from app.services.event_stages import get_event_or_404, live_standings
 from app.services.floors import get_floor
 from app.services.lane_status import (
     DEFAULT_TV_IDLE_MINUTES,
@@ -17,7 +15,6 @@ from app.services.lane_status import (
     snapshot_key,
     tv_idle_minutes,
 )
-from app.services.tournament import compute_swiss_standings
 from app.venue import default_floor
 
 
@@ -52,8 +49,7 @@ async def event_board(mongo_client: MongoClient, redis_client: RedisClient, even
     # Always worked out from the results as they stand, so the board is never
     # behind a saved copy; "final" once a coach has generated the scores
     swiss = [m for m in matches if m.match_type == "swiss"]
-    throws = await ThrowRepository(mongo_client).get_throws_by_criteria(ThrowsGet(event_id=event_id)) if swiss else []
-    standings = compute_swiss_standings(event.player_ids("active", "left"), swiss, throws, names)
+    standings = await live_standings(mongo_client, event, swiss)
     final = event.standings_generated_at is not None
     for row in standings:
         row["name"] = names.get(row["player"], row["player"])

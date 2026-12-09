@@ -3,6 +3,7 @@ import { config, type PairingStyle } from './config'
 import { getCookie, setCookie } from './cookies'
 import { getOrCreateClientId } from './clientId'
 import type { TvSnapshot } from './tvSnapshot'
+import { DEFAULT_RULESET, type Ruleset } from './scoring/rules'
 
 const http = axios.create({ baseURL: config.apiUrl })
 
@@ -134,6 +135,8 @@ export interface ApiEvent {
   play_all_rounds?: boolean
   /** Rounds per quarterfinal, semifinal and final (null: as the rest of the bracket) */
   finals_rounds_per_match?: number | null
+  /** How every Match in the Event is scored, fixed at creation (missing on older events: IATF; read with rulesetOrDefault) */
+  ruleset?: string | null
   bracket_generated_at: string | null
   is_finished: boolean
 }
@@ -151,6 +154,8 @@ export interface ApiMatch {
   arena_id?: string | null
   /** Swiss round of a swiss-paired match */
   swiss_round?: number | null
+  /** The Match's Ruleset; missing (older Matches) means IATF. See `rulesetOrDefault`. */
+  ruleset?: string | null
   winner_id: string | null
   timestamp: string
   is_locked: boolean
@@ -283,6 +288,8 @@ export interface NewEventOptions {
   roundsPerMatch?: number
   /** Swiss rounds (Swiss), or matches per thrower */
   swissRounds?: number
+  /** How every Match in the Event is scored (default IATF); fixed once the Event is created */
+  ruleset?: Ruleset
 }
 
 export async function createEvent(name: string, players: string[], options: NewEventOptions = {}): Promise<ApiEvent> {
@@ -296,6 +303,7 @@ export async function createEvent(name: string, players: string[], options: NewE
     out_of_reach: options.outOfReach ?? false,
     play_all_rounds: options.playAllRounds ?? true,
     finals_rounds_per_match: options.finalsRounds ?? null,
+    ruleset: options.ruleset ?? DEFAULT_RULESET,
     ...(options.roundsPerMatch ? { swiss_rounds_per_match: options.roundsPerMatch } : {}),
     ...(options.swissRounds ? { swiss_matches_per_player: options.swissRounds } : {}),
   })
@@ -659,6 +667,8 @@ export interface AccountSettings {
   /** A lane TV shows "waiting for match" after this long without a score; 0 = never */
   tv_idle_minutes: number
   is_admin: boolean
+  /** Where a new Event and a new Casual Match start; read with rulesetOrDefault */
+  default_ruleset?: string | null
 }
 
 export interface FloorLane {
@@ -686,7 +696,9 @@ export async function getAccount(): Promise<AccountSettings> {
   return data
 }
 
-export async function updateAccount(changes: { venue_name?: string; tv_idle_minutes?: number }): Promise<AccountSettings> {
+export async function updateAccount(
+  changes: { venue_name?: string; tv_idle_minutes?: number; default_ruleset?: Ruleset },
+): Promise<AccountSettings> {
   const { data } = await http.put('/account', changes)
   return data
 }

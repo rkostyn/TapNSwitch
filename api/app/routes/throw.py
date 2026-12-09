@@ -8,7 +8,7 @@ from app.repositories.match_repository import MatchRepository
 from app.repositories.throw_repository import ThrowRepository
 from app.routes.guards import throw_guard
 from app.services.access import owned_event, owned_match, owned_round
-from app.services.match_guards import load_scorable_match
+from app.services.match_guards import load_scorable_match, require_valid_throw
 from app.services.match_results import update_match_winner
 
 logger = get_logger(__name__)
@@ -33,6 +33,7 @@ async def submit_throw(
     # Finished matches stay editable so coaches can correct scoring afterwards;
     # only a finished event freezes them for good.
     match = await load_scorable_match(mongo_client, body.match_id, holder, allow_finished=True)
+    require_valid_throw(match.ruleset, body)
     body.throw_id = None
     body.timestamp = None
     r = ThrowRepository(mongo_client)

@@ -19,7 +19,7 @@ httpx==0.28.1
 idna==3.13
 Jinja2==3.1.6
 markdown-it-py==4.0.0
-MarkupSafe==3.0.3
+MarkupSafe==3.0.4
 mdurl==0.1.2
 prometheus-fastapi-instrumentator==7.1.0
 prometheus_client==0.24.1
@@ -29,14 +29,14 @@ pydantic-extra-types==2.11.2
 pydantic-settings==2.14.0
 pydantic_core==2.41.5
 Pygments==2.20.0
-pymongo==4.16.0
-python-dotenv==1.2.2
+pymongo==4.20.2
+python-dotenv==1.2.4
 python-multipart==0.0.26
 PyYAML==6.0.3
 redis==7.4.0
 rich==14.3.3
 rich-toolkit==0.19.7
-rignore==0.7.6
+rignore==0.8.1
 sentry-sdk==2.58.0
 shellingham==1.5.4
 starlette==0.52.1
@@ -46,5 +46,5 @@ typing_extensions==4.15.0
 urllib3==2.6.3
 uvicorn==0.44.0
 uvloop==0.22.1
-watchfiles==1.1.1
+watchfiles==1.3.0
 websockets==16.0
