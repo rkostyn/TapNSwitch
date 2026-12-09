@@ -25,7 +25,7 @@ _EVENT_KEYS = {
     "locked_at", "is_finished", "finished_at",
 }
 
-_EVENT_KEYS |= {"roster", "roster_version", "owner", "bracket_size", "tiebreakers", "out_of_reach", "play_all_rounds", "finals_rounds_per_match"}
+_EVENT_KEYS |= {"roster", "roster_version", "owner", "bracket_size", "tiebreakers", "out_of_reach", "play_all_rounds", "finals_rounds_per_match", "ruleset"}
 
 _CHECKFRONT_KEYS = {
     "checkfront_booking_id", "checkfront_booking_code", "checkfront_session_key",
@@ -44,9 +44,9 @@ async def test_match_shapes_agree():
     )
     (created,) = await _stored(mongo, "matches")
     now = datetime.now(UTC)
-    swiss = swiss_match_docs("e", [("a", "b"), ("c", "d")], 2, now)
-    dealt = swiss_match_docs("e", [("a", "b"), ("c", "d")], 2, now, lane_ids=["red-1"])
-    bracket = build_bracket_matches(["a", "b", "c"], "e", 3)
+    swiss = swiss_match_docs("e", [("a", "b"), ("c", "d")], 2, now, ruleset="iatf")
+    dealt = swiss_match_docs("e", [("a", "b"), ("c", "d")], 2, now, lane_ids=["red-1"], ruleset="iatf")
+    bracket = build_bracket_matches(["a", "b", "c"], "e", 3, ruleset="iatf")
 
     assert set(created) == _MATCH_KEYS
     assert all(set(d) == _MATCH_KEYS for d in swiss + bracket)

@@ -3,6 +3,8 @@ from typing import Literal, Optional
 
 from pydantic import BaseModel, Field, model_validator
 
+from app.models.ruleset import DEFAULT_RULESET, Ruleset
+
 EventType = Literal["standard", "tournament"]
 PairingStyle = Literal["round_robin", "swiss"]
 
@@ -33,6 +35,8 @@ class EventCreate(BaseModel):
     play_all_rounds: bool = True
     # Rounds per match for the quarterfinals, semifinals and final (None: as the rest of the bracket)
     finals_rounds_per_match: Optional[int] = Field(default=None, ge=1, le=10)
+    # How every Match in the Event is scored. Fixed once the Event is created.
+    ruleset: Ruleset = DEFAULT_RULESET
 
 
 class EventTypeUpdate(BaseModel):
@@ -132,6 +136,8 @@ class Event(BaseModel):
     out_of_reach: bool = False
     play_all_rounds: bool = True
     finals_rounds_per_match: Optional[int] = None
+    # Every Match in the Event gets it; an Event stored without one is IATF
+    ruleset: Ruleset = DEFAULT_RULESET
     bracket_generated_at: Optional[datetime] = None
     is_locked: bool = False
     locked_by: Optional[str] = None

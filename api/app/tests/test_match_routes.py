@@ -389,3 +389,16 @@ async def test_match_stored_without_a_ruleset_reads_as_iatf(client, auth_token, 
     await collection.update_one({"match_id": match_id}, {"$unset": {"ruleset": ""}})
     response = client.get(f"/match/{match_id}", headers=auth_headers(auth_token))
     assert response.json()["ruleset"] == "iatf"
+
+
+@pytest.mark.parametrize("event_ruleset, sent", [("urban", "iatf"), ("iatf", "urban"), ("urban", None)])
+def test_match_in_an_event_gets_the_events_ruleset(client, auth_token, event_ruleset, sent):
+    event_id = client.post(
+        "/event", json={**EVENT_PAYLOAD, "ruleset": event_ruleset}, headers=auth_headers(auth_token),
+    ).json()["event_id"]
+    body = {**MATCH_PAYLOAD, "event_id": event_id, **({"ruleset": sent} if sent else {})}
+    created = client.post("/match", json=body, headers=auth_headers(auth_token))
+    assert created.status_code == 200
+    assert created.json()["ruleset"] == event_ruleset
+    fetched = client.get(f"/match/{created.json()['match_id']}", headers=auth_headers(auth_token))
+    assert fetched.json()["ruleset"] == event_ruleset

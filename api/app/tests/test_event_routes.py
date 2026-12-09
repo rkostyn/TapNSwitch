@@ -500,6 +500,20 @@ async def test_checkfront_event_is_standard(mongo_client):
 
 
 @pytest.mark.asyncio
+async def test_checkfront_event_takes_its_ruleset_like_any_event(mongo_client):
+    from app.models.event import EventCreate
+    from app.repositories.event_repository import EventRepository
+
+    repo = EventRepository(mongo_client)
+    urban = EventCreate(event_name="Group", players=["A", "B"], ruleset="urban")
+    event = await repo.create_checkfront_event(urban, booking_id="pm-2", booking_code="PM-2", session_key=None)
+    assert event.ruleset == "urban"
+    unset = EventCreate(event_name="Group", players=["A", "B"])
+    event = await repo.create_checkfront_event(unset, booking_id="pm-3", booking_code="PM-3", session_key=None)
+    assert event.ruleset == "iatf"
+
+
+@pytest.mark.asyncio
 async def test_legacy_event_without_type_reads_as_standard(client, auth_token, mongo_client):
     from datetime import UTC, datetime
 
@@ -878,3 +892,88 @@ def test_bracket_winner_advances(client, auth_token):
 
     updated_final = client.get(f"/match/{final['match_id']}", headers={"Authorization": f"Bearer {auth_token}"}).json()
     assert updated_final["player_1_id"] == semi["player_1_id"]
+
+
+# Ruleset: picked when the Event is created, locked after that
+
+def _get_event(client, auth_token, event_id):
+    return client.get(f"/event/{event_id}", headers=auth_headers(auth_token)).json()
+
+
+def test_create_event_stores_its_ruleset(client, auth_token):
+    event = _create_event(client, auth_token, ruleset="urban")
+    assert event["ruleset"] == "urban"
+    assert _get_event(client, auth_token, event["event_id"])["ruleset"] == "urban"
+
+
+def test_event_created_without_a_ruleset_is_iatf(client, auth_token):
+    event = _create_event(client, auth_token)
+    assert _get_event(client, auth_token, event["event_id"])["ruleset"] == "iatf"
+
+
+def test_create_event_rejects_an_unknown_ruleset(client, auth_token):
+    response = client.post(
+        "/event", json={**EVENT_PAYLOAD, "ruleset": "darts"}, headers=auth_headers(auth_token),
+    )
+    assert response.status_code == 422
+
+
+def test_changing_event_type_keeps_the_ruleset(client, auth_token):
+    event_id = _create_event(client, auth_token, ruleset="urban")["event_id"]
+    assert _set_type(client, auth_token, event_id, "tournament").json()["ruleset"] == "urban"
+    assert _set_type(client, auth_token, event_id, "standard").json()["ruleset"] == "urban"
+
+
+def _rulesets(matches):
+    return {m["ruleset"] for m in matches}
+
+
+def test_round_robin_matches_get_the_events_ruleset(client, auth_token):
+    event_id = _create_event(client, auth_token, ruleset="urban")["event_id"]
+    matches = client.post(f"/event/{event_id}/swiss/generate", headers=auth_headers(auth_token)).json()
+    assert matches and _rulesets(matches) == {"urban"}
+
+
+def test_swiss_rounds_get_the_events_ruleset(client, auth_token):
+    event_id = _tournament(client, auth_token, ruleset="urban")["event_id"]
+    first_round = client.post(f"/event/{event_id}/swiss/generate", headers=auth_headers(auth_token)).json()
+    for match in first_round:
+        _submit_round_throws(client, auth_token, match, 1, 5, 1)
+        client.post(f"/match/{match['match_id']}/finish", headers=auth_headers(auth_token))
+    both_rounds = client.post(f"/event/{event_id}/swiss/next-round", headers=auth_headers(auth_token)).json()
+    assert {m["swiss_round"] for m in both_rounds} == {1, 2}
+    assert _rulesets(both_rounds) == {"urban"}
+
+
+def test_late_entrant_matches_get_the_events_ruleset(client, auth_token):
+    event_id = _create_event(client, auth_token, ruleset="urban")["event_id"]
+    matches = client.post(f"/event/{event_id}/swiss/generate", headers=auth_headers(auth_token)).json()
+    _submit_round_throws(client, auth_token, matches[0], 1, 5, 1)
+    client.post(f"/event/{event_id}/player", json={"player_name": "Eve"}, headers=auth_headers(auth_token))
+    all_matches = client.post(f"/event/{event_id}/swiss/generate", headers=auth_headers(auth_token)).json()
+    eve = _pid(client, event_id, "Eve")
+    eve_matches = [m for m in all_matches if eve in (m["player_1_id"], m["player_2_id"])]
+    assert eve_matches and _rulesets(eve_matches) == {"urban"}
+
+
+def test_bracket_matches_get_the_events_ruleset(client, auth_token):
+    event_id = _create_event(client, auth_token, players=["Alice", "Bob", "Carol"], ruleset="urban")["event_id"]
+    matches = client.post(f"/event/{event_id}/swiss/generate", headers=auth_headers(auth_token)).json()
+    for match in matches:
+        _submit_round_throws(client, auth_token, match, 1, 5, 1)
+    client.post(f"/event/{event_id}/swiss/scores", headers=auth_headers(auth_token))
+    bracket = client.post(f"/event/{event_id}/bracket/generate", json={}, headers=auth_headers(auth_token)).json()
+    # Three Players: one Bye in the first round, played out as a pre-finished Match
+    assert len(bracket) == 3
+    assert _rulesets(bracket) == {"urban"}
+
+
+def test_swiss_config_does_not_change_the_ruleset(client, auth_token):
+    event_id = _create_event(client, auth_token, ruleset="urban")["event_id"]
+    response = client.put(
+        f"/event/{event_id}/swiss-config",
+        json={"swiss_matches_per_player": 2, "swiss_rounds_per_match": 2, "ruleset": "iatf"},
+        headers=auth_headers(auth_token),
+    )
+    assert response.status_code == 200
+    assert _get_event(client, auth_token, event_id)["ruleset"] == "urban"

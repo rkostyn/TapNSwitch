@@ -212,6 +212,17 @@ def test_patch_admin_doc_non_allowlisted_field_rejected(client, auth_token):
     assert response.status_code == 400
 
 
+def test_patch_admin_doc_cannot_change_an_events_ruleset(client, auth_token):
+    event_id = client.post(
+        "/event", json={"event_name": "Test Event", "players": ["Alice", "Bob"], "ruleset": "urban"},
+        headers=auth_headers(auth_token),
+    ).json()["event_id"]
+    response = client.patch(f"/admin/events/{event_id}", json={"ruleset": "iatf"}, cookies=admin_cookies())
+    assert response.status_code == 400
+    event = client.get(f"/event/{event_id}", headers=auth_headers(auth_token)).json()
+    assert event["ruleset"] == "urban"
+
+
 def test_patch_admin_doc_mixed_strips_non_allowlisted(client, auth_token):
     event_id = client.post("/event", json={"event_name": "Test Event", "players": ["Alice", "Bob"]}, headers=auth_headers(auth_token)).json()["event_id"]
     # is_finished is allowed; event_id is not — only is_finished should be applied
@@ -490,6 +501,21 @@ def test_admin_create_match_json_success(client):
     )
     assert response.status_code == 200
     assert "match_id" in response.json()
+
+
+def test_admin_create_match_in_an_event_gets_the_events_ruleset(client, auth_token):
+    event_id = client.post(
+        "/event", json={"event_name": "Test Event", "players": ["Alice", "Bob"], "ruleset": "urban"},
+        headers=auth_headers(auth_token),
+    ).json()["event_id"]
+    response = client.post(
+        "/admin/create/match",
+        json={"event_id": event_id, "player_1_id": "p1", "player_2_id": "p2", "sequence": 1, "ruleset": "iatf"},
+        cookies=admin_cookies(),
+    )
+    assert response.status_code == 200
+    match = client.get(f"/match/{response.json()['match_id']}", headers=auth_headers(auth_token)).json()
+    assert match["ruleset"] == "urban"
 
 
 # ---------------------------------------------------------------------------

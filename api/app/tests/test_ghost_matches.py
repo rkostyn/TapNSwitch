@@ -210,3 +210,23 @@ def test_standings_stored_before_ghost_matches_were_scored_are_read_corrected(cl
 
     assert response.status_code == 200
     assert {s["player"]: s for s in response.json()}[bob]["match_wins"] == 0.5
+
+
+def test_a_swiss_ghost_match_gets_the_events_ruleset(client, auth_token):
+    event_id, _ = _event(client, auth_token, ["Alice", "Bob", "Carol"], ruleset="urban")
+    _swiss(client, auth_token, event_id)
+
+    ghost_match = _ghost_match(generate(client, auth_token, event_id))
+
+    assert ghost_match["ruleset"] == "urban"
+
+
+def test_a_ghost_match_left_by_an_opponent_who_left_early_gets_the_events_ruleset(client, auth_token):
+    event_id, ids = _event(client, auth_token, ["Alice", "Bob", "Carol"], ruleset="urban")
+    generate(client, auth_token, event_id)
+
+    response = client.post(f"/event/{event_id}/player/{ids['Alice']}/leave", headers=headers(auth_token))
+    assert response.status_code == 200
+
+    ghost_matches = [m for m in _matches(client, auth_token, event_id) if GHOST in _players(m)]
+    assert ghost_matches and {m["ruleset"] for m in ghost_matches} == {"urban"}

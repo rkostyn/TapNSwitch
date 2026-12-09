@@ -293,7 +293,7 @@ def test_without_tie_breakers_the_higher_total_wins_a_match_level_on_rounds():
 def test_quarterfinals_and_finals_can_be_longer():
     from app.services.tournament import build_bracket_matches
 
-    matches = build_bracket_matches([f"s{i}" for i in range(16)], "e", 3, finals_rounds_per_match=5)
+    matches = build_bracket_matches([f"s{i}" for i in range(16)], "e", 3, finals_rounds_per_match=5, ruleset="iatf")
     by_round = {}
     for m in matches:
         by_round.setdefault(m["bracket_round"], set()).add(m["rounds_per_match"])

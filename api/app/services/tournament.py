@@ -2,6 +2,7 @@
 from datetime import UTC, datetime
 
 from app.logger import get_logger
+from app.models.ruleset import Ruleset
 from app.repositories.documents import new_match_document
 
 logger = get_logger(__name__)
@@ -233,9 +234,11 @@ def build_bracket_matches(
     rounds_per_match: int,
     start_sequence: int = 1,
     finals_rounds_per_match: int | None = None,
+    *,
+    ruleset: Ruleset,
 ) -> list[dict]:
-    """Build single-elimination match docs for all bracket rounds, seeded so the
-    best seed meets the worst. Bye matches in round 1 are pre-finished and their
+    """Build single-elimination match docs for all bracket rounds, on the
+    Event's ``ruleset``, seeded so the best seed meets the worst. Bye matches in round 1 are pre-finished and their
     winners advanced into round 2.
     """
     n = len(seeds)
@@ -269,6 +272,7 @@ def build_bracket_matches(
                 bracket_round=rnd,
                 bracket_slot=slot,
                 now=now,
+                ruleset=ruleset,
             )
             matches.append(doc)
             index[(rnd, slot)] = doc

@@ -135,6 +135,7 @@ def test_checkfront_webhook_creates_event(client, monkeypatch):
     data = response.json()
     assert data["source"] == "checkfront"
     assert data["players"] == ["Jordan Smith"]
+    assert data["ruleset"] == "iatf"
 
 
 API_INDEX_ENTRY = {

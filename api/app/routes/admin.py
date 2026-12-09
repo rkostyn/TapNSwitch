@@ -284,6 +284,10 @@ async def admin_create_match(
     _: str = Depends(require_admin_api),
     mongo_client=Depends(get_mongo_client),
 ):
+    event = await EventRepository(mongo_client).get_event(body.event_id) if body.event_id else None
+    if event:
+        # A Match in an Event is scored on the Event's Ruleset
+        body = body.model_copy(update={"ruleset": event.ruleset})
     match = await MatchRepository(mongo_client).create_match(body)
     return JSONResponse(status_code=200, content={"match_id": match.match_id})
 
