@@ -45,14 +45,14 @@ As a user I want the ability to add Players to an event.
 As a user I want to put a new event on one or more Arenas while creating it; Arenas already in use show who has them.
 The new event form has Advanced options:
   - Ruleset (IATF or Urban; starts on the User's default Ruleset from Settings): how every Match in the Event is scored. It is locked once the Event is created; no route changes it, and a wrong Ruleset is fixed by recreating the Event. Changing the Event Type keeps it.
+    - Every Match in an Event, Pool Play (Round Robin and Swiss), Ghost Matches and Bracket Matches included, is scored on the Event's Ruleset; the server sets it, whatever the Client sends.
+    - The Event detail shows an "Urban" tag when the Event isn't IATF.
+    - With an Event active, Match Settings shows the Event's Ruleset, greyed out.
   - Out of reach (off by default): a round ends early when the trailing Player can no longer catch up.
   - Tie breaker (on by default): a match level on rounds goes to a Tie Breaker. Off: the higher total score wins; level totals are a tie (a Bracket match still goes to a Tie Breaker).
   - Play all rounds (on by default): off, a match ends once someone has won most rounds.
   - Quarterfinal & final rounds: rounds per match for the quarterfinals, semifinals and final, if different.
   - Rounds per match, and (tournaments) Swiss Rounds.
-Every Match in an Event, Pool Play (Round Robin and Swiss), Ghost Matches and Bracket Matches included, is scored on the Event's Ruleset; the server sets it, whatever the Client sends.
-  - The Event detail shows an "Urban" tag when the Event isn't IATF.
-  - With an Event active, Match Settings shows the Event's Ruleset, greyed out.
 As a user I want to mark Players as "Late", delaying their matches until later.
 As a user I want to edit a Player from an "Edit" button, even mid-event:
   - Change their name, mark them Late, have them leave early (Left Early), or remove them completely (Removed)
