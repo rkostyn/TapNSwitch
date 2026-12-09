@@ -1,152 +1,20 @@
 # CLAUDE.md
 
-Requirements notes for AI coding assistants working on this repo. One section per area.
-
 Use the terms in `GLOSSARY.md` (Player, Arena, Lane, Pool Play, Ghost Match, Bye, Client, ...) in code, UI and docs.
 
-## Global
+## Requirements
 
-This app should be written with IPad's in mind.
-  - We also want to support desktop and phones just in case.
+Product requirements live in `docs/requirements.md`. Read the section for the area you're changing:
 
-## Admin
+- **Global**: iPad first, also desktop and phones. Any UI change.
+- **Admin**: Users, Venues, sign-in, tokens, Settings, the admin panel, dev mock events, data retention.
+- **Events**: Lane TV, Arenas and Lanes, Players (Late / Left Early / Removed), Pool Play (Round Robin, Swiss), standings, the Bracket, match locking, the Baltimore Floor and Checkfront Bookings.
+- **Match scoring**: Rounds, level matches, the Tie Breaker.
+- **Tournament**: Event Type, tournament Pool Play and Bracket on Lanes, the Board.
 
-In development (ENV=development), the API recreates mock events for the initial admin on every start: Round Robin events of 3 and 10 Players, and Swiss tournaments of 5 (2 Swiss Rounds, 2-round matches) and 25 (5 Swiss Rounds, 3-round matches), both with the top 8 to the Bracket. Names are random.
+## Worktrees
 
-A User is an account that signs in, not a Player (users != players).
-  - A Venue is a User on a paid plan (e.g. Baltimore, Durham). Only Venues get a Floor (Arenas, Lanes and Lane TV links) and Checkfront. (Paid plans are not built yet; today every User gets a Floor.)
-  - Users are identified by UUID, so they can be renamed. Events, Floors and Lane TV links belong to the user id.
-  - Checkfront credentials may be absent.
-  - Events are locked to their User: no other User can see or change them, their matches, rounds or throws. Only Lane TVs and Boards are public.
-  - Each Venue creates and removes its own Arenas and Lanes under Settings in the app, and sets its Lane TV timeout there.
-  - Each Venue sets its own Checkfront credentials under Settings in the app (an admin can also set them in the admin panel).
-  - The admin panel can set a User's password, venue name, admin access, disabled state, Checkfront credentials, sign them out everywhere, and list/copy/regenerate their Lane TV links.
-  - One User can be signed in on many Clients (iPads, phones, computers) at once; each Client has its own client_id.
-
-When a user puts in the wrong password and the API returns a 401, notify them of the password being wrong.
-When a user is successfully logged in, remove the login and register buttons and replace it with the users name.
-When a user logs in their token is valid for a week.  
-If a users token is older than 12 hours, refresh the token without prompting the user.
-When a user is logged in, show the events button, allowing them to create events.
-  - On the left of the username, and you show the client ID?
-Any event, throw, match is only stored in mongodb for a year.  
-
-## Events
-
-As a user I want a Lane TV that shows only the match (names on the correct sides, throws, and rounds) with no Lanes / Events / bookings chrome.
-  - Staff can still AirPlay the iPad, so Lanes, Events, and bookings stay behind Menu.
-  - The booking search and Sync only show in Menu for a Venue with Checkfront set up.
-  - A Lane TV is a deep link locked to one Lane by the Lane's UUID (`/#/tv/{lane uuid}`); it waits for the API to push the Lane's state.
-  - The Lane TV has its own style, legible from 10-15 ft: the score only, no scoring buttons.
-  - Both the Lane TV and the scoring screen show what is On Deck on that Lane.
-  - When an Event is put on one or more Arenas, its matches are dealt onto those Arenas' Lanes, so each Lane has a fixed Lane Queue.
-  - With nothing being thrown, the Lane TV shows "Waiting for match"; it goes back to that after the Venue's Lane TV timeout (default an hour) without a score.
-  - The scoring Client publishes to the Lane its match was dealt onto; there is no lane picker on the scoreboard.
-As a user I want the ability to add Players to an event. 
-As a user I want to put a new event on one or more Arenas while creating it; Arenas already in use show who has them.
-The new event form has Advanced options:
-  - Out of reach (off by default): a round ends early when the trailing Player can no longer catch up.
-  - Tie breaker (on by default): a match level on rounds goes to a Tie Breaker. Off: the higher total score wins; level totals are a tie (a Bracket match still goes to a Tie Breaker).
-  - Play all rounds (on by default): off, a match ends once someone has won most rounds.
-  - Quarterfinal & final rounds: rounds per match for the quarterfinals, semifinals and final, if different.
-  - Rounds per match, and (tournaments) Swiss Rounds.
-As a user I want to mark Players as "Late", delaying their matches until later.
-As a user I want to edit a Player from an "Edit" button, even mid-event:
-  - Change their name, mark them Late, have them leave early (Left Early), or remove them completely (Removed)
-  - Every Player has a UUID; matches, throws and standings use it, never the name
-  - Left Early keeps their scores in the standings; Removed takes them out of the standings
-  - Either way opponents keep their scores, unthrown Pool Play matches become Ghost Matches, and Bracket opponents advance
-As a user I want Pool Play built automatically for the Event's Players:
-  - Default Format is Round Robin (everyone plays everyone once)
-  - Staff can switch an Event to Swiss if they want fewer matches per Player
-  - Swiss is paired one Swiss Round at a time; every Player throws once per Swiss Round:
-    - Swiss Round 1 is random.
-    - Each later Swiss Round pairs Players with the same match record (winners against winners, 2-0 against 2-0); an odd one out meets the closest record. Avoid rematches unless nothing else works.
-    - With an odd number of Players, one throws a Ghost Match (scored like any other match; the Ghost scores 0): the lowest record that hasn't had one.
-    - The next Swiss Round is only paired when Staff press "Pair Swiss Round N". It takes the place of Generate Scores until the last Swiss Round; if the current Swiss Round still has unfinished matches, ask first.
-  - Ability to control how many Swiss Rounds and how many matches for the Event
-  - Default should be 2 matches of 2 rounds per Player (for Swiss: 2 Swiss Rounds)
-  - When a match is completed, move it to the bottom of the list, making it easier to know who is On Deck.
-  - If a Player is Late, shuffle their matches to the bottom but before the completed matches.
-  - Ability to go back to previously played matches and rounds within those matches to adjust scoring
-  - Users have a manual button to generate final Pool Play scores to allow Staff to go back and edit, if needed
-  - Following the end of Pool Play, a screen should show all Players with their scores, ranked by:
-    - First, match wins (2-0 above 1-1; a level match counts half; a Ghost Match counts like any other match)
-    - Then the number of rounds won
-    - Then the highest single round
-    - Then total axe points
-    - Lastly, Strength of Schedule (the opponents' match wins added up)
-  - A manual button to generate the single elimination Bracket
-  - When creating a tournament, choose how many of the top of the Pool Play standings advance to the Bracket (blank: everyone); it can be changed when the Bracket starts.
-  - Bracket seeding is opposite: 1st v last, 2nd v second-to-last, middle v middle. Byes go to the top seeds when the field isn't a power of two.
-  - Ability to edit the number of rounds in the Bracket matches at the start…I'd recommend immediately after clicking to start the Bracket. The default should be 3 rounds per match.
-  - Ability to modify the number of rounds from 3 to 1…this will help if Staff are running low on time during the tournament. 
-When Pool Play is generated, collapse the player section.
-Show a visual Bracket after Pool Play in a tournament…Staff will select matches from that visual Bracket
-  - This introduce a new tab, defaulting to the Bracket. This gives users the ability to go back if needed.
-  - If the Bracket doesn't fill completely, because there isn't a perfect amount of Players, the ones with the best standings get Byes into the next Bracket Round.
-If a match selected is already Locked by a different Client, a notice should be provided with the option to override and take that match over
-  - A match is locked by client_id not user in this case.
-    - Any match in progress is assumed to be locked.  There is no need to tell what client_id has the lock. 
-    - It is helpful to know if the Client you are on has the lock.  ( I just don't need to know the UUID ).
-If a user is playing an event match, when the match is complete show the events page instead of a new match.
-The event name in the header links back to the event. A refresh returns to the event or match that was on screen.
-While scoring an event match, the header shows the event name and the Lane. The status line under the scores shows who is On Deck on the Lane in place of "Match in Progress" / "Waiting for …"; those stay for Casual Matches or when nothing is queued.
-Each user can change their own password under Settings (current password required); other Clients are signed out.
-Finished matches show in green; opening one asks before editing it. A Swiss event lists only the Swiss Round in play (earlier Swiss Rounds are folded away).
-The Bracket shows each match's Lane, "Completed" for finished matches, the last 5 characters of a locking Client's id, and "Final Match" for the last Bracket Round.
-When a Client picks its next match, favor the matches on its Lane (the Lane it last scored on).
-  - Matches on other Lanes of the event stay one tap away under "More matches".
-As a user, I have a button to close an event. 
-As a user, by default I don't see closed events.
-
-Baltimore Floor (keep this simple):
-  - 6 Arenas, named by color: red, green, blue, yellow, white, black
-  - Each Arena has 2 Lanes, so 12 Lanes and two people can throw at the same time
-  - Checkfront Bookings become Events. Staff put an Event on one or more Arenas
-  - Booking size hints how many Arenas they need: 1–6 → 1, 7–10 → 2, 11–20 → 3
-  - If Checkfront's item name mentions a color, that Arena is suggested
-  - Closing an event frees its Arenas so the next Event can use them
-  - The Events list shows about 5 events, then scrolls.
-  - The Lanes waiting list is searchable and scrolls after 5 Bookings; the selected Booking stays in it until another is picked. Arena cards keep one size.
-  - An Event on an Arena shows as a card inside that Arena, with a link to open the event.
-  - Tapping an Arena shows its Lane TV links; with an Event on it, also Open Event and Remove from the Arena; with none (and no Booking selected), "No events scheduled".
-
-For tournament events the default Format is Swiss (see Tournament below).
-
-## Match scoring
-
-As a user, if I select a round, I can update the scores even if the match is finished.
-
-
-A match is considered a draw if there are equal rounds taken between Players.  Ties do no count for either Player.
-If a match is tied, then there is a Tie Breaker. 
-A Tie Breaker is a single throw for each side. If both sides get a bull, they can go for clutch.
-In a Tie Breaker, if three clutches in a row are missed Players must go back down to hit bulls.  If they both hit their bulls they can go up for clutch again.
-In a Tie Breaker, this can use the same buttons.  It should also prevent the match from being finished.
-
-## Tournament
-
-A tournament is an Event Type, chosen when the event is created (and changeable until matches are generated). It runs in the same app as everyday play.
-
-Keep standard events as-is for everyday / Checkfront Booking play.
-Tournament events are for tournament days.
-
-As Staff I want to load a tournament bracket from AxeScores.
-As Staff I want to load a tournament bracket from an Urban bracket.
-As Staff I want Pool Play generation to deal matches onto that Event's Lanes.
-  - Default Format is Swiss (optional Round Robin)
-  - Occupied Arenas expand to 2 Lanes each (Red · Lane 1 / Red · Lane 2)
-  - Generated matches rotate across those Lanes
-As Staff I want to assign Players from that Bracket onto Baltimore Lanes.
-  - 6 Arenas, named by color: red, green, blue, yellow, white, black
-  - Each Arena has 2 Lanes, so two people can throw at the same time
-As Staff I want to score those tournament matches on the assigned Lanes.
-As Staff I want the Floor view to show which Bracket match is on which Arena.
-As Staff I want a Board per tournament showing who is On Deck on each Lane, plus standings (`/#/board/{event id}`).
-  - Anyone can open the Board link (e.g. on their phone); it is the event id and needs no sign in.
-  - Once the Bracket is generated, it replaces the standings on the Board.
-  - Bracket matches are dealt onto the event's Lanes like Pool Play.
+In a git worktree, run `scripts/worktree-setup.sh [base-branch]` before running checks. It links `api/venv` and `app/node_modules` from the main checkout and, given a base branch, confirms HEAD is built on it.
 
 ## Agent skills
 

@@ -95,6 +95,9 @@ _Avoid_: Swiss stage, group stage, group matches
 One pairing cycle in Swiss Pool Play, where every Player throws once.
 _Avoid_: Round (alone)
 
+**Standings**:
+Pool Play Players ranked by match wins, Rounds won, highest Round, total points, then Strength of Schedule. Always computed live from Matches and Throws, in one place (`live_standings` in `api/app/services/event_stages.py`); the copy stored by Generate Scores is read only to seed the Bracket.
+
 **Strength of Schedule**:
 The Pool Play match wins of a Player's opponents added up. It is the last standings tiebreak.
 _Avoid_: Strength of bracket
