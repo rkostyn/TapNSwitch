@@ -3,6 +3,7 @@ from fastapi import APIRouter, Body, Depends, Header, HTTPException
 from app.db.mongo import MongoClient
 from app.dependencies import get_current_user, get_mongo_client, rate_limit
 from app.logger import get_logger
+from app.models.ruleset import throw_error
 from app.models.throw import Throw, ThrowGet, ThrowsGet, ThrowSubmit
 from app.repositories.match_repository import MatchRepository
 from app.repositories.throw_repository import ThrowRepository
@@ -33,6 +34,9 @@ async def submit_throw(
     # Finished matches stay editable so coaches can correct scoring afterwards;
     # only a finished event freezes them for good.
     match = await load_scorable_match(mongo_client, body.match_id, holder, allow_finished=True)
+    error = throw_error(match.ruleset, body.points, bool(body.clutch_called), bool(body.is_drop))
+    if error:
+        raise HTTPException(status_code=422, detail=error)
     body.throw_id = None
     body.timestamp = None
     r = ThrowRepository(mongo_client)

@@ -145,7 +145,7 @@ def test_ghost_is_left_out_of_standings_but_its_result_counts_for_opponents(clie
     real_match = next(m for m in round_2 if GHOST not in _players(m))
     ghost_match = _ghost_match(round_2)
     play(client, auth_token, real_match, players["winner"], [(5, 1), (5, 1)])
-    play(client, auth_token, ghost_match, players["loser"], [(4, 0), (4, 0)])
+    play(client, auth_token, ghost_match, players["loser"], [(3, 0), (3, 0)])
 
     standings = _standings(client, auth_token, event_id)
 

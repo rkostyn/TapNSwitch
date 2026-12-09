@@ -871,7 +871,7 @@ def test_bracket_winner_advances(client, auth_token):
     semi = next(m for m in bracket if m["bracket_round"] == 1 and m["bracket_slot"] == 0)
     final = next(m for m in bracket if m["bracket_round"] == 2)
 
-    _submit_round_throws(client, auth_token, semi, 1, 7, 0)
+    _submit_round_throws(client, auth_token, semi, 1, 5, 0)
     response = client.post(f"/match/{semi['match_id']}/finish", headers=auth_headers(auth_token))
     assert response.status_code == 200
     assert response.json()["winner_id"] == semi["player_1_id"]

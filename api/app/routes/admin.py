@@ -26,6 +26,7 @@ from app.models.floor import AccountUpdate
 from app.models.match import MatchCreate
 from app.models.player import PlayerCreate
 from app.models.round import RoundCreate
+from app.models.ruleset import DEFAULT_RULESET, throw_error
 from app.models.throw import ThrowSubmit
 from app.models.user import UserDelete
 from app.repositories.event_repository import EventRepository
@@ -304,6 +305,11 @@ async def admin_create_throw(
     _: str = Depends(require_admin_api),
     mongo_client=Depends(get_mongo_client),
 ):
+    match = await MatchRepository(mongo_client).get_match(body.match_id)
+    ruleset = match.ruleset if match else DEFAULT_RULESET
+    error = throw_error(ruleset, body.points, bool(body.clutch_called), bool(body.is_drop))
+    if error:
+        return JSONResponse(status_code=422, content={"detail": error})
     result = await ThrowRepository(mongo_client).submit_throw(body)
     if result:
         return JSONResponse(status_code=200, content={"throw_id": result["throw_id"]})

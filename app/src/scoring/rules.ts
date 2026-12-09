@@ -34,6 +34,7 @@ export interface RulesetDescription {
   bull: number
 }
 
+// The API checks every Throw against the same scores (api/app/models/ruleset.py)
 export const RULESETS: Record<Ruleset, RulesetDescription> = {
   iatf: { name: 'IATF', scores: [3, 1, 0, 5], clutchScores: [0, 7], drop: true, bull: 5 },
   // A dropped axe is scored as 0: Urban has no Drop button
