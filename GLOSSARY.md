@@ -1,4 +1,4 @@
-# RatScores
+# TapNSwitch
 
 Scoring axe-throwing matches at a venue, from casual play to tournament days, with lane TVs and public boards.
 
