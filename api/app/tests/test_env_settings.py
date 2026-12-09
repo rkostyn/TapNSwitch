@@ -1,4 +1,6 @@
-"""Settings keep the semantics of the os.getenv calls they replaced."""
+"""Environment settings (app/settings.py) keep the semantics of the os.getenv calls they replaced.
+
+A User's own settings (GET/PUT /account) are tested in test_venue_accounts.py."""
 import pytest
 from pydantic import ValidationError
 

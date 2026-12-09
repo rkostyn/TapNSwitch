@@ -20,7 +20,7 @@ class RulesetDescription(NamedTuple):
     drop: bool
 
 
-# Mirrors RULESETS in app/src/scoring/rules.ts
+# Mirrors RULESETS in app/src/scoring/rules.ts; both are tested against docs/rulesets.json
 RULESETS: dict[Ruleset, RulesetDescription] = {
     "iatf": RulesetDescription(name="IATF", scores=(0, 1, 3, 5), clutch_scores=(0, 7), drop=True),
     "urban": RulesetDescription(name="Urban", scores=(0, 1, 2, 3, 4, 5), clutch_scores=(0, 6, 7), drop=False),

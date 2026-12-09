@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import type { ApiThrow } from '../../api'
 import {
@@ -486,6 +488,15 @@ describe('rulesets', () => {
 
   it('Urban: the pad shows 0 to 5 in reading order, two to a row', () => {
     expect(RULESETS.urban.scores).toEqual([0, 1, 2, 3, 4, 5])
+  })
+
+  it('every Ruleset matches docs/rulesets.json, the scores the API checks too', () => {
+    const path = fileURLToPath(new URL('../../../../docs/rulesets.json', import.meta.url))
+    const expected = JSON.parse(readFileSync(path, 'utf8')).rulesets
+    const actual = Object.fromEntries(Object.entries(RULESETS).map(([key, r]) => [
+      key, { name: r.name, scores: sorted(r.scores), clutchScores: sorted(r.clutchScores), drop: r.drop },
+    ]))
+    expect(actual).toEqual(expected)
   })
 
   it('each Ruleset has a name for Staff', () => {

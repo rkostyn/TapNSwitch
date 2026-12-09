@@ -56,7 +56,7 @@ Two Players throwing a set number of Rounds against each other.
 _Avoid_: Game
 
 **Casual Match**:
-A Match that belongs to no Event.
+A Match that belongs to no Event. It lives only on the Client that scores it and is not saved to the server.
 _Avoid_: Casual game, quick game
 
 **Ghost Match**:
