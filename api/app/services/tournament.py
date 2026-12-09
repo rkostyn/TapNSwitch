@@ -6,10 +6,12 @@ from app.repositories.documents import new_match_document
 
 logger = get_logger(__name__)
 
-# Stand-in opponent for an odd player out. A ghost match is thrown solo: the
-# real player throws as normal and the ghost scores 0 on every throw, so the
-# real player always wins it. Kept distinct from a real player name so it can
-# never collide with one.
+# Stand-in opponent for an odd player out. A Ghost Match is thrown solo: the
+# real player throws as normal and the Ghost scores 0 on every throw, Tie
+# Breaker attempts included, so the player usually wins it. A level Ghost
+# Match goes to a Tie Breaker like any other Match, and stays level with Tie
+# Breaker off. Kept distinct from a real player name so it can never collide
+# with one.
 GHOST_PLAYER_ID = "__ghost__"
 
 

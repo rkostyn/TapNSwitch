@@ -89,10 +89,10 @@ def test_the_bye_goes_to_the_lowest_record_without_one():
 # Records and standings
 # ---------------------------------------------------------------------------
 
-def test_records_count_byes_as_wins_and_draws_as_halves():
+def test_records_count_wins_and_draws_as_halves():
     matches = [
         _m("a", "b", "a"),                       # a wins
-        _m("c", GHOST, "c"),                     # c's bye: a win
+        _m("c", GHOST, "c"),                     # c beats the Ghost: a win
         _m("b", "d", None),                      # finished level: half each
         _m("d", "e", "e", finished=False),       # not finished: nothing yet
     ]
