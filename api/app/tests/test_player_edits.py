@@ -3,17 +3,15 @@ import uuid
 
 from app.models.event import Event
 from app.services import roster_edits
+from app.services.tournament import GHOST_PLAYER_ID
+from app.tests.helpers import generate, headers, win
 
-GHOST = "__ghost__"
-
-
-def _headers(token):
-    return {"Authorization": f"Bearer {token}"}
+GHOST = GHOST_PLAYER_ID
 
 
 def _event(client, token, players=("Alice", "Bob", "Carol", "Dan")):
     body = {"event_name": "Night", "players": list(players)}
-    return client.post("/event", json=body, headers=_headers(token)).json()
+    return client.post("/event", json=body, headers=headers(token)).json()
 
 
 def _ids(event):
@@ -24,24 +22,8 @@ def _matches(client, auth_token, event_id):
     return client.get(f"/match/event/{event_id}", headers={"Authorization": f"Bearer {auth_token}"}).json()
 
 
-def _generate(client, token, event_id):
-    return client.post(f"/event/{event_id}/swiss/generate", headers=_headers(token)).json()
-
-
-def _play(client, token, match, winner):
-    """One round in which ``winner`` outscores the opponent."""
-    headers = _headers(token)
-    pair = {k: match[k] for k in ("match_id", "player_1_id", "player_2_id")}
-    round_id = client.post("/round", json={**pair, "sequence": 1}, headers=headers).json()["round_id"]
-    for player in (match["player_1_id"], match["player_2_id"]):
-        throw = {"player_id": player, "round_id": round_id, "match_id": match["match_id"],
-                 "event_id": match["event_id"], "points": 5 if player == winner else 1}
-        assert client.post("/throw/submit", json=throw, headers=headers).status_code == 200
-    assert client.post(f"/match/{match['match_id']}/finish", headers=headers).status_code == 200
-
-
 def _scores(client, token, event_id):
-    response = client.post(f"/event/{event_id}/swiss/scores", headers=_headers(token))
+    response = client.post(f"/event/{event_id}/swiss/scores", headers=headers(token))
     return {s["player"]: s for s in response.json()}
 
 
@@ -55,11 +37,11 @@ def test_every_player_gets_a_uuid(client, auth_token):
 def test_rename_keeps_id_matches_and_scores(client, auth_token):
     event = _event(client, auth_token, ("Alice", "Bob"))
     event_id, alice = event["event_id"], _ids(event)["Alice"]
-    (match,) = _generate(client, auth_token, event_id)
-    _play(client, auth_token, match, alice)
+    (match,) = generate(client, auth_token, event_id)
+    win(client, auth_token, match, alice)
 
     response = client.patch(
-        f"/event/{event_id}/player/{alice}", json={"player_name": "Alicia"}, headers=_headers(auth_token)
+        f"/event/{event_id}/player/{alice}", json={"player_name": "Alicia"}, headers=headers(auth_token)
     )
 
     assert response.status_code == 200
@@ -72,7 +54,7 @@ def test_rename_to_a_taken_name_conflicts(client, auth_token):
     event = _event(client, auth_token)
     response = client.patch(
         f"/event/{event['event_id']}/player/{_ids(event)['Alice']}",
-        json={"player_name": "bob"}, headers=_headers(auth_token),
+        json={"player_name": "bob"}, headers=headers(auth_token),
     )
     assert response.status_code == 409
 
@@ -81,11 +63,11 @@ def test_leaving_early_keeps_scores_and_gives_opponents_solo_matches(client, aut
     event = _event(client, auth_token)
     event_id, ids = event["event_id"], _ids(event)
     alice = ids["Alice"]
-    matches = _generate(client, auth_token, event_id)
+    matches = generate(client, auth_token, event_id)
     played = next(m for m in matches if alice in (m["player_1_id"], m["player_2_id"]))
-    _play(client, auth_token, played, alice)
+    win(client, auth_token, played, alice)
 
-    response = client.post(f"/event/{event_id}/player/{alice}/leave", headers=_headers(auth_token))
+    response = client.post(f"/event/{event_id}/player/{alice}/leave", headers=headers(auth_token))
 
     assert response.status_code == 200
     assert "Alice" not in response.json()["players"]
@@ -102,12 +84,12 @@ def test_removing_drops_them_from_standings_but_keeps_opponent_scores(client, au
     event = _event(client, auth_token, ("Alice", "Bob", "Carol"))
     event_id, ids = event["event_id"], _ids(event)
     alice, bob = ids["Alice"], ids["Bob"]
-    matches = _generate(client, auth_token, event_id)
+    matches = generate(client, auth_token, event_id)
     played = next(m for m in matches if {m["player_1_id"], m["player_2_id"]} == {alice, bob})
-    _play(client, auth_token, played, bob)
+    win(client, auth_token, played, bob)
     _scores(client, auth_token, event_id)
 
-    response = client.delete(f"/event/{event_id}/player/{alice}", headers=_headers(auth_token))
+    response = client.delete(f"/event/{event_id}/player/{alice}", headers=headers(auth_token))
 
     assert response.status_code == 200
     assert [s["player"] for s in response.json()["swiss_standings"]].count(alice) == 0
@@ -119,18 +101,18 @@ def test_removing_drops_them_from_standings_but_keeps_opponent_scores(client, au
 def test_leaving_mid_bracket_walks_the_opponent_through(client, auth_token):
     event = _event(client, auth_token)
     event_id = event["event_id"]
-    for match in _generate(client, auth_token, event_id):
-        _play(client, auth_token, match, match["player_1_id"])
+    for match in generate(client, auth_token, event_id):
+        win(client, auth_token, match, match["player_1_id"])
     _scores(client, auth_token, event_id)
     bracket = client.post(
-        f"/event/{event_id}/bracket/generate", json={}, headers=_headers(auth_token)
+        f"/event/{event_id}/bracket/generate", json={}, headers=headers(auth_token)
     ).json()
     first, second, final = sorted(bracket, key=lambda m: (m["bracket_round"], m["bracket_slot"]))
 
     # Leaves while the final is still waiting on their opponent
     leaver, other = second["player_1_id"], second["player_2_id"]
-    _play(client, auth_token, first, first["player_1_id"])
-    client.post(f"/event/{event_id}/player/{leaver}/leave", headers=_headers(auth_token))
+    win(client, auth_token, first, first["player_1_id"])
+    client.post(f"/event/{event_id}/player/{leaver}/leave", headers=headers(auth_token))
 
     after = {m["match_id"]: m for m in _matches(client, auth_token, event_id)}
     assert after[second["match_id"]]["is_finished"]
@@ -141,8 +123,8 @@ def test_leaving_mid_bracket_walks_the_opponent_through(client, auth_token):
 def test_a_returning_player_keeps_their_id(client, auth_token):
     event = _event(client, auth_token)
     event_id, alice = event["event_id"], _ids(event)["Alice"]
-    client.post(f"/event/{event_id}/player/{alice}/leave", headers=_headers(auth_token))
-    response = client.post(f"/event/{event_id}/player", json={"player_name": "alice"}, headers=_headers(auth_token))
+    client.post(f"/event/{event_id}/player/{alice}/leave", headers=headers(auth_token))
+    response = client.post(f"/event/{event_id}/player", json={"player_name": "alice"}, headers=headers(auth_token))
     assert _ids(response.json())["Alice"] == alice
     assert "Alice" in response.json()["players"]
 

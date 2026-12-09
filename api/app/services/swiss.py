@@ -1,11 +1,12 @@
-"""Swiss pairing, one round at a time.
+"""Swiss pairing, one Swiss Round at a time.
 
-Every thrower plays once per round. Round 1 is random. Each later round pairs
-throwers with the same match record (2-0 with 2-0, 1-1 with 1-1); when a group
-has an odd one out, they meet the closest record below. Rematches are avoided
-unless nothing else works. With an odd number of throwers, one gets a bye: a
-solo match against the ghost, which they win. The bye goes to the lowest
-record that has not had one yet.
+Every Player throws once per Swiss Round. Swiss Round 1 is random. Each later
+Swiss Round pairs Players with the same match record (2-0 with 2-0, 1-1 with
+1-1); when a group has an odd one out, they meet the closest record below.
+Rematches are avoided unless nothing else works. With an odd number of
+Players, one gets a Ghost Match: a solo match against the Ghost, scored like any other match. It goes
+to the lowest record that has not had one yet, whatever their earlier Ghost
+Match's result.
 """
 import random
 from collections.abc import Iterable
@@ -21,18 +22,15 @@ def _pair(match) -> tuple[str | None, str | None]:
 
 
 def match_wins(players: Iterable[str], matches) -> dict[str, float]:
-    """Wins from finished matches: 1 for a win (a bye counts as one), 0.5 each
-    for a match that finished level."""
+    """Wins from finished matches: 1 for a win, 0.5 each for a match that
+    finished level. A Ghost Match counts like any other (the Ghost is never
+    in ``players``, so a level one gives the Player their half)."""
     wins = {p: 0.0 for p in players}
     for match in matches:
         if not match.is_finished:
             continue
         a, b = _pair(match)
-        if GHOST_PLAYER_ID in (a, b):
-            real = b if a == GHOST_PLAYER_ID else a
-            if real in wins:
-                wins[real] += 1
-        elif match.winner_id in wins:
+        if match.winner_id in wins:
             wins[match.winner_id] += 1
         elif match.winner_id is None:
             for p in (a, b):

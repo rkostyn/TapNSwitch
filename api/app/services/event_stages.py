@@ -8,7 +8,7 @@ from datetime import UTC, datetime
 
 from app.db.mongo import MongoClient
 from app.logger import get_logger
-from app.models.event import Event, EventType, SwissStanding, default_pairing_style
+from app.models.event import Event, EventType, default_pairing_style
 from app.models.match import Match
 from app.models.throw import ThrowsGet
 from app.repositories.documents import new_match_document
@@ -269,19 +269,28 @@ async def pair_next_swiss_round(mongo_client: MongoClient, event_id: str, force:
     return await match_repo.get_matches_by_event(event_id, match_type="swiss")
 
 
+async def live_standings(mongo_client: MongoClient, event: Event, swiss_matches: list[Match]) -> list[dict]:
+    """Standings worked out from the Matches and Throws as they stand. The one
+    place standings are computed: the standings route, Generate Scores and the
+    Board all read them through here, never from a stored copy."""
+    if not swiss_matches:
+        return compute_swiss_standings(event.player_ids("active", "left"), [], [])
+    throws = await ThrowRepository(mongo_client).get_throws_by_criteria(ThrowsGet(event_id=event.event_id))
+    return compute_swiss_standings(
+        event.player_ids("active", "left"),
+        swiss_matches,
+        throws,
+        {p.player_id: p.name for p in event.roster},
+    )
+
+
 async def generate_swiss_standings(mongo_client: MongoClient, event_id: str) -> list[dict]:
     repo = EventRepository(mongo_client)
     event = await get_event_or_404(repo, event_id)
     swiss_matches = await MatchRepository(mongo_client).get_matches_by_event(event_id, match_type="swiss")
     if not swiss_matches:
         raise ConflictError("No swiss matches generated yet")
-    throws = await ThrowRepository(mongo_client).get_throws_by_criteria(ThrowsGet(event_id=event_id))
-    standings = compute_swiss_standings(
-        event.player_ids("active", "left"),
-        swiss_matches,
-        throws,
-        {p.player_id: p.name for p in event.roster},
-    )
+    standings = await live_standings(mongo_client, event, swiss_matches)
     await repo.update_event_fields(
         event_id,
         {"swiss_standings": standings, "standings_generated_at": datetime.now(UTC)},
@@ -290,11 +299,14 @@ async def generate_swiss_standings(mongo_client: MongoClient, event_id: str) -> 
     return standings
 
 
-async def get_standings(mongo_client: MongoClient, event_id: str) -> list[SwissStanding]:
+async def get_standings(mongo_client: MongoClient, event_id: str) -> list[dict]:
+    """Available once the scores are generated, but always worked out afresh,
+    so standings stored under older scoring rules are never served stale."""
     event = await get_event_or_404(EventRepository(mongo_client), event_id)
     if event.swiss_standings is None:
         raise NotFoundError("Standings not generated yet")
-    return event.swiss_standings
+    swiss_matches = await MatchRepository(mongo_client).get_matches_by_event(event_id, match_type="swiss")
+    return await live_standings(mongo_client, event, swiss_matches)
 
 
 async def generate_bracket(
