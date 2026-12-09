@@ -43,11 +43,15 @@ As a user I want a Lane TV that shows only the match (names on the correct sides
 As a user I want the ability to add Players to an event. 
 As a user I want to put a new event on one or more Arenas while creating it; Arenas already in use show who has them.
 The new event form has Advanced options:
+  - Ruleset (IATF by default, or Urban): how every Match in the Event is scored. It is locked once the Event is created; no route changes it, and a wrong Ruleset is fixed by recreating the Event. Changing the Event Type keeps it.
   - Out of reach (off by default): a round ends early when the trailing Player can no longer catch up.
   - Tie breaker (on by default): a match level on rounds goes to a Tie Breaker. Off: the higher total score wins; level totals are a tie (a Bracket match still goes to a Tie Breaker).
   - Play all rounds (on by default): off, a match ends once someone has won most rounds.
   - Quarterfinal & final rounds: rounds per match for the quarterfinals, semifinals and final, if different.
   - Rounds per match, and (tournaments) Swiss Rounds.
+Every Match in an Event, Pool Play (Round Robin and Swiss), Ghost Matches and Bracket Matches included, is scored on the Event's Ruleset; the server sets it, whatever the Client sends.
+  - The Event detail shows an "Urban" tag when the Event isn't IATF.
+  - With an Event active, Match Settings shows the Event's Ruleset, greyed out.
 As a user I want to mark Players as "Late", delaying their matches until later.
 As a user I want to edit a Player from an "Edit" button, even mid-event:
   - Change their name, mark them Late, have them leave early (Left Early), or remove them completely (Removed)
@@ -102,6 +106,7 @@ Baltimore Floor (keep this simple):
   - 6 Arenas, named by color: red, green, blue, yellow, white, black
   - Each Arena has 2 Lanes, so 12 Lanes and two people can throw at the same time
   - Checkfront Bookings become Events. Staff put an Event on one or more Arenas
+  - An Event created from a Booking takes a Ruleset the same way as any other Event (IATF when none is given), locked once it is created
   - Booking size hints how many Arenas they need: 1–6 → 1, 7–10 → 2, 11–20 → 3
   - If Checkfront's item name mentions a color, that Arena is suggested
   - Closing an event frees its Arenas so the next Event can use them

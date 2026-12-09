@@ -4,6 +4,7 @@ import {
   DEFAULT_MATCH_OPTIONS,
   RULESETS,
   rulesetOrDefault,
+  rulesetTag,
   THROWS,
   countRoundWins,
   emptyRound,
@@ -488,6 +489,13 @@ describe('rulesets', () => {
   it('each Ruleset has a name for Staff', () => {
     expect(RULESETS.iatf.name).toBe('IATF')
     expect(RULESETS.urban.name).toBe('Urban')
+  })
+
+  it('only a Ruleset other than IATF gets a tag', () => {
+    expect(rulesetTag('urban')).toBe('Urban')
+    expect(rulesetTag('iatf')).toBe('')
+    expect(rulesetTag(undefined)).toBe('')
+    expect(rulesetTag(null)).toBe('')
   })
 
   it('a Match with no Ruleset scores as IATF', () => {

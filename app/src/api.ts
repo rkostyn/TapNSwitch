@@ -3,6 +3,7 @@ import { config, type PairingStyle } from './config'
 import { getCookie, setCookie } from './cookies'
 import { getOrCreateClientId } from './clientId'
 import type { TvSnapshot } from './tvSnapshot'
+import { DEFAULT_RULESET, type Ruleset } from './scoring/rules'
 
 const http = axios.create({ baseURL: config.apiUrl })
 
@@ -133,6 +134,8 @@ export interface ApiEvent {
   play_all_rounds?: boolean
   /** Rounds per quarterfinal, semifinal and final (null: as the rest of the bracket) */
   finals_rounds_per_match?: number | null
+  /** How every Match in the Event is scored, fixed at creation (missing on older events: IATF; read with rulesetOrDefault) */
+  ruleset?: string | null
   bracket_generated_at: string | null
   is_finished: boolean
 }
@@ -254,6 +257,8 @@ export interface NewEventOptions {
   roundsPerMatch?: number
   /** Swiss rounds (Swiss), or matches per thrower */
   swissRounds?: number
+  /** How every Match in the Event is scored (default IATF); fixed once the Event is created */
+  ruleset?: Ruleset
 }
 
 export async function createEvent(name: string, players: string[], options: NewEventOptions = {}): Promise<ApiEvent> {
@@ -267,6 +272,7 @@ export async function createEvent(name: string, players: string[], options: NewE
     out_of_reach: options.outOfReach ?? false,
     play_all_rounds: options.playAllRounds ?? true,
     finals_rounds_per_match: options.finalsRounds ?? null,
+    ruleset: options.ruleset ?? DEFAULT_RULESET,
     ...(options.roundsPerMatch ? { swiss_rounds_per_match: options.roundsPerMatch } : {}),
     ...(options.swissRounds ? { swiss_matches_per_player: options.swissRounds } : {}),
   })

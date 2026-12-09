@@ -32,6 +32,13 @@
   const configRuleset = ref<Ruleset>(DEFAULT_RULESET)
   const rulesetChoices = Object.entries(RULESETS).map(([value, d]) => ({ value: value as Ruleset, name: d.name }))
 
+  // With an Event active (a group picked, or one of its Matches on the
+  // scoreboard) Match Settings shows the Event's Ruleset and can't change it
+  const eventRuleset = computed<Ruleset | null>(() => {
+    if (activeGroup.value) return rulesetOrDefault(activeGroup.value.ruleset)
+    return matchContext.value?.eventId ? ruleset.value : null
+  })
+
   const rosterPlayers = computed(() => activeGroup.value?.players ?? [])
   const useRosterPicker = computed(() => rosterPlayers.value.length >= 2)
 
@@ -40,6 +47,7 @@
 
   function onSelectGroup(group: ApiEvent | null) {
     activeGroup.value = group
+    configRuleset.value = eventRuleset.value ?? ruleset.value
     const [first, second] = group?.players ?? []
     if (first !== undefined && second !== undefined) {
       configP1.value = first
@@ -53,18 +61,19 @@
     configRounds.value = totalRounds.value
     configP1.value = player1Name.value
     configP2.value = player2Name.value
-    // Starts on the current Match's Ruleset; a change goes through Apply & Reset
-    configRuleset.value = ruleset.value
+    // Starts on the Event's Ruleset, else the current Match's; a change goes through Apply & Reset
+    configRuleset.value = eventRuleset.value ?? ruleset.value
     showConfig.value = true
   }
 
   function applyConfig() {
+    const nextRuleset = eventRuleset.value ?? configRuleset.value
     matchContext.value = null
     setAppLocation(null)
     totalRounds.value = configRounds.value
     player1Name.value = configP1.value || 'Player 1'
     player2Name.value = configP2.value || 'Player 2'
-    ruleset.value = configRuleset.value
+    ruleset.value = nextRuleset
     showConfig.value = false
     nextTick(() => scoreboard.value?.resetGame())
   }
@@ -207,9 +216,10 @@
           <input id="config-rounds" class="modal-input" type="number" v-model.number="configRounds" min="1" max="10" />
 
           <label class="modal-label" for="config-ruleset">Ruleset</label>
-          <select id="config-ruleset" class="modal-input" v-model="configRuleset">
+          <select id="config-ruleset" class="modal-input" v-model="configRuleset" :disabled="eventRuleset !== null" :aria-describedby="eventRuleset !== null ? 'config-ruleset-hint' : undefined">
             <option v-for="choice in rulesetChoices" :key="choice.value" :value="choice.value">{{ choice.name }}</option>
           </select>
+          <p v-if="eventRuleset !== null" id="config-ruleset-hint" class="modal-field-hint">Set by the Event.</p>
 
           <p class="modal-warning">Applying settings will reset the current match.</p>
 
@@ -246,5 +256,11 @@
   margin: 0 0 12px;
   font-size: 0.85rem;
   color: #93c5fd;
+}
+
+.modal-field-hint {
+  margin: 4px 0 0;
+  font-size: 0.75rem;
+  color: var(--color-muted);
 }
 </style>

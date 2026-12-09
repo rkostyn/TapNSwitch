@@ -47,6 +47,12 @@ export function rulesetOrDefault(value: string | null | undefined): Ruleset {
   return value != null && Object.prototype.hasOwnProperty.call(RULESETS, value) ? (value as Ruleset) : DEFAULT_RULESET
 }
 
+/** The tag shown on the scoring screen and the Event detail: only a Ruleset other than IATF gets one. */
+export function rulesetTag(value: string | null | undefined): string {
+  const ruleset = rulesetOrDefault(value)
+  return ruleset === DEFAULT_RULESET ? '' : RULESETS[ruleset].name
+}
+
 /** The most one axe can score under a Ruleset. */
 export function maxAxe(ruleset: Ruleset = DEFAULT_RULESET): number {
   return Math.max(...RULESETS[ruleset].scores)

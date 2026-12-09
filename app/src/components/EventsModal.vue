@@ -3,6 +3,7 @@
   import { leaveEventLocation, setAppLocation } from '../appLocation'
   import { getEvents, createEvent, getLaneBoard, apiErrorMessage, type ApiEvent, type ArenaCard, type EventType } from '../api'
   import { EVENT_TYPE_OPTIONS, eventTypeOf } from '../eventType'
+  import { DEFAULT_RULESET, RULESETS, type Ruleset } from '../scoring/rules'
   import type { SelectMatchPayload } from '../match'
   import EventDetail from './EventDetail.vue'
   import ArenaChips from './ArenaChips.vue'
@@ -83,6 +84,9 @@
   const finalsRounds = ref<number | null>(null)
   const roundsPerMatch = ref(2)
   const swissRounds = ref(2)
+  // How every Match in the Event is scored; fixed once the Event is created
+  const ruleset = ref<Ruleset>(DEFAULT_RULESET)
+  const rulesetChoices = Object.entries(RULESETS).map(([value, d]) => ({ value: value as Ruleset, name: d.name }))
 
   // Colors to put the group on as it is created; taken ones show who has them
   const arenaCards = ref<ArenaCard[]>([])
@@ -138,6 +142,7 @@
     finalsRounds.value = null
     roundsPerMatch.value = 2
     swissRounds.value = 2
+    ruleset.value = DEFAULT_RULESET
     void loadArenas()
     players.value = ['', '']
     createError.value = ''
@@ -168,6 +173,7 @@
           : null,
         roundsPerMatch: Math.min(Math.max(Math.round(roundsPerMatch.value) || 2, 1), 10),
         swissRounds: eventType.value === 'tournament' ? Math.min(Math.max(Math.round(swissRounds.value) || 2, 1), 20) : undefined,
+        ruleset: ruleset.value,
       })
       await loadEvents()
       view.value = 'list'
@@ -326,6 +332,11 @@
           <details class="advanced">
             <summary>Advanced options</summary>
             <div class="advanced-body">
+              <label class="modal-label" for="new-event-ruleset">Ruleset</label>
+              <select id="new-event-ruleset" class="modal-input ruleset-select" v-model="ruleset" :disabled="createLoading">
+                <option v-for="choice in rulesetChoices" :key="choice.value" :value="choice.value">{{ choice.name }}</option>
+              </select>
+              <small class="field-hint">How every Match in the Event is scored. It can't be changed once the Event is created.</small>
               <label class="toggle-row">
                 <input type="checkbox" v-model="outOfReach" :disabled="createLoading" />
                 <span>
@@ -518,6 +529,7 @@
 .toggle-row input { width: 20px; height: 20px; margin-top: 2px; }
 .toggle-row small { display: block; margin-top: 2px; font-size: 0.75rem; color: var(--color-muted); line-height: 1.4; }
 .small-input { width: 100px; }
+.ruleset-select { max-width: 200px; }
 .field-hint { font-size: 0.75rem; color: var(--color-muted); line-height: 1.4; }
 
 .arena-picker {

@@ -2,7 +2,7 @@
   import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
   import ScorePad from './ScorePad.vue'
   import type { MatchContext } from '../match'
-  import { DEFAULT_RULESET, RULESETS, roundTotal, type PlayerSide, type Ruleset, type ScorePayload } from '../scoring/rules'
+  import { RULESETS, roundTotal, rulesetTag as tagFor, type PlayerSide, type Ruleset, type ScorePayload } from '../scoring/rules'
   import { useMatchSync } from '../composables/useMatchSync'
   import { useMatchScoring } from '../composables/useMatchScoring'
   import { useTvPublisher } from '../composables/useTvPublisher'
@@ -92,7 +92,7 @@
   const total = roundTotal
 
   // Only a Ruleset other than IATF gets a tag, so the pad is never a surprise
-  const rulesetTag = computed(() => (props.ruleset === DEFAULT_RULESET ? '' : RULESETS[props.ruleset].name))
+  const rulesetTag = computed(() => tagFor(props.ruleset))
   // "7 or 0", "6, 7 or 0": the called Clutch scores, highest first
   const clutchScoresText = computed(() => {
     const scores = [...RULESETS[props.ruleset].clutchScores].sort((a, b) => b - a).map(String)

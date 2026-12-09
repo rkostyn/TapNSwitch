@@ -292,3 +292,10 @@
   color: var(--color-purple);
   box-shadow: inset 0 0 0 1px var(--color-purple-edge);
 }
+
+/* The Event's Ruleset, shown only when it isn't IATF; the scoring screen's tag look */
+.type-badge.ruleset {
+  background: transparent;
+  color: #c4b5fd;
+  box-shadow: inset 0 0 0 1px #a78bfa;
+}
