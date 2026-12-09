@@ -237,9 +237,10 @@ def build_bracket_matches(
     *,
     ruleset: Ruleset,
 ) -> list[dict]:
-    """Build single-elimination match docs for all bracket rounds, on the
-    Event's ``ruleset``, seeded so the best seed meets the worst. Bye matches in round 1 are pre-finished and their
-    winners advanced into round 2.
+    """Build single-elimination match docs for every Bracket Round, on the
+    Event's ``ruleset``, seeded so the best seed meets the worst. A first
+    Bracket Round slot holding a Bye is never played: its doc is stored
+    already finished, with the seed as winner moved on to the second Bracket Round.
     """
     n = len(seeds)
     if n < 2:

@@ -9,7 +9,7 @@ from collections.abc import Iterable
 from datetime import UTC, datetime
 
 from app.models.event import EventType, default_pairing_style
-from app.models.ruleset import DEFAULT_RULESET
+from app.models.ruleset import DEFAULT_RULESET, Ruleset
 from app.services.roster_edits import active_names, new_roster
 
 _UNSET = object()
@@ -31,7 +31,7 @@ def new_event_document(
     out_of_reach: bool = False,
     play_all_rounds: bool = True,
     finals_rounds_per_match: int | None = None,
-    ruleset: str = DEFAULT_RULESET,
+    ruleset: Ruleset = DEFAULT_RULESET,
     checkfront: dict | None = None,
     owner: str | None = None,
     now: datetime | None = None,
@@ -92,7 +92,7 @@ def new_match_document(
     bracket_slot: int | None = None,
     arena_id=_UNSET,
     now: datetime | None = None,
-    ruleset: str = DEFAULT_RULESET,
+    ruleset: Ruleset = DEFAULT_RULESET,
 ) -> dict:
     """A new, unplayed match. ``arena_id`` is only stored when passed (swiss
     matches dealt onto lanes); other matches have no such key."""

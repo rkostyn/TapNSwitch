@@ -4,6 +4,7 @@ from pymongo import ReturnDocument
 
 from app.db.mongo import DB_NAME, MongoClient
 from app.logger import get_logger
+from app.models.event import Event
 from app.models.match import Match, MatchCreate
 from app.repositories.documents import new_match_document
 
@@ -17,8 +18,9 @@ class MatchRepository:
     async def _collection(self):
         return await self.mongo_client.get_collection(DB_NAME, "matches")
 
-    async def create_match(self, match_create: MatchCreate, owner: str | None = None) -> Match:
-        """A single match. One outside any event is stored with its ``owner``."""
+    async def create_match(self, match_create: MatchCreate, *, event: Event | None, owner: str | None = None) -> Match:
+        """A single Match. One in an ``event`` is scored on the Event's Ruleset,
+        whatever the Client sent; one outside any Event is stored with its ``owner``."""
         collection = await self._collection()
         doc = new_match_document(
             event_id=match_create.event_id,
@@ -27,7 +29,7 @@ class MatchRepository:
             sequence=match_create.sequence,
             match_type=match_create.match_type,
             rounds_per_match=match_create.rounds_per_match,
-            ruleset=match_create.ruleset,
+            ruleset=event.ruleset if event else match_create.ruleset,
         )
         if not match_create.event_id and owner:
             doc["owner"] = owner

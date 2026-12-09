@@ -20,6 +20,10 @@ class ConflictError(DomainError):
     """The request clashes with the current state (409)."""
 
 
+class InvalidError(DomainError):
+    """Well-formed but not allowed, such as a score its Ruleset doesn't have (422)."""
+
+
 class LockedError(DomainError):
     """Finished or locked by someone else (423)."""
 

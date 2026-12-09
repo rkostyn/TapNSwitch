@@ -40,7 +40,7 @@ async def _stored(mongo, collection):
 async def test_match_shapes_agree():
     mongo = FakeMongoClient()
     await MatchRepository(mongo).create_match(
-        MatchCreate(event_id="e", player_1_id="a", player_2_id="b", sequence=1)
+        MatchCreate(event_id="e", player_1_id="a", player_2_id="b", sequence=1), event=None
     )
     (created,) = await _stored(mongo, "matches")
     now = datetime.now(UTC)

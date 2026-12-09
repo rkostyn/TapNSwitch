@@ -963,7 +963,8 @@ def test_bracket_matches_get_the_events_ruleset(client, auth_token):
         _submit_round_throws(client, auth_token, match, 1, 5, 1)
     client.post(f"/event/{event_id}/swiss/scores", headers=auth_headers(auth_token))
     bracket = client.post(f"/event/{event_id}/bracket/generate", json={}, headers=auth_headers(auth_token)).json()
-    # Three Players: one Bye in the first round, played out as a pre-finished Match
+    # Three Players fill a four-seed Bracket: two slots in the first Bracket Round
+    # (one a Bye, stored already finished and never played) and the final
     assert len(bracket) == 3
     assert _rulesets(bracket) == {"urban"}
 

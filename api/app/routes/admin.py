@@ -26,7 +26,7 @@ from app.models.floor import AccountUpdate
 from app.models.match import MatchCreate
 from app.models.player import PlayerCreate
 from app.models.round import RoundCreate
-from app.models.ruleset import DEFAULT_RULESET, throw_error
+from app.models.ruleset import DEFAULT_RULESET
 from app.models.throw import ThrowSubmit
 from app.models.user import UserDelete
 from app.repositories.event_repository import EventRepository
@@ -39,6 +39,7 @@ from app.routes.account import update_account
 from app.services import cascade, checkfront_accounts
 from app.services.floors import delete_floor, get_floor, regenerate_lane
 from app.services.lane_status import tv_idle_minutes
+from app.services.match_guards import require_valid_throw
 from app.settings import get_settings
 from app.templates import templates
 
@@ -286,10 +287,7 @@ async def admin_create_match(
     mongo_client=Depends(get_mongo_client),
 ):
     event = await EventRepository(mongo_client).get_event(body.event_id) if body.event_id else None
-    if event:
-        # A Match in an Event is scored on the Event's Ruleset
-        body = body.model_copy(update={"ruleset": event.ruleset})
-    match = await MatchRepository(mongo_client).create_match(body)
+    match = await MatchRepository(mongo_client).create_match(body, event=event)
     return JSONResponse(status_code=200, content={"match_id": match.match_id})
 
 
@@ -311,9 +309,7 @@ async def admin_create_throw(
 ):
     match = await MatchRepository(mongo_client).get_match(body.match_id)
     ruleset = match.ruleset if match else DEFAULT_RULESET
-    error = throw_error(ruleset, body.points, bool(body.clutch_called), bool(body.is_drop))
-    if error:
-        return JSONResponse(status_code=422, content={"detail": error})
+    require_valid_throw(ruleset, body)
     result = await ThrowRepository(mongo_client).submit_throw(body)
     if result:
         return JSONResponse(status_code=200, content={"throw_id": result["throw_id"]})
