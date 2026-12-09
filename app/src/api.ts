@@ -636,6 +636,8 @@ export interface AccountSettings {
   /** A lane TV shows "waiting for match" after this long without a score; 0 = never */
   tv_idle_minutes: number
   is_admin: boolean
+  /** Where a new Event and a new Casual Match start; read with rulesetOrDefault */
+  default_ruleset?: string | null
 }
 
 export interface FloorLane {
@@ -663,7 +665,9 @@ export async function getAccount(): Promise<AccountSettings> {
   return data
 }
 
-export async function updateAccount(changes: { venue_name?: string; tv_idle_minutes?: number }): Promise<AccountSettings> {
+export async function updateAccount(
+  changes: { venue_name?: string; tv_idle_minutes?: number; default_ruleset?: Ruleset },
+): Promise<AccountSettings> {
   const { data } = await http.put('/account', changes)
   return data
 }

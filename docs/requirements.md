@@ -18,6 +18,7 @@ A User is an account that signs in, not a Player (users != players).
   - Events are locked to their User: no other User can see or change them, their matches, rounds or throws. Only Lane TVs and Boards are public.
   - Each Venue creates and removes its own Arenas and Lanes under Settings in the app, and sets its Lane TV timeout there.
   - Each Venue sets its own Checkfront credentials under Settings in the app (an admin can also set them in the admin panel).
+  - Each User sets a default Ruleset (IATF or Urban) in the Scoring section of Settings. It is stored on the server, so every Client signed in to that User shares it; IATF when unset. The new event form, a new Casual Match's Match Settings and Events created from Bookings start on it. Changing it never changes an existing Event or Match.
   - The admin panel can set a User's password, venue name, admin access, disabled state, Checkfront credentials, sign them out everywhere, and list/copy/regenerate their Lane TV links.
   - One User can be signed in on many Clients (iPads, phones, computers) at once; each Client has its own client_id.
 
@@ -43,7 +44,7 @@ As a user I want a Lane TV that shows only the match (names on the correct sides
 As a user I want the ability to add Players to an event. 
 As a user I want to put a new event on one or more Arenas while creating it; Arenas already in use show who has them.
 The new event form has Advanced options:
-  - Ruleset (IATF by default, or Urban): how every Match in the Event is scored. It is locked once the Event is created; no route changes it, and a wrong Ruleset is fixed by recreating the Event. Changing the Event Type keeps it.
+  - Ruleset (IATF or Urban; starts on the User's default Ruleset from Settings): how every Match in the Event is scored. It is locked once the Event is created; no route changes it, and a wrong Ruleset is fixed by recreating the Event. Changing the Event Type keeps it.
   - Out of reach (off by default): a round ends early when the trailing Player can no longer catch up.
   - Tie breaker (on by default): a match level on rounds goes to a Tie Breaker. Off: the higher total score wins; level totals are a tie (a Bracket match still goes to a Tie Breaker).
   - Play all rounds (on by default): off, a match ends once someone has won most rounds.
@@ -106,7 +107,7 @@ Baltimore Floor (keep this simple):
   - 6 Arenas, named by color: red, green, blue, yellow, white, black
   - Each Arena has 2 Lanes, so 12 Lanes and two people can throw at the same time
   - Checkfront Bookings become Events. Staff put an Event on one or more Arenas
-  - An Event created from a Booking takes a Ruleset the same way as any other Event (IATF when none is given), locked once it is created
+  - An Event created from a Booking starts on its User's default Ruleset (IATF when unset), locked once it is created
   - Booking size hints how many Arenas they need: 1–6 → 1, 7–10 → 2, 11–20 → 3
   - If Checkfront's item name mentions a color, that Arena is suggested
   - Closing an event frees its Arenas so the next Event can use them
@@ -137,7 +138,7 @@ Every Match is scored on a Ruleset: **IATF** (the default) or **Urban**. A Match
   - The scoring screen shows a small "Urban" tag when the Match isn't IATF.
   - Tie Breaker under Urban: both Players hitting 5 (the bull) go up to clutch; the higher throw wins, so 7 beats 6; three clutch attempts in a row where both miss go back to bulls.
   - Out of reach gives the same results under both Rulesets.
-  - A Casual Match picks its Ruleset in Match Settings. The dropdown starts on the current Match's Ruleset; a change goes through Apply & Reset, so a Match never mixes scores from two Rulesets.
+  - A Casual Match picks its Ruleset in Match Settings. The dropdown starts on the current Casual Match's Ruleset, or on the User's default Ruleset for a new Casual Match; a change goes through Apply & Reset, so a Match never mixes scores from two Rulesets.
   - The API rejects a Throw whose points aren't valid for its Match's Ruleset: a normal score unless a Clutch was called, a Clutch score if one was. A Drop scores 0 and only exists under IATF. Edits to a finished Match's Throws are checked the same way.
 
 ## Tournament

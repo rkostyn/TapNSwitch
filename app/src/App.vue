@@ -14,6 +14,7 @@
   import type { ApiEvent } from './api'
   import type { MatchContext, SelectMatchPayload } from './match'
   import { DEFAULT_RULESET, RULESETS, rulesetOrDefault, type Ruleset } from './scoring/rules'
+  import { defaultRuleset, startOnDefault } from './defaultRuleset'
 
   const displayRoute = readDisplayRoute()
 
@@ -23,6 +24,9 @@
   // The Ruleset of the Match on the scoreboard
   const ruleset = ref<Ruleset>(DEFAULT_RULESET)
   const matchContext = ref<MatchContext | null>(null)
+  // The Ruleset of the Casual Match applied in Match Settings and still on
+  // the scoreboard; null once it's done or an Event's Match replaces it
+  const casualRuleset = ref<Ruleset | null>(null)
   const activeGroup = ref<ApiEvent | null>(null)
 
   const showConfig = ref(true)
@@ -39,6 +43,14 @@
     return matchContext.value?.eventId ? ruleset.value : null
   })
 
+  // Match Settings starts on the Event's Ruleset, else the current Casual
+  // Match's, else (a new Casual Match) the User's default
+  function seedConfigRuleset() {
+    const current = eventRuleset.value ?? casualRuleset.value
+    if (current !== null) configRuleset.value = current
+    else void startOnDefault(configRuleset)
+  }
+
   const rosterPlayers = computed(() => activeGroup.value?.players ?? [])
   const useRosterPicker = computed(() => rosterPlayers.value.length >= 2)
 
@@ -47,7 +59,7 @@
 
   function onSelectGroup(group: ApiEvent | null) {
     activeGroup.value = group
-    configRuleset.value = eventRuleset.value ?? ruleset.value
+    seedConfigRuleset()
     const [first, second] = group?.players ?? []
     if (first !== undefined && second !== undefined) {
       configP1.value = first
@@ -61,8 +73,8 @@
     configRounds.value = totalRounds.value
     configP1.value = player1Name.value
     configP2.value = player2Name.value
-    // Starts on the Event's Ruleset, else the current Match's; a change goes through Apply & Reset
-    configRuleset.value = eventRuleset.value ?? ruleset.value
+    // A change goes through Apply & Reset
+    seedConfigRuleset()
     showConfig.value = true
   }
 
@@ -74,6 +86,7 @@
     player1Name.value = configP1.value || 'Player 1'
     player2Name.value = configP2.value || 'Player 2'
     ruleset.value = nextRuleset
+    casualRuleset.value = nextRuleset
     showConfig.value = false
     nextTick(() => scoreboard.value?.resetGame())
   }
@@ -89,6 +102,7 @@
     player2Name.value = displayPlayer(match.player_2_id, roster)
     totalRounds.value = match.rounds_per_match
     ruleset.value = rulesetOrDefault(match.ruleset)
+    casualRuleset.value = null
     matchContext.value = {
       matchId: match.match_id,
       eventId: match.event_id,
@@ -138,7 +152,17 @@
     }
   }
 
-  onMounted(() => { void restoreLocation() })
+  // The scoreboard opens on a new Casual Match: it starts on the User's default
+  async function startFirstCasualMatch() {
+    await startOnDefault(configRuleset)
+    if (showConfig.value && !matchContext.value && casualRuleset.value === null) ruleset.value = defaultRuleset.value
+  }
+
+  onMounted(() => {
+    if (displayRoute.kind !== 'app') return
+    void startFirstCasualMatch()
+    void restoreLocation()
+  })
 
   // Keep what is already on screen in step with a rename or other roster edit
   function onRosterChanged(event: ApiEvent) {
@@ -153,6 +177,7 @@
   function onMatchDone() {
     const eventId = matchContext.value?.eventId ?? null
     matchContext.value = null
+    casualRuleset.value = null
     setAppLocation(null)
     if (eventId) {
       openEvents(eventId)

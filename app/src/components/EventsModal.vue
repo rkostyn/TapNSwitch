@@ -2,6 +2,7 @@
   import { ref, computed, onMounted, onUnmounted, nextTick, watch } from 'vue'
   import { leaveEventLocation, setAppLocation } from '../appLocation'
   import { getEvents, createEvent, getLaneBoard, apiErrorMessage, type ApiEvent, type ArenaCard, type EventType } from '../api'
+  import { startOnDefault } from '../defaultRuleset'
   import { EVENT_TYPE_OPTIONS, eventTypeOf } from '../eventType'
   import { DEFAULT_RULESET, RULESETS, type Ruleset } from '../scoring/rules'
   import type { SelectMatchPayload } from '../match'
@@ -142,7 +143,8 @@
     finalsRounds.value = null
     roundsPerMatch.value = 2
     swissRounds.value = 2
-    ruleset.value = DEFAULT_RULESET
+    // Starts on the User's default; Staff can change it before creating
+    void startOnDefault(ruleset)
     void loadArenas()
     players.value = ['', '']
     createError.value = ''
@@ -336,7 +338,7 @@
               <select id="new-event-ruleset" class="modal-input ruleset-select" v-model="ruleset" :disabled="createLoading">
                 <option v-for="choice in rulesetChoices" :key="choice.value" :value="choice.value">{{ choice.name }}</option>
               </select>
-              <small class="field-hint">How every Match in the Event is scored. It can't be changed once the Event is created.</small>
+              <small class="field-hint">How every Match in the Event is scored. Starts on the default from Settings; it can't be changed once the Event is created.</small>
               <label class="toggle-row">
                 <input type="checkbox" v-model="outOfReach" :disabled="createLoading" />
                 <span>
