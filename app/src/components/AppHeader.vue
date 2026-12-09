@@ -109,7 +109,7 @@
       const detail = errorDetail(e)
       const name = checkfrontStatus.value?.system_name || 'Booking'
       if (errorStatus(e) === 503) {
-        showSyncMessage(`${name} credentials are not configured for this account.`)
+        showSyncMessage(`${name} credentials are not configured for this Venue.`)
       } else if (typeof detail === 'string') {
         showSyncMessage(detail)
       } else {

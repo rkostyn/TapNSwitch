@@ -39,7 +39,7 @@ def guest_names(order: dict, field_keys: list[str] | None = None) -> list[str]:
 
 
 def manifest_order_to_booking(order: dict, field_keys: list[str] | None = None) -> CheckfrontBooking | None:
-    """One trip order (one activity at one time) becomes one group. Cancelled rows are skipped."""
+    """One trip order (one activity at one time) becomes one Booking. Cancelled rows are skipped."""
     if not isinstance(order, dict):
         return None
     if _text(order.get("status")).casefold() == "cancelled":
@@ -64,7 +64,7 @@ def manifest_order_to_booking(order: dict, field_keys: list[str] | None = None) 
     return CheckfrontBooking(
         booking_id=booking_id,
         code=code,
-        # The floor accepts Checkfront statuses. A booked TripWorks row is a confirmed group.
+        # The floor accepts Checkfront statuses. A booked TripWorks row is a confirmed Booking.
         status="PAID",
         customer_name=names[0] if names else "",
         start_date=start_date,

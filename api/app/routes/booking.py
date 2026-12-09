@@ -63,7 +63,7 @@ async def booking_sync(
 ):
     account = await account_for(mongo_client, current_user)
     if account is None or not account.system or not account.api_configured:
-        raise HTTPException(status_code=503, detail="Booking API credentials are not configured for this account")
+        raise HTTPException(status_code=503, detail="Booking API credentials are not configured for this Venue")
     repo = EventRepository(mongo_client)
     try:
         result = await pull_account_bookings(repo, account)

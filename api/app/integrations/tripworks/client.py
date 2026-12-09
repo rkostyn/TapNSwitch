@@ -1,4 +1,4 @@
-"""TripWorks REST client. Each account is its own host; the key is a bearer token."""
+"""TripWorks REST client. Each Venue has its own host; the key is a bearer token."""
 from typing import Any
 
 import httpx

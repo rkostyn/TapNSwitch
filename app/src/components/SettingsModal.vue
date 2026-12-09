@@ -75,7 +75,7 @@
   const cfFields = ref('')
   const cfResult = ref('')
   const newWebhookKey = ref<string | null>(null)
-  const webhookUrl = () => `${config.apiUrl || location.origin}${booking.value?.webhook_path ?? ''}`
+  const webhookUrl = () => `${config.apiUrl || location.origin}${booking.value?.webhook_path ?? ''}` // glossary-ok
 
   function bookingKind(name: string): '' | 'checkfront' | 'tripworks' | 'other' {
     const key = name.trim().toLowerCase()
@@ -131,7 +131,7 @@
   }
 
   function removeBooking() {
-    if (!window.confirm('Remove this account\'s booking credentials? Bookings stop importing.')) return
+    if (!window.confirm('Remove this Venue\'s booking credentials? Bookings stop importing.')) return
     void run(async () => {
       showBooking(await clearBookingSettings())
       newWebhookKey.value = null

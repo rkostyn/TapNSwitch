@@ -784,7 +784,7 @@ export async function testCheckfront(): Promise<{ ok: boolean; bookings_today: n
   return data
 }
 
-/** The account's booking system. Secrets are never sent back. */
+/** The User's booking system. Secrets are never sent back. */
 export interface BookingSettings {
   system: string
   system_name: string

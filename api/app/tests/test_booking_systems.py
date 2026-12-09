@@ -7,6 +7,7 @@ from app.integrations.tripworks.manifest import manifest_order_to_booking
 from app.tests.fakes import _matches_filter
 from app.tests.test_venue_accounts import _fake_mongo, _headers, _new_account
 
+
 @pytest.fixture
 def secrets_key(monkeypatch):
     monkeypatch.setenv("SECRETS_KEY", Fernet.generate_key().decode())

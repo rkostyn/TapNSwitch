@@ -126,7 +126,7 @@ def _when(row: dict) -> datetime | None:
 
 
 def row_to_booking(row: dict, field_keys: list[str] | None = None) -> CheckfrontBooking | None:
-    """One JSON object becomes one group. Cancelled rows are skipped."""
+    """One JSON object becomes one Booking. Cancelled rows are skipped."""
     if not isinstance(row, dict):
         return None
     status = _text(row.get("status") or row.get("state")).casefold()

@@ -163,7 +163,7 @@ async def account_for(mongo_client: MongoClient, user_id: str) -> BookingAccount
 
 
 async def pollable_accounts(mongo_client: MongoClient) -> list[BookingAccount]:
-    """Every enabled account whose booking system can be imported."""
+    """Every enabled User whose booking system can be imported."""
     repo = UserRepository(mongo_client)
     accounts = [
         account_from_doc(doc)
@@ -224,9 +224,9 @@ async def test_connection(mongo_client: MongoClient, user_id: str) -> int:
     """How many of today's groups the stored credentials can see."""
     account = await account_for(mongo_client, user_id)
     if account is None or account.system == "":
-        raise ConflictError("No booking system is set for this account")
+        raise ConflictError("No booking system is set for this Venue")
     if not account.api_configured:
-        raise ConflictError(f"No {account.system_name} API credentials stored")
+        raise ConflictError(f"No {account.system_name} API credentials stored")  # glossary-ok
     if account.system == "checkfront":
         return await checkfront_accounts.test_connection(mongo_client, user_id)
     if account.system == "tripworks":
@@ -235,12 +235,12 @@ async def test_connection(mongo_client: MongoClient, user_id: str) -> int:
 
         client = TripworksApiClient.from_account(account)
         if client is None:
-            raise ConflictError(f"No {account.system_name} API credentials stored")
+            raise ConflictError(f"No {account.system_name} API credentials stored")  # glossary-ok
         return len(await client.list_manifest(on_date=venue_today()))
 
     from app.integrations.booking_feed import BookingFeedClient
 
     feed = BookingFeedClient.from_account(account)
     if feed is None:
-        raise ConflictError(f"No {account.system_name} API credentials stored")
+        raise ConflictError(f"No {account.system_name} API credentials stored")  # glossary-ok
     return len(await feed.list_bookings())

@@ -199,7 +199,7 @@
 
         <p class="help">
           Each color is an arena, and each of its lanes can have a match going at once.
-          Sync bookings, pick a group, then tap a color to send them there.
+          Sync Bookings, pick an Event, then tap a color to send it there.
         </p>
 
         <p v-if="error" class="modal-error">{{ error }}</p>

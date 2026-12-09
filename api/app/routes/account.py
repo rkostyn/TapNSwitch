@@ -210,7 +210,7 @@ async def test_checkfront(
 
 
 # ---------------------------------------------------------------------------
-# The account's booking system (Checkfront, TripWorks, or a name to keep)
+# The User's booking system (Checkfront, TripWorks, or a name to keep)
 # ---------------------------------------------------------------------------
 
 async def _booking_summary(mongo_client: MongoClient, user_id: str) -> dict:
@@ -229,7 +229,7 @@ async def get_booking(
     current_user: str = Depends(get_current_user),
     mongo_client: MongoClient = Depends(get_mongo_client),
 ):
-    """The account's booking system and API details, without its secrets."""
+    """The User's booking system and API details, without its secrets."""
     return await _booking_summary(mongo_client, current_user)
 
 
