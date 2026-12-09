@@ -185,7 +185,7 @@ export function useMatchScoring(props: ScoringProps, sync: MatchSync) {
     if (!recordTiebreakThrow(tb, player, entry)) return
     const sequence = tiebreakSequence(props.totalRounds, tb)
     sync.saveThrow(entry, player, null, sequence)
-    ghostAnswer(player, { tiebreak: tb }, sequence)
+    saveGhostAnswer(player, { tiebreak: tb }, sequence)
     if (resolveTiebreakAttempt(tb) === 'next') {
       sync.startRoundInBackground(tiebreakSequence(props.totalRounds, tb), TIEBREAK_ROUND_ERROR)
     }
@@ -201,12 +201,12 @@ export function useMatchScoring(props: ScoringProps, sync: MatchSync) {
     if (replacing !== null) selected.value = null
     sync.saveThrow(entry, player, placed.previous, displayRound.value)
     const round = { scores1: displayScores1.value, scores2: displayScores2.value }
-    ghostAnswer(player, { round, index: placed.index }, displayRound.value)
+    saveGhostAnswer(player, { round, index: placed.index }, displayRound.value)
   }
 
   // In a Ghost Match the Ghost answers each Player throw with a 0, saved to
   // the server like any other throw, so the round or attempt can settle.
-  function ghostAnswer(player: PlayerSide, turn: GhostTurn, sequence: number) {
+  function saveGhostAnswer(player: PlayerSide, turn: GhostTurn, sequence: number) {
     const g = ghostSide.value
     if (g === null || player === g) return
     const entry = ghostAnswers(g, turn)

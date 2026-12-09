@@ -1,10 +1,10 @@
-"""Swiss pairing, one round at a time.
+"""Swiss pairing, one Swiss Round at a time.
 
-Every thrower plays once per round. Round 1 is random. Each later round pairs
-throwers with the same match record (2-0 with 2-0, 1-1 with 1-1); when a group
-has an odd one out, they meet the closest record below. Rematches are avoided
-unless nothing else works. With an odd number of throwers, one gets a Ghost
-Match: a solo match against the Ghost, scored like any other match. It goes
+Every Player throws once per Swiss Round. Swiss Round 1 is random. Each later
+Swiss Round pairs Players with the same match record (2-0 with 2-0, 1-1 with
+1-1); when a group has an odd one out, they meet the closest record below.
+Rematches are avoided unless nothing else works. With an odd number of
+Players, one gets a Ghost Match: a solo match against the Ghost, scored like any other match. It goes
 to the lowest record that has not had one yet, whatever their earlier Ghost
 Match's result.
 """
