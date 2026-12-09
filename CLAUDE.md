@@ -139,6 +139,20 @@ As a coach I want to assign players from that bracket onto Baltimore lanes.
   - Each arena has 2 lanes, so two people can throw at the same time
 As a coach I want to score those tournament matches on the assigned lanes.
 As a coach I want the floor view to show which bracket match is on which color.
+
+## Agent skills
+
+### Issue tracker
+
+Issues are tracked in GitHub Issues on rkostyn/TapNSwitch via the `gh` CLI. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+Default five-role vocabulary (needs-triage, needs-info, ready-for-agent, ready-for-human, wontfix). See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context: one `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/agents/domain.md`.
 As a coach I want a deep link per tournament showing who is on deck on each lane, plus standings (`/#/board/{event id}`).
   - Anyone can open the board link (e.g. on their phone); it is the event id and needs no sign in.
   - Once the bracket is generated, it replaces the standings on the board.
