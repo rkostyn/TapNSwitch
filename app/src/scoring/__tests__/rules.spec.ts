@@ -3,6 +3,8 @@ import type { ApiThrow } from '../../api'
 import {
   DEFAULT_MATCH_OPTIONS,
   RULESETS,
+  RULESET_CHOICES,
+  clutchScoresText,
   rulesetOrDefault,
   rulesetTag,
   THROWS,
@@ -507,6 +509,15 @@ describe('rulesets', () => {
 
   it('an unknown Ruleset from the server scores as IATF', () => {
     expect(rulesetOrDefault('darts')).toBe('iatf')
+  })
+
+  it('the dropdowns offer every Ruleset by name, IATF first', () => {
+    expect(RULESET_CHOICES).toEqual([{ value: 'iatf', name: 'IATF' }, { value: 'urban', name: 'Urban' }])
+  })
+
+  it('names the called Clutch scores highest first', () => {
+    expect(clutchScoresText('iatf')).toBe('7 or 0')
+    expect(clutchScoresText('urban')).toBe('7, 6 or 0')
   })
 })
 

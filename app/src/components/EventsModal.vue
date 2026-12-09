@@ -4,7 +4,7 @@
   import { getEvents, createEvent, getLaneBoard, apiErrorMessage, type ApiEvent, type ArenaCard, type EventType } from '../api'
   import { startOnDefault } from '../defaultRuleset'
   import { EVENT_TYPE_OPTIONS, eventTypeOf } from '../eventType'
-  import { DEFAULT_RULESET, RULESETS, type Ruleset } from '../scoring/rules'
+  import { DEFAULT_RULESET, RULESET_CHOICES, type Ruleset } from '../scoring/rules'
   import type { SelectMatchPayload } from '../match'
   import EventDetail from './EventDetail.vue'
   import ArenaChips from './ArenaChips.vue'
@@ -87,7 +87,6 @@
   const swissRounds = ref(2)
   // How every Match in the Event is scored; fixed once the Event is created
   const ruleset = ref<Ruleset>(DEFAULT_RULESET)
-  const rulesetChoices = Object.entries(RULESETS).map(([value, d]) => ({ value: value as Ruleset, name: d.name }))
 
   // Colors to put the group on as it is created; taken ones show who has them
   const arenaCards = ref<ArenaCard[]>([])
@@ -336,7 +335,7 @@
             <div class="advanced-body">
               <label class="modal-label" for="new-event-ruleset">Ruleset</label>
               <select id="new-event-ruleset" class="modal-input ruleset-select" v-model="ruleset" :disabled="createLoading">
-                <option v-for="choice in rulesetChoices" :key="choice.value" :value="choice.value">{{ choice.name }}</option>
+                <option v-for="choice in RULESET_CHOICES" :key="choice.value" :value="choice.value">{{ choice.name }}</option>
               </select>
               <small class="field-hint">How every Match in the Event is scored. Starts on the default from Settings; it can't be changed once the Event is created.</small>
               <label class="toggle-row">

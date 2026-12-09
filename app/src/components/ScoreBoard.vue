@@ -2,7 +2,7 @@
   import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
   import ScorePad from './ScorePad.vue'
   import type { MatchContext } from '../match'
-  import { RULESETS, roundTotal, rulesetTag as tagFor, type PlayerSide, type Ruleset, type ScorePayload } from '../scoring/rules'
+  import { RULESETS, clutchScoresText, roundTotal, rulesetTag, type PlayerSide, type Ruleset, type ScorePayload } from '../scoring/rules'
   import { useMatchSync } from '../composables/useMatchSync'
   import { useMatchScoring } from '../composables/useMatchScoring'
   import { useTvPublisher } from '../composables/useTvPublisher'
@@ -92,12 +92,8 @@
   const total = roundTotal
 
   // Only a Ruleset other than IATF gets a tag, so the pad is never a surprise
-  const rulesetTag = computed(() => tagFor(props.ruleset))
-  // "7 or 0", "6, 7 or 0": the called Clutch scores, highest first
-  const clutchScoresText = computed(() => {
-    const scores = [...RULESETS[props.ruleset].clutchScores].sort((a, b) => b - a).map(String)
-    return scores.length > 1 ? `${scores.slice(0, -1).join(', ')} or ${scores[scores.length - 1]}` : scores.join('')
-  })
+  const tag = computed(() => rulesetTag(props.ruleset))
+  const clutchScores = computed(() => clutchScoresText(props.ruleset))
 
   function resetGame() {
     void reset()
@@ -160,7 +156,7 @@
       <div class="scoreboard">
         <span class="round-label scoreboard-round">
           {{ showTiebreak ? 'Tie Breaker' : `Round ${displayRound} of ${totalRounds}` }}
-          <span v-if="rulesetTag" class="ruleset-tag">{{ rulesetTag }}</span>
+          <span v-if="tag" class="ruleset-tag">{{ tag }}</span>
         </span>
 
         <div class="scoreboard-grid">
@@ -236,7 +232,7 @@
           <span v-else-if="tiebreakInProgress" class="tiebreak-hint">
             <strong>Sudden death — {{ tiebreak?.phase === 'clutch' ? 'Clutch' : 'Bulls' }}.</strong>
             <template v-if="tiebreak?.phase === 'bull'"> One throw each; both stick a bull ({{ RULESETS[ruleset].bull }}) to force clutch.</template>
-            <template v-else> Tap Clutch, then score {{ clutchScoresText }}. Three misses each drops back to bulls.</template>
+            <template v-else> Tap Clutch, then score {{ clutchScores }}. Three misses each drops back to bulls.</template>
           </span>
           <button v-else-if="needsTiebreak && !tiebreak" class="next-round-btn" @click="startTiebreak">
             Drawn — Start Tie Breaker

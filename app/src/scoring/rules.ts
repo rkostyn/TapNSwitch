@@ -48,6 +48,17 @@ export function rulesetOrDefault(value: string | null | undefined): Ruleset {
   return value != null && Object.prototype.hasOwnProperty.call(RULESETS, value) ? (value as Ruleset) : DEFAULT_RULESET
 }
 
+/** The Ruleset dropdowns' options: Match Settings, the new event form and Settings. */
+export const RULESET_CHOICES: readonly { value: Ruleset; name: string }[] = Object.entries(RULESETS).map(
+  ([value, d]) => ({ value: value as Ruleset, name: d.name }),
+)
+
+/** "7 or 0", "7, 6 or 0": the scores a called Clutch can earn, highest first. */
+export function clutchScoresText(ruleset: Ruleset): string {
+  const scores = [...RULESETS[ruleset].clutchScores].sort((a, b) => b - a).map(String)
+  return scores.length > 1 ? `${scores.slice(0, -1).join(', ')} or ${scores[scores.length - 1]}` : scores.join('')
+}
+
 /** The tag shown on the scoring screen and the Event detail: only a Ruleset other than IATF gets one. */
 export function rulesetTag(value: string | null | undefined): string {
   const ruleset = rulesetOrDefault(value)
@@ -64,7 +75,7 @@ export function maxClutch(ruleset: Ruleset = DEFAULT_RULESET): number {
   return Math.max(...RULESETS[ruleset].clutchScores)
 }
 
-/** A Match's scoring options: Tie breaker, Out of reach, Play all rounds (casual games use the defaults). */
+/** A Match's scoring options: Tie breaker, Out of reach, Play all rounds (Casual Matches use the defaults). */
 export interface MatchOptions {
   /** A match level on rounds goes to big axe; off, the higher total wins (level totals: a tie) */
   tiebreakers: boolean

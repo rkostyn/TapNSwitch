@@ -1,6 +1,6 @@
 <script setup lang="ts">
   import { ref, computed, watch } from 'vue'
-  import { DEFAULT_RULESET, RULESETS, type Ruleset } from '../scoring/rules'
+  import { RULESETS, type Ruleset } from '../scoring/rules'
   import type { ScorePayload } from '../scoring/types'
 
   const props = defineProps<{
@@ -8,8 +8,8 @@
     mirrored?: boolean
     disabled: boolean
     clutchAvailable: boolean
-    /** The Match's Ruleset; IATF when not given. */
-    ruleset?: Ruleset
+    /** The Match's Ruleset */
+    ruleset: Ruleset
   }>()
   const emit = defineEmits<{ score: [payload: ScorePayload] }>()
 
@@ -36,7 +36,7 @@
   const blankButton: ScoreButton = { text: '-', value: 0, color: 'gray', disabled: true }
   const dropButton: ScoreButton = { text: 'Drop', value: 0, color: 'gray', drop: true }
 
-  const description = computed(() => RULESETS[props.ruleset ?? DEFAULT_RULESET])
+  const description = computed(() => RULESETS[props.ruleset])
   // With no Drop beside it, Clutch / Cancel is a wide button across both columns
   const wideClutch = computed(() => !description.value.drop)
 

@@ -106,13 +106,11 @@ export function useMatchScoring(props: ScoringProps, sync: MatchSync) {
   )
 
   // --- Live round and match result ----------------------------------------
-  // The event's scoring options; casual games use the defaults
+  // The Event's scoring options; Casual Matches use the defaults
   const options = computed(() => props.matchContext?.options ?? DEFAULT_MATCH_OPTIONS)
 
   // Over when every axe is thrown, or (Out of Reach) one side can't catch up
-  // The Match's Ruleset: what Out of Reach and the Tie Breaker read
-  const ruleset = computed(() => props.ruleset)
-  const roundComplete = computed(() => isRoundOver(scores1.value, scores2.value, options.value, ruleset.value))
+  const roundComplete = computed(() => isRoundOver(scores1.value, scores2.value, options.value, props.ruleset))
   const throws1 = computed(() => throwCount(scores1.value))
   const throws2 = computed(() => throwCount(scores2.value))
   const player1Disabled = computed(() => throws1.value > throws2.value)
@@ -120,7 +118,7 @@ export function useMatchScoring(props: ScoringProps, sync: MatchSync) {
 
   // Rounds won so far (the live round counts once it is complete)
   const roundWins = computed(() =>
-    countRoundWins(roundsSoFar(completedRounds.value, { scores1: scores1.value, scores2: scores2.value }, options.value, ruleset.value))
+    countRoundWins(roundsSoFar(completedRounds.value, { scores1: scores1.value, scores2: scores2.value }, options.value, props.ruleset))
   )
   // Every configured round is played, even after one player has a majority
   const gameOver = computed(() =>
@@ -128,7 +126,7 @@ export function useMatchScoring(props: ScoringProps, sync: MatchSync) {
   )
 
   const allRoundRows = computed(() =>
-    roundRows(completedRounds.value, { scores1: scores1.value, scores2: scores2.value }, currentRound.value, props.totalRounds, options.value, ruleset.value)
+    roundRows(completedRounds.value, { scores1: scores1.value, scores2: scores2.value }, currentRound.value, props.totalRounds, options.value, props.ruleset)
   )
 
   const playerName = (player: PlayerSide) => (player === 1 ? props.player1Name : props.player2Name)
@@ -137,7 +135,7 @@ export function useMatchScoring(props: ScoringProps, sync: MatchSync) {
   // More rounds; with tie breakers off and rounds level, the higher total
   const overallWinner = computed(() => {
     if (!gameOver.value) return null
-    const rounds = roundsSoFar(completedRounds.value, { scores1: scores1.value, scores2: scores2.value }, options.value, ruleset.value)
+    const rounds = roundsSoFar(completedRounds.value, { scores1: scores1.value, scores2: scores2.value }, options.value, props.ruleset)
     const result = gameOutcome(rounds, options.value)
     return result === 'p1' ? props.player1Name : result === 'p2' ? props.player2Name : 'tie'
   })
@@ -191,7 +189,7 @@ export function useMatchScoring(props: ScoringProps, sync: MatchSync) {
     const sequence = tiebreakSequence(props.totalRounds, tb)
     sync.saveThrow(entry, player, null, sequence)
     saveGhostAnswer(player, { tiebreak: tb }, sequence)
-    if (resolveTiebreakAttempt(tb, ruleset.value) === 'next') {
+    if (resolveTiebreakAttempt(tb, props.ruleset) === 'next') {
       sync.startRoundInBackground(tiebreakSequence(props.totalRounds, tb), TIEBREAK_ROUND_ERROR)
     }
   }

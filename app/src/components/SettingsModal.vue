@@ -1,5 +1,5 @@
 <script setup lang="ts">
-  // The signed-in account's settings: venue name, lane TV timeout, default
+  // The signed-in User's settings: venue name, lane TV timeout, default
   // Ruleset, Checkfront, and its lanes (arenas and their lanes) with each lane's TV link.
   import { onMounted, ref } from 'vue'
   import {
@@ -25,7 +25,7 @@
   } from '../api'
   import { config } from '../config'
   import { setDefaultRuleset } from '../defaultRuleset'
-  import { DEFAULT_RULESET, RULESETS, rulesetOrDefault, type Ruleset } from '../scoring/rules'
+  import { DEFAULT_RULESET, RULESET_CHOICES, rulesetOrDefault, type Ruleset } from '../scoring/rules'
   import { setCookie } from '../cookies'
   import { tvUrl } from '../displayRoute'
   import { setVenueArenas } from '../venue'
@@ -37,8 +37,7 @@
   const userName = ref('')
   const idleMinutes = ref(60)
   // Where a new Event and a new Casual Match start; saved as soon as it's picked
-  const defaultRuleset = ref<Ruleset>(DEFAULT_RULESET)
-  const rulesetChoices = Object.entries(RULESETS).map(([value, d]) => ({ value: value as Ruleset, name: d.name }))
+  const defaultRulesetChoice = ref<Ruleset>(DEFAULT_RULESET)
   const rulesetSaved = ref('')
   const loading = ref(true)
   const busy = ref(false)
@@ -143,7 +142,7 @@
       venueName.value = account.venue_name
       userName.value = account.user_name
       idleMinutes.value = account.tv_idle_minutes
-      defaultRuleset.value = rulesetOrDefault(account.default_ruleset)
+      defaultRulesetChoice.value = rulesetOrDefault(account.default_ruleset)
       setDefaultRuleset(account.default_ruleset)
       showFloor(loaded)
     } catch (e) {
@@ -186,8 +185,8 @@
   function saveDefaultRuleset() {
     rulesetSaved.value = ''
     void run(async () => {
-      const account = await updateAccount({ default_ruleset: defaultRuleset.value })
-      defaultRuleset.value = rulesetOrDefault(account.default_ruleset)
+      const account = await updateAccount({ default_ruleset: defaultRulesetChoice.value })
+      defaultRulesetChoice.value = rulesetOrDefault(account.default_ruleset)
       setDefaultRuleset(account.default_ruleset)
       rulesetSaved.value = 'Saved.'
     }, 'Failed to save the default Ruleset.')
@@ -275,12 +274,12 @@
             <h3 class="section-title">Scoring</h3>
             <label class="modal-label" for="settings-ruleset">Default Ruleset</label>
             <div class="row">
-              <select id="settings-ruleset" class="modal-input ruleset-select" v-model="defaultRuleset" :disabled="busy" @change="saveDefaultRuleset">
-                <option v-for="choice in rulesetChoices" :key="choice.value" :value="choice.value">{{ choice.name }}</option>
+              <select id="settings-ruleset" class="modal-input ruleset-select" v-model="defaultRulesetChoice" :disabled="busy" @change="saveDefaultRuleset">
+                <option v-for="choice in RULESET_CHOICES" :key="choice.value" :value="choice.value">{{ choice.name }}</option>
               </select>
               <span v-if="rulesetSaved" class="saved">{{ rulesetSaved }}</span>
             </div>
-            <p class="hint">New Events and new Casual Matches start on this Ruleset, on every device signed in to this account. Existing Events and Matches keep theirs.</p>
+            <p class="hint">New Events and new Casual Matches start on this Ruleset, on every Client signed in to this User. Existing Events and Matches keep theirs.</p>
           </section>
 
           <section class="section">
