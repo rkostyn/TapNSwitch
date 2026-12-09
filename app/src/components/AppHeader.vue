@@ -3,12 +3,12 @@
   import {
     login,
     getActiveCheckfrontEvents,
-    getCheckfrontStatus,
-    syncCheckfrontBookings,
+    getBookingStatus,
+    syncBookings,
     errorDetail,
     errorStatus,
     type ApiEvent,
-    type CheckfrontStatus,
+    type BookingStatus,
   } from '../api'
   import type { SelectMatchPayload } from '../match'
   import { getCookie, setCookie, deleteCookie } from '../cookies'
@@ -53,7 +53,7 @@
   const selectedGroupId = ref('')
   const groupSearch = ref('')
   const groupsLoading = ref(false)
-  const checkfrontStatus = ref<CheckfrontStatus | null>(null)
+  const checkfrontStatus = ref<BookingStatus | null>(null)
   const syncLoading = ref(false)
   const syncMessage = ref('')
   let groupsPollTimer: ReturnType<typeof setInterval> | null = null
@@ -73,7 +73,7 @@
   async function loadCheckfrontStatus() {
     if (!loggedInUser.value) return
     try {
-      checkfrontStatus.value = await getCheckfrontStatus()
+      checkfrontStatus.value = await getBookingStatus()
     } catch (e) {
       console.error('Failed to load Checkfront status', e)
       checkfrontStatus.value = null
@@ -92,7 +92,7 @@
     syncLoading.value = true
     syncMessage.value = ''
     try {
-      const result = await syncCheckfrontBookings()
+      const result = await syncBookings()
       showSyncMessage(`Synced ${result.synced} · skipped ${result.skipped} · failed ${result.failed}`)
       await loadCheckfrontGroups()
       await loadCheckfrontStatus()
@@ -105,14 +105,15 @@
         }
       }
     } catch (e) {
-      console.error('Checkfront sync failed', e)
+      console.error('Booking sync failed', e)
       const detail = errorDetail(e)
+      const name = checkfrontStatus.value?.system_name || 'Booking'
       if (errorStatus(e) === 503) {
-        showSyncMessage('Checkfront credentials are not configured on the server.')
+        showSyncMessage(`${name} credentials are not configured for this Venue.`)
       } else if (typeof detail === 'string') {
         showSyncMessage(detail)
       } else {
-        showSyncMessage('Checkfront sync failed. Check server logs.')
+        showSyncMessage(`${name} sync failed. Check the API details in Settings.`)
       }
     } finally {
       syncLoading.value = false
@@ -329,7 +330,7 @@
           type="button"
           :disabled="syncLoading"
           @click="syncCheckfront"
-        >{{ syncLoading ? 'Syncing…' : 'Sync' }}</button>
+        >{{ syncLoading ? 'Syncing…' : (checkfrontStatus?.system_name ? `Sync ${checkfrontStatus.system_name}` : 'Sync') }}</button>
         <p v-if="checkfrontStatus?.configured && syncMessage" class="sync-message">{{ syncMessage }}</p>
         <p class="menu-user">{{ loggedInUser }} · {{ shortClientId }}</p>
         <div class="modal-actions">

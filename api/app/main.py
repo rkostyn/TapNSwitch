@@ -26,6 +26,7 @@ from app.routes.admin import AdminLoginRequired, admin_login_redirect
 from app.routes.admin import login_router as admin_login_router
 from app.routes.admin import router as admin_router
 from app.routes.auth import router as auth_router
+from app.routes.booking import router as booking_router
 from app.routes.checkfront import router as checkfront_router
 from app.routes.display import router as display_router
 from app.routes.errors import domain_error_handler
@@ -35,8 +36,8 @@ from app.routes.match import router as match_router
 from app.routes.player import router as player_router
 from app.routes.round import router as round_router
 from app.routes.throw import router as throw_router
-from app.services.checkfront_accounts import pollable_accounts
-from app.services.checkfront_pull import pull_checkfront_bookings
+from app.services.booking_accounts import pollable_accounts
+from app.services.booking_pull import pull_account_bookings
 from app.services.errors import DomainError
 from app.settings import get_settings
 
@@ -67,9 +68,9 @@ async def _checkfront_sync_loop(mongo_client: MongoClient) -> None:
             accounts = []
         for account in accounts:
             try:
-                await pull_checkfront_bookings(EventRepository(mongo_client), account=account)
+                await pull_account_bookings(EventRepository(mongo_client), account)
             except Exception:
-                logger.exception("Background Checkfront sync failed for %s", account.owner)
+                logger.exception("Background booking sync failed for %s", account.owner)
         await asyncio.sleep(interval)
 
 
@@ -199,6 +200,7 @@ app.include_router(match_router)
 app.include_router(event_router)
 app.include_router(player_router)
 app.include_router(checkfront_router)
+app.include_router(booking_router)
 app.include_router(lane_router)
 app.include_router(display_router)
 app.include_router(admin_login_router)

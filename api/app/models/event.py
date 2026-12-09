@@ -108,7 +108,9 @@ class Event(BaseModel):
     # The id of the user (venue account) the event belongs to: whose floor it
     # is on. Only that account can see or change the event.
     owner: Optional[str] = None
-    source: Literal["manual", "checkfront"] = "manual"
+    source: Literal["manual", "checkfront", "tripworks", "booking"] = "manual"
+    # The booking system name staff typed, when the event was imported
+    booking_system: Optional[str] = None
     checkfront_booking_id: Optional[str] = None
     checkfront_booking_code: Optional[str] = None
     checkfront_session_key: Optional[str] = None

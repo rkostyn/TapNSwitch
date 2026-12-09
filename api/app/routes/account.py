@@ -11,13 +11,23 @@ from app.dependencies import (
     rate_limit,
     revoke_user_tokens,
 )
+from app.integrations.booking_feed import BookingFeedError
 from app.integrations.checkfront.client import CheckfrontApiError
+from app.integrations.tripworks.client import TripworksApiError
 from app.models.auth import TokenResponse
-from app.models.floor import AccountUpdate, ArenaCreate, ArenaUpdate, CheckfrontSettings, Floor, PasswordChange
+from app.models.floor import (
+    AccountUpdate,
+    ArenaCreate,
+    ArenaUpdate,
+    BookingSettings,
+    CheckfrontSettings,
+    Floor,
+    PasswordChange,
+)
 from app.models.ruleset import ruleset_or_default
 from app.repositories.user_repository import UserRepository
 from app.routes.auth import TOKEN_TTL_SECONDS
-from app.services import checkfront_accounts, floors
+from app.services import booking_accounts, checkfront_accounts, floors
 from app.services.lane_status import tv_idle_minutes
 
 router = APIRouter(tags=["Account"])
@@ -195,6 +205,63 @@ async def test_checkfront(
     try:
         count = await checkfront_accounts.test_connection(mongo_client, current_user)
     except CheckfrontApiError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    return {"ok": True, "bookings_today": count}
+
+
+# ---------------------------------------------------------------------------
+# The User's booking system (Checkfront, TripWorks, or a name to keep)
+# ---------------------------------------------------------------------------
+
+async def _booking_summary(mongo_client: MongoClient, user_id: str) -> dict:
+    collection = await mongo_client.get_collection(DB_NAME, "users")
+    doc = await collection.find_one({"user_id": user_id}, {"_id": 0, "password_hash": 0})
+    if not doc:
+        raise HTTPException(status_code=404, detail="User not found")
+    return {
+        **booking_accounts.summary(doc),
+        "webhook_path": f"/integrations/checkfront/webhook/{user_id}",
+    }
+
+
+@router.get("/account/booking")
+async def get_booking(
+    current_user: str = Depends(get_current_user),
+    mongo_client: MongoClient = Depends(get_mongo_client),
+):
+    """The User's booking system and API details, without its secrets."""
+    return await _booking_summary(mongo_client, current_user)
+
+
+@router.put("/account/booking")
+async def put_booking(
+    body: BookingSettings,
+    current_user: str = Depends(get_current_user),
+    mongo_client: MongoClient = Depends(get_mongo_client),
+):
+    """Store the system name and credentials. A blank secret keeps the stored one."""
+    created = await booking_accounts.save(mongo_client, current_user, body.model_dump())
+    return {**await _booking_summary(mongo_client, current_user), **created}
+
+
+@router.delete("/account/booking")
+async def delete_booking(
+    current_user: str = Depends(get_current_user),
+    mongo_client: MongoClient = Depends(get_mongo_client),
+):
+    await booking_accounts.clear(mongo_client, current_user)
+    return await _booking_summary(mongo_client, current_user)
+
+
+@router.post("/account/booking/test")
+async def test_booking(
+    current_user: str = Depends(get_current_user),
+    mongo_client: MongoClient = Depends(get_mongo_client),
+):
+    """Try the stored credentials against today's bookings."""
+    try:
+        count = await booking_accounts.test_connection(mongo_client, current_user)
+    except (CheckfrontApiError, TripworksApiError, BookingFeedError) as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
     return {"ok": True, "bookings_today": count}
 

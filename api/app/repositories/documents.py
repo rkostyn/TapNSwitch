@@ -34,10 +34,13 @@ def new_event_document(
     ruleset: Ruleset = DEFAULT_RULESET,
     checkfront: dict | None = None,
     owner: str | None = None,
+    source: str | None = None,
+    booking_system: str | None = None,
     now: datetime | None = None,
 ) -> dict:
     """A new event. ``checkfront`` holds the ``checkfront_*`` fields for an
-    imported booking; its presence makes the event's source ``checkfront``.
+    imported booking; its presence makes the event's source ``checkfront``
+    unless ``source`` names another system (TripWorks uses the same fields).
     The pairing style starts as the event type's default."""
     roster = new_roster(players)
     return {
@@ -50,7 +53,8 @@ def new_event_document(
         "late_players": [],
         "created_by": created_by,
         "owner": owner,
-        "source": "checkfront" if checkfront is not None else "manual",
+        "source": source if source is not None else ("checkfront" if checkfront is not None else "manual"),
+        "booking_system": booking_system,
         **(checkfront or {}),
         "suggested_arena_count": suggested_arena_count,
         "suggested_arena_ids": list(suggested_arena_ids),
