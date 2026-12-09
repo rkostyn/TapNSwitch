@@ -397,7 +397,7 @@
 
 <style scoped>
 .settings {
-  width: min(720px, 94vw);
+  width: clamp(min(720px, 94vw), 80vw, 1440px);
   max-height: 88vh;
   overflow-y: auto;
   display: flex;

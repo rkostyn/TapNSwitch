@@ -419,13 +419,13 @@
 
 <style scoped>
 .modal {
-  width: min(420px, 94vw);
+  width: clamp(min(420px, 94vw), 70vw, 840px);
   max-height: 85vh;
   overflow-y: auto;
 }
 
 .modal.wide {
-  width: min(860px, 94vw);
+  width: clamp(min(860px, 94vw), 90vw, 1720px);
 }
 
 .event-item[role="button"]:focus-visible {

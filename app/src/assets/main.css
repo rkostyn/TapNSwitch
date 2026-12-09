@@ -48,7 +48,7 @@
   background: var(--color-bg-elevated);
   border-radius: var(--radius-lg);
   padding: clamp(20px, 4vw, 32px);
-  width: min(360px, 94vw);
+  width: clamp(min(360px, 94vw), 60vw, 720px);
   max-height: 90vh;
   overflow-y: auto;
   display: flex;
