@@ -13,8 +13,9 @@
   import { readDisplayRoute } from './displayRoute'
   import type { ApiEvent } from './api'
   import type { MatchContext, SelectMatchPayload } from './match'
-  import { DEFAULT_RULESET, RULESETS, rulesetOrDefault, type Ruleset } from './scoring/rules'
+  import { DEFAULT_RULESET, RULESET_CHOICES, rulesetOrDefault, type Ruleset } from './scoring/rules'
   import { defaultRuleset, startOnDefault } from './defaultRuleset'
+  import { matchSettingsRuleset } from './matchSettings'
 
   const displayRoute = readDisplayRoute()
 
@@ -24,9 +25,11 @@
   // The Ruleset of the Match on the scoreboard
   const ruleset = ref<Ruleset>(DEFAULT_RULESET)
   const matchContext = ref<MatchContext | null>(null)
-  // The Ruleset of the Casual Match applied in Match Settings and still on
-  // the scoreboard; null once it's done or an Event's Match replaces it
-  const casualRuleset = ref<Ruleset | null>(null)
+  // The Match on the scoreboard is done: the next one is a new Casual Match
+  const scoreboardDone = ref(false)
+  // Neither applied in Match Settings nor replaced by an Event's Match: the
+  // Casual Match the scoreboard opens on, which takes the User's default
+  let firstCasualMatch = true
   const activeGroup = ref<ApiEvent | null>(null)
 
   const showConfig = ref(true)
@@ -34,20 +37,19 @@
   const configP1 = ref('Player 1')
   const configP2 = ref('Player 2')
   const configRuleset = ref<Ruleset>(DEFAULT_RULESET)
-  const rulesetChoices = Object.entries(RULESETS).map(([value, d]) => ({ value: value as Ruleset, name: d.name }))
 
+  const settingsRuleset = computed(() => matchSettingsRuleset({
+    groupRuleset: activeGroup.value ? rulesetOrDefault(activeGroup.value.ruleset) : null,
+    scoreboardRuleset: ruleset.value,
+    scoreboard: matchContext.value?.eventId ? 'event' : scoreboardDone.value ? 'done' : 'casual',
+  }))
   // With an Event active (a group picked, or one of its Matches on the
   // scoreboard) Match Settings shows the Event's Ruleset and can't change it
-  const eventRuleset = computed<Ruleset | null>(() => {
-    if (activeGroup.value) return rulesetOrDefault(activeGroup.value.ruleset)
-    return matchContext.value?.eventId ? ruleset.value : null
-  })
+  const eventRuleset = computed(() => settingsRuleset.value.setByEvent ? settingsRuleset.value.ruleset : null)
 
-  // Match Settings starts on the Event's Ruleset, else the current Casual
-  // Match's, else (a new Casual Match) the User's default
   function seedConfigRuleset() {
-    const current = eventRuleset.value ?? casualRuleset.value
-    if (current !== null) configRuleset.value = current
+    const shown = settingsRuleset.value.ruleset
+    if (shown !== null) configRuleset.value = shown
     else void startOnDefault(configRuleset)
   }
 
@@ -86,7 +88,8 @@
     player1Name.value = configP1.value || 'Player 1'
     player2Name.value = configP2.value || 'Player 2'
     ruleset.value = nextRuleset
-    casualRuleset.value = nextRuleset
+    scoreboardDone.value = false
+    firstCasualMatch = false
     showConfig.value = false
     nextTick(() => scoreboard.value?.resetGame())
   }
@@ -102,7 +105,8 @@
     player2Name.value = displayPlayer(match.player_2_id, roster)
     totalRounds.value = match.rounds_per_match
     ruleset.value = rulesetOrDefault(match.ruleset)
-    casualRuleset.value = null
+    scoreboardDone.value = false
+    firstCasualMatch = false
     matchContext.value = {
       matchId: match.match_id,
       eventId: match.event_id,
@@ -154,8 +158,10 @@
 
   // The scoreboard opens on a new Casual Match: it starts on the User's default
   async function startFirstCasualMatch() {
+    ruleset.value = defaultRuleset.value
     await startOnDefault(configRuleset)
-    if (showConfig.value && !matchContext.value && casualRuleset.value === null) ruleset.value = defaultRuleset.value
+    // Once Staff are scoring it, the Casual Match keeps the Ruleset it has
+    if (firstCasualMatch && showConfig.value) ruleset.value = defaultRuleset.value
   }
 
   onMounted(() => {
@@ -177,7 +183,7 @@
   function onMatchDone() {
     const eventId = matchContext.value?.eventId ?? null
     matchContext.value = null
-    casualRuleset.value = null
+    scoreboardDone.value = true
     setAppLocation(null)
     if (eventId) {
       openEvents(eventId)
@@ -242,7 +248,7 @@
 
           <label class="modal-label" for="config-ruleset">Ruleset</label>
           <select id="config-ruleset" class="modal-input" v-model="configRuleset" :disabled="eventRuleset !== null" :aria-describedby="eventRuleset !== null ? 'config-ruleset-hint' : undefined">
-            <option v-for="choice in rulesetChoices" :key="choice.value" :value="choice.value">{{ choice.name }}</option>
+            <option v-for="choice in RULESET_CHOICES" :key="choice.value" :value="choice.value">{{ choice.name }}</option>
           </select>
           <p v-if="eventRuleset !== null" id="config-ruleset-hint" class="modal-field-hint">Set by the Event.</p>
 
