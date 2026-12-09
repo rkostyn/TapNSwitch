@@ -13,6 +13,7 @@ import {
   isClutchAvailable,
   DEFAULT_RULES,
   gameOutcome,
+  ghostAnswers,
   isGameOver,
   isPadDisabled,
   isRoundOver,
@@ -27,6 +28,7 @@ import {
   sidesSwapped as sidesSwappedFor,
   throwCount,
   tiebreakSequence,
+  type GhostTurn,
   type PadState,
   type PlayerSide,
   type RoundScores,
@@ -92,8 +94,8 @@ export function useMatchScoring(props: ScoringProps, sync: MatchSync) {
     showTiebreak.value && tiebreak.value ? Math.max(THROWS, tiebreak.value.s1.length) : THROWS
   )
 
-  // Solo (ghost) match: one side is the ghost, which scores 0 on every throw.
-  // It is filled automatically whenever the real player throws, never by hand.
+  // Ghost Match: one side is the Ghost, which scores 0 on every throw, Tie
+  // Breaker throws included. It answers every Player throw, never by hand.
   const ghostSide = computed<PlayerSide | null>(() =>
     props.matchContext?.player1Id === GHOST_PLAYER_ID ? 1
     : props.matchContext?.player2Id === GHOST_PLAYER_ID ? 2
@@ -181,7 +183,9 @@ export function useMatchScoring(props: ScoringProps, sync: MatchSync) {
     if (!tb) return
     const entry: ScoreEntry = { value: payload.points, clutch: !!payload.clutch, drop: !!payload.drop }
     if (!recordTiebreakThrow(tb, player, entry)) return
-    sync.saveThrow(entry, player, null, tiebreakSequence(props.totalRounds, tb))
+    const sequence = tiebreakSequence(props.totalRounds, tb)
+    sync.saveThrow(entry, player, null, sequence)
+    ghostAnswer(player, { tiebreak: tb }, sequence)
     if (resolveTiebreakAttempt(tb) === 'next') {
       sync.startRoundInBackground(tiebreakSequence(props.totalRounds, tb), TIEBREAK_ROUND_ERROR)
     }
@@ -196,19 +200,17 @@ export function useMatchScoring(props: ScoringProps, sync: MatchSync) {
     if (!placed) return
     if (replacing !== null) selected.value = null
     sync.saveThrow(entry, player, placed.previous, displayRound.value)
-    // In a ghost match the opponent doesn't throw — mirror a 0 into the ghost's
-    // matching slot so the round fills and completes normally.
-    if (ghostSide.value !== null && player !== ghostSide.value) fillGhost(placed.index)
+    const round = { scores1: displayScores1.value, scores2: displayScores2.value }
+    ghostAnswer(player, { round, index: placed.index }, displayRound.value)
   }
 
-  function fillGhost(index: number) {
+  // In a Ghost Match the Ghost answers each Player throw with a 0, saved to
+  // the server like any other throw, so the round or attempt can settle.
+  function ghostAnswer(player: PlayerSide, turn: GhostTurn, sequence: number) {
     const g = ghostSide.value
-    if (g === null) return
-    const arr = g === 1 ? displayScores1.value : displayScores2.value
-    if (arr[index] !== null) return
-    const entry: ScoreEntry = { value: 0, clutch: false }
-    arr[index] = entry
-    sync.saveThrow(entry, g, null, displayRound.value)
+    if (g === null || player === g) return
+    const entry = ghostAnswers(g, turn)
+    if (entry) sync.saveThrow(entry, g, null, sequence)
   }
 
   // The score panels do double duty: during a tie breaker they record the

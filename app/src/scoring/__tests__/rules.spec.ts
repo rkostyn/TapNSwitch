@@ -6,6 +6,7 @@ import {
   countRoundWins,
   emptyRound,
   gameOutcome,
+  ghostAnswers,
   isClutchAvailable,
   isGameOver,
   isPadDisabled,
@@ -193,6 +194,58 @@ describe('scoring pads', () => {
     const tb: Tiebreak = { ...newTiebreak(), winner: 1 }
     expect(isPadDisabled(1, { ...base, tiebreak: tb, throws1: 1 })).toBe(true) // back to turn order
     expect(isClutchAvailable(1, { ...base, tiebreak: tb, throws1: 4 })).toBe(true)
+  })
+})
+
+describe('the Ghost answers', () => {
+  it('fills the Ghost\'s 0 into the slot matching the Player\'s throw', () => {
+    const live = round([5, 3, null, null, null], [0, null, null, null, null])
+    expect(ghostAnswers(2, { round: live, index: 1 })).toEqual({ value: 0 })
+    expect(live.scores2).toEqual(s(0, 0, null, null, null))
+    expect(live.scores1).toEqual(s(5, 3, null, null, null))
+  })
+
+  it('answers on either side', () => {
+    const live = round([null, null, null, null, null], [4, null, null, null, null])
+    ghostAnswers(1, { round: live, index: 0 })
+    expect(live.scores1).toEqual(s(0, null, null, null, null))
+  })
+
+  it('leaves a slot the Ghost has already thrown alone', () => {
+    const live = round([2, null, null, null, null], [0, null, null, null, null])
+    expect(ghostAnswers(2, { round: live, index: 0 })).toBeNull()
+    expect(live.scores2).toEqual(s(0, null, null, null, null))
+  })
+
+  it('in a Tie Breaker, records the Ghost\'s 0 in the current attempt', () => {
+    const tb = newTiebreak()
+    recordTiebreakThrow(tb, 1, { value: 3 })
+    expect(ghostAnswers(2, { tiebreak: tb })).toEqual({ value: 0 })
+    expect(tb.s2).toEqual(s(0))
+    expect(ghostAnswers(2, { tiebreak: tb })).toBeNull()
+  })
+
+  it('a Player hit then settles the Tie Breaker for the Player', () => {
+    const tb = newTiebreak()
+    recordTiebreakThrow(tb, 1, { value: 1 })
+    ghostAnswers(2, { tiebreak: tb })
+    expect(resolveTiebreakAttempt(tb)).toBe('decided')
+    expect(tb.winner).toBe(1)
+  })
+
+  it('a Player miss opens a new attempt, still at bulls, and the Ghost answers that one too', () => {
+    const tb = newTiebreak()
+    recordTiebreakThrow(tb, 2, { value: 0 })
+    ghostAnswers(1, { tiebreak: tb })
+    expect(resolveTiebreakAttempt(tb)).toBe('next')
+    expect(tb.phase).toBe('bull')
+    expect(tb.s1).toEqual(s(0, null))
+
+    recordTiebreakThrow(tb, 2, { value: 5 })
+    ghostAnswers(1, { tiebreak: tb })
+    expect(tb.s1).toEqual(s(0, 0))
+    expect(resolveTiebreakAttempt(tb)).toBe('decided')
+    expect(tb.winner).toBe(2)
   })
 })
 

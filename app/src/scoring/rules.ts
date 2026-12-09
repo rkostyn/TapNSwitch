@@ -268,6 +268,27 @@ export function resolveTiebreakAttempt(tb: Tiebreak): 'pending' | 'decided' | 'n
   return 'next'
 }
 
+// --- The Ghost -------------------------------------------------------------------
+// In a Ghost Match the Ghost scores 0 on every throw, Tie Breaker throws
+// included. It never throws by hand: it answers each Player throw.
+
+/** Where the Player just threw: a slot of the round on display, or the Tie Breaker. */
+export type GhostTurn = { round: RoundScores; index: number } | { tiebreak: Tiebreak }
+
+/**
+ * The Ghost answers a Player throw (mutates the round or Tie Breaker): its 0
+ * goes into the matching Round slot, or into the current Tie Breaker attempt.
+ * Returns the Ghost's throw, or null when it has already thrown there.
+ */
+export function ghostAnswers(ghostSide: PlayerSide, turn: GhostTurn): ScoreEntry | null {
+  const entry: ScoreEntry = { value: 0 }
+  if ('tiebreak' in turn) return recordTiebreakThrow(turn.tiebreak, ghostSide, entry) ? entry : null
+  const slots = ghostSide === 1 ? turn.round.scores1 : turn.round.scores2
+  if (slots[turn.index] !== null) return null
+  slots[turn.index] = entry
+  return entry
+}
+
 // --- Scoring pads --------------------------------------------------------------
 
 export interface PadState {
