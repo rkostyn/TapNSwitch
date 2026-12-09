@@ -19,7 +19,7 @@ httpx==0.28.1
 idna==3.13
 Jinja2==3.1.6
 markdown-it-py==4.0.0
-MarkupSafe==3.0.3
+MarkupSafe==3.0.4
 mdurl==0.1.2
 prometheus-fastapi-instrumentator==7.1.0
 prometheus_client==0.24.1
