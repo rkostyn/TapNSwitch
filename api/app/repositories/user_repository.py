@@ -6,6 +6,7 @@ from pymongo.errors import DuplicateKeyError
 
 from app.db.mongo import DB_NAME, MongoClient
 from app.logger import get_logger
+from app.models.ruleset import Ruleset, ruleset_or_default
 from app.models.user import User, UserCreate, UserDelete
 
 logger = get_logger(__name__)
@@ -166,6 +167,11 @@ class UserRepository:
     async def get_user_by_id(self, user_id: str) -> User | None:
         doc = await self.get_user_doc(user_id)
         return _user(doc) if doc else None
+
+    async def default_ruleset(self, user_id: str | None) -> Ruleset:
+        """The Ruleset a new Event or Casual Match of ``user_id`` starts on; IATF when unset."""
+        doc = await self.get_user_doc(user_id) if user_id else None
+        return ruleset_or_default((doc or {}).get("default_ruleset"))
 
     async def get_user_doc_by_name(self, user_name: str) -> dict | None:
         collection = await self._collection()

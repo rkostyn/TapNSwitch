@@ -35,3 +35,8 @@ def throw_error(ruleset: Ruleset, points: int, clutch_called: bool, is_drop: boo
 
 def _listed(scores: tuple[int, ...]) -> str:
     return ", ".join(map(str, scores))
+
+
+def ruleset_or_default(value: object) -> Ruleset:
+    """A stored Ruleset, or IATF when it's missing or unknown."""
+    return value if value in _NAMES else DEFAULT_RULESET  # type: ignore[return-value]

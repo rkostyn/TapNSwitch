@@ -14,6 +14,7 @@ from app.dependencies import (
 from app.integrations.checkfront.client import CheckfrontApiError
 from app.models.auth import TokenResponse
 from app.models.floor import AccountUpdate, ArenaCreate, ArenaUpdate, CheckfrontSettings, Floor, PasswordChange
+from app.models.ruleset import ruleset_or_default
 from app.repositories.user_repository import UserRepository
 from app.routes.auth import TOKEN_TTL_SECONDS
 from app.services import checkfront_accounts, floors
@@ -32,6 +33,7 @@ async def account_settings(mongo_client: MongoClient, user_id: str) -> dict:
         "venue_name": doc.get("venue_name") or "",
         "tv_idle_minutes": await tv_idle_minutes(mongo_client, user_id),
         "is_admin": bool(doc.get("is_admin")),
+        "default_ruleset": ruleset_or_default(doc.get("default_ruleset")),
     }
 
 
@@ -46,6 +48,8 @@ async def update_account(mongo_client: MongoClient, user_id: str, body: AccountU
             unset = ("venue_name",)
     if body.tv_idle_minutes is not None:
         fields["tv_idle_minutes"] = body.tv_idle_minutes
+    if body.default_ruleset is not None:
+        fields["default_ruleset"] = body.default_ruleset
     if fields or unset:
         await repo.update_fields(user_id, fields, unset=unset)
     return await account_settings(mongo_client, user_id)
@@ -65,7 +69,7 @@ async def put_account(
     current_user: str = Depends(get_current_user),
     mongo_client: MongoClient = Depends(get_mongo_client),
 ):
-    """Venue name and lane TV timeout."""
+    """Venue name, lane TV timeout and default Ruleset."""
     return await update_account(mongo_client, current_user, body)
 
 

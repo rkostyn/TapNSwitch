@@ -9,6 +9,8 @@ from typing import Optional
 
 from pydantic import BaseModel, Field
 
+from app.models.ruleset import Ruleset
+
 _HEX = re.compile(r"^#[0-9a-fA-F]{6}$")
 
 
@@ -99,6 +101,8 @@ class AccountUpdate(BaseModel):
     # A lane TV goes back to "waiting for match" after this long without a
     # score; 0 never times out
     tv_idle_minutes: Optional[int] = Field(default=None, ge=0, le=1440)
+    # Where a new Event and a new Casual Match start; existing ones keep theirs
+    default_ruleset: Optional[Ruleset] = None
 
 
 class PasswordChange(BaseModel):
