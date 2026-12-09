@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import type { ApiThrow } from '../../api'
 import {
-  DEFAULT_RULES,
+  DEFAULT_MATCH_OPTIONS,
+  RULESETS,
   THROWS,
   countRoundWins,
   emptyRound,
@@ -408,36 +409,36 @@ describe('scoring options', () => {
   const round = (a: number[], b: number[]) => ({ scores1: slots(...a), scores2: slots(...b) })
 
   it('out of reach: ends a round once the trailing side cannot catch up', () => {
-    const outOfReach = { ...DEFAULT_RULES, outOfReach: true }
+    const outOfReach = { ...DEFAULT_MATCH_OPTIONS, outOfReach: true }
     // 4 axes left for p2: 5 + 5 + 5 + a clutch 7 = 22
     const p2 = slots(1, null, null, null, null)
     expect(maxStillToScore(p2)).toBe(22)
     expect(isOutOfReach(slots(5, 5, 5, 5, 4), p2)).toBe(true)   // 24 v at most 23
     expect(isOutOfReach(slots(5, 5, 5, 5, 3), p2)).toBe(false)  // 23 v 23: still a tie to play for
     expect(isRoundOver(slots(5, 5, 5, 5, 5), slots(0, null, null, null, null), outOfReach)).toBe(true)
-    expect(isRoundOver(slots(5, 5, 5, 5, 5), slots(0, null, null, null, null), DEFAULT_RULES)).toBe(false)
+    expect(isRoundOver(slots(5, 5, 5, 5, 5), slots(0, null, null, null, null), DEFAULT_MATCH_OPTIONS)).toBe(false)
     // Catchable with the clutch: stays open
     expect(isRoundOver(slots(5, 5, 5, 5, 5), slots(3, null, null, null, null), outOfReach)).toBe(false)
   })
 
   it('play all rounds off: a match ends once someone has won most rounds', () => {
-    const shorter = { ...DEFAULT_RULES, playAllRounds: false }
+    const shorter = { ...DEFAULT_MATCH_OPTIONS, playAllRounds: false }
     expect(isGameOver(true, 2, 3, { p1: 2, p2: 0 }, shorter)).toBe(true)
     expect(isGameOver(true, 2, 3, { p1: 1, p2: 1 }, shorter)).toBe(false)
-    expect(isGameOver(true, 2, 3, { p1: 2, p2: 0 }, DEFAULT_RULES)).toBe(false)
-    expect(isGameOver(true, 3, 3, { p1: 1, p2: 1 }, DEFAULT_RULES)).toBe(true)
+    expect(isGameOver(true, 2, 3, { p1: 2, p2: 0 }, DEFAULT_MATCH_OPTIONS)).toBe(false)
+    expect(isGameOver(true, 3, 3, { p1: 1, p2: 1 }, DEFAULT_MATCH_OPTIONS)).toBe(true)
   })
 
   it('tie breakers off: the higher total wins a match level on rounds', () => {
     const rounds = [round([5, 5, 5, 5, 5], [1, 1, 1, 1, 1]), round([1, 1, 1, 1, 1], [3, 3, 3, 3, 3])]
-    expect(gameOutcome(rounds, DEFAULT_RULES)).toBe('tie')                       // big axe decides
-    expect(gameOutcome(rounds, { ...DEFAULT_RULES, tiebreakers: false })).toBe('p1')  // 30 v 20
+    expect(gameOutcome(rounds, DEFAULT_MATCH_OPTIONS)).toBe('tie')                       // big axe decides
+    expect(gameOutcome(rounds, { ...DEFAULT_MATCH_OPTIONS, tiebreakers: false })).toBe('p1')  // 30 v 20
     const level = [round([5, 5, 5, 5, 5], [4, 4, 4, 4, 4]), round([4, 4, 4, 4, 4], [5, 5, 5, 5, 5])]
-    expect(gameOutcome(level, { ...DEFAULT_RULES, tiebreakers: false })).toBe('tie')
+    expect(gameOutcome(level, { ...DEFAULT_MATCH_OPTIONS, tiebreakers: false })).toBe('tie')
   })
 
   it('restores a match that ended early as finished on its last round played', () => {
-    const shorter = { ...DEFAULT_RULES, playAllRounds: false }
+    const shorter = { ...DEFAULT_MATCH_OPTIONS, playAllRounds: false }
     const ids = { 1: 'r1', 2: 'r2' }
     const throws = ['r1', 'r2'].flatMap((roundId, r) => [0, 1, 2, 3, 4].flatMap(i => [
       { throw_id: `${roundId}a${i}`, round_id: roundId, player_id: 'a', points: 5, match_id: 'm', timestamp: `2026-01-0${r + 1}T00:00:0${i}Z` },
@@ -446,6 +447,23 @@ describe('scoring options', () => {
     const restored = restoreMatch(ids, throws as ApiThrow[], 'a', 'b', 3, shorter)
     expect(restored.currentRound).toBe(2)
     expect(restored.completed).toHaveLength(1)
-    expect(restoreMatch(ids, throws as ApiThrow[], 'a', 'b', 3, DEFAULT_RULES).currentRound).toBe(3)
+    expect(restoreMatch(ids, throws as ApiThrow[], 'a', 'b', 3, DEFAULT_MATCH_OPTIONS).currentRound).toBe(3)
+  })
+})
+
+describe('rulesets', () => {
+  const sorted = (values: number[]) => [...values].sort((a, b) => a - b)
+
+  it('IATF: a Throw scores 0, 1, 3 or 5, with a Drop button', () => {
+    expect(sorted(RULESETS.iatf.scores)).toEqual([0, 1, 3, 5])
+    expect(RULESETS.iatf.drop).toBe(true)
+  })
+
+  it('IATF: a called Clutch scores 0 or 7', () => {
+    expect(sorted(RULESETS.iatf.clutchScores)).toEqual([0, 7])
+  })
+
+  it('IATF: the bull is 5', () => {
+    expect(RULESETS.iatf.bull).toBe(5)
   })
 })

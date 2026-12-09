@@ -1,6 +1,6 @@
 <script setup lang="ts">
   import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
-  import UrbanScore from './UrbanScore.vue'
+  import ScorePad from './ScorePad.vue'
   import type { MatchContext } from '../match'
   import { roundTotal, type PlayerSide, type ScorePayload } from '../scoring/rules'
   import { useMatchSync } from '../composables/useMatchSync'
@@ -140,7 +140,7 @@
 
     <div class="app-layout">
       <div class="tab-panel panel-p1" :class="{ active: activeTab === 'p1' }">
-        <UrbanScore :playerName="leftName" :disabled="leftDisabled" :clutchAvailable="leftClutchAvailable" @score="applyScoreLeft" />
+        <ScorePad :playerName="leftName" :disabled="leftDisabled" :clutchAvailable="leftClutchAvailable" @score="applyScoreLeft" />
       </div>
 
       <div class="tab-panel panel-scores">
@@ -252,7 +252,7 @@
       </div>
 
       <div class="tab-panel panel-p2" :class="{ active: activeTab === 'p2' }">
-        <UrbanScore :playerName="rightName" :mirrored="true" :disabled="rightDisabled" :clutchAvailable="rightClutchAvailable" @score="applyScoreRight" />
+        <ScorePad :playerName="rightName" :mirrored="true" :disabled="rightDisabled" :clutchAvailable="rightClutchAvailable" @score="applyScoreRight" />
       </div>
     </div>
 

@@ -81,7 +81,7 @@
       arenaIds: event?.arena_ids ?? [],
       arenaLabel: matchArenaLabel ?? '',
       laneId: match.arena_id ?? null,
-      rules: {
+      options: {
         tiebreakers: event?.tiebreakers ?? true,
         outOfReach: event?.out_of_reach ?? false,
         playAllRounds: event?.play_all_rounds ?? true,

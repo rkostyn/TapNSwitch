@@ -1,5 +1,6 @@
 <script setup lang="ts">
   import { ref, computed, watch } from 'vue'
+  import { DEFAULT_RULESET, RULESETS, type Ruleset } from '../scoring/rules'
   import type { ScorePayload } from '../scoring/types'
 
   const props = defineProps<{
@@ -7,6 +8,8 @@
     mirrored?: boolean
     disabled: boolean
     clutchAvailable: boolean
+    /** The Match's Ruleset; IATF when not given. */
+    ruleset?: Ruleset
   }>()
   const emit = defineEmits<{ score: [payload: ScorePayload] }>()
 
@@ -24,28 +27,36 @@
   }
   type PadButton = ScoreButton | ClutchButton
 
-  // IATF scoring: a regular axe scores 1, 3, 5, or 0 (hit the board outside
-  // the target). A dropped axe also scores 0 but is recorded as a drop. The
-  // Clutch circle switches the grid to clutch scoring.
-  const regularButtons: PadButton[] = [
-    { text: '3', value: 3, color: 'red' },
-    { text: '1', value: 1, color: 'blue' },
-    { text: '0', value: 0, color: 'orange' },
-    { text: '5', value: 5, color: 'purple' },
-    { clutch: true },
-    { text: 'Drop', value: 0, color: 'gray', drop: true },
-  ]
+  /** Each score keeps its colour on every pad. */
+  const SCORE_COLORS: Record<number, string> = { 0: 'orange', 1: 'blue', 3: 'red', 5: 'purple', 7: 'green' }
 
-  // A called clutch scores 7 or 0 (a miss). The unused circles are greyed out;
-  // Drop and Clutch (now Cancel) stay put so they're always where expected.
-  const clutchButtons: PadButton[] = [
-    { text: '0', value: 0, color: 'orange' },
-    { text: '7', value: 7, color: 'green' },
-    { text: '-', value: 0, color: 'gray', disabled: true },
-    { text: '-', value: 0, color: 'gray', disabled: true },
+  const scoreButton = (value: number): ScoreButton => ({ text: String(value), value, color: SCORE_COLORS[value] ?? 'gray' })
+  const blankButton: ScoreButton = { text: '-', value: 0, color: 'gray', disabled: true }
+  const dropButton: ScoreButton = { text: 'Drop', value: 0, color: 'gray', drop: true }
+
+  const description = computed(() => RULESETS[props.ruleset ?? DEFAULT_RULESET])
+
+  // The Ruleset's normal scores (0 means the axe hit the board outside the
+  // target), then the Clutch circle, which switches the grid to Clutch scoring,
+  // and Drop (scores 0, recorded as a drop) when the Ruleset has one.
+  const regularButtons = computed<PadButton[]>(() => [
+    ...description.value.scores.map(scoreButton),
     { clutch: true },
-    { text: 'Drop', value: 0, color: 'gray', drop: true },
-  ]
+    ...(description.value.drop ? [dropButton] : []),
+  ])
+
+  // A called Clutch shows only the Clutch scores; the unused circles are greyed
+  // out, and Drop and Clutch (now Cancel) stay put so they're always where expected.
+  const clutchButtons = computed<PadButton[]>(() => {
+    const { scores, clutchScores, drop } = description.value
+    const blanks = Math.max(0, scores.length - clutchScores.length)
+    return [
+      ...clutchScores.map(scoreButton),
+      ...Array.from({ length: blanks }, () => blankButton),
+      { clutch: true },
+      ...(drop ? [dropButton] : []),
+    ]
+  })
 
   const clutchMode = ref(false)
 
@@ -53,7 +64,7 @@
   // (the side switches, a different cell is selected) fall back to regular.
   watch(() => props.clutchAvailable, (available) => { if (!available) clutchMode.value = false })
 
-  const activeButtons = computed(() => (clutchMode.value ? clutchButtons : regularButtons))
+  const activeButtons = computed(() => (clutchMode.value ? clutchButtons.value : regularButtons.value))
 
   const displayButtons = computed(() => {
     const src = activeButtons.value
@@ -86,7 +97,7 @@
 </script>
 
 <template>
-  <div class="urban-score">
+  <div class="score-pad">
     <div class="grid-container" role="group" :aria-label="`${playerName} scoring pad`">
       <div v-for="(item, idx) in displayButtons" :key="idx" class="grid-child">
         <button
@@ -110,7 +121,7 @@
 </template>
 
 <style scoped>
-.urban-score {
+.score-pad {
   display: flex;
   flex-direction: column;
   align-items: center;
