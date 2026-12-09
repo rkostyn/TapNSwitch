@@ -150,6 +150,8 @@ export interface ApiMatch {
   arena_id?: string | null
   /** Swiss round of a swiss-paired match */
   swiss_round?: number | null
+  /** The Match's Ruleset; missing (older Matches) means IATF. See `rulesetOrDefault`. */
+  ruleset?: string | null
   winner_id: string | null
   timestamp: string
   is_locked: boolean

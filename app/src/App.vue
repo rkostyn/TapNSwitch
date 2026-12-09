@@ -13,12 +13,15 @@
   import { readDisplayRoute } from './displayRoute'
   import type { ApiEvent } from './api'
   import type { MatchContext, SelectMatchPayload } from './match'
+  import { DEFAULT_RULESET, RULESETS, rulesetOrDefault, type Ruleset } from './scoring/rules'
 
   const displayRoute = readDisplayRoute()
 
   const totalRounds = ref(3)
   const player1Name = ref('Player 1')
   const player2Name = ref('Player 2')
+  // The Ruleset of the Match on the scoreboard
+  const ruleset = ref<Ruleset>(DEFAULT_RULESET)
   const matchContext = ref<MatchContext | null>(null)
   const activeGroup = ref<ApiEvent | null>(null)
 
@@ -26,6 +29,8 @@
   const configRounds = ref(3)
   const configP1 = ref('Player 1')
   const configP2 = ref('Player 2')
+  const configRuleset = ref<Ruleset>(DEFAULT_RULESET)
+  const rulesetChoices = Object.entries(RULESETS).map(([value, d]) => ({ value: value as Ruleset, name: d.name }))
 
   const rosterPlayers = computed(() => activeGroup.value?.players ?? [])
   const useRosterPicker = computed(() => rosterPlayers.value.length >= 2)
@@ -48,6 +53,8 @@
     configRounds.value = totalRounds.value
     configP1.value = player1Name.value
     configP2.value = player2Name.value
+    // Starts on the current Match's Ruleset; a change goes through Apply & Reset
+    configRuleset.value = ruleset.value
     showConfig.value = true
   }
 
@@ -57,6 +64,7 @@
     totalRounds.value = configRounds.value
     player1Name.value = configP1.value || 'Player 1'
     player2Name.value = configP2.value || 'Player 2'
+    ruleset.value = configRuleset.value
     showConfig.value = false
     nextTick(() => scoreboard.value?.resetGame())
   }
@@ -71,6 +79,7 @@
     player1Name.value = displayPlayer(match.player_1_id, roster)
     player2Name.value = displayPlayer(match.player_2_id, roster)
     totalRounds.value = match.rounds_per_match
+    ruleset.value = rulesetOrDefault(match.ruleset)
     matchContext.value = {
       matchId: match.match_id,
       eventId: match.event_id,
@@ -165,6 +174,7 @@
         :player2Name="player2Name"
         :totalRounds="totalRounds"
         :matchContext="matchContext"
+        :ruleset="ruleset"
         @requestConfig="openConfig"
         @matchDone="onMatchDone"
       />
@@ -195,6 +205,11 @@
 
           <label class="modal-label" for="config-rounds">Number of Rounds</label>
           <input id="config-rounds" class="modal-input" type="number" v-model.number="configRounds" min="1" max="10" />
+
+          <label class="modal-label" for="config-ruleset">Ruleset</label>
+          <select id="config-ruleset" class="modal-input" v-model="configRuleset">
+            <option v-for="choice in rulesetChoices" :key="choice.value" :value="choice.value">{{ choice.name }}</option>
+          </select>
 
           <p class="modal-warning">Applying settings will reset the current match.</p>
 

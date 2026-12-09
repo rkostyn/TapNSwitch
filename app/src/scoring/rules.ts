@@ -19,9 +19,11 @@ export const MISSED_CLUTCH_LIMIT = 3
 // A Ruleset is the scores a Throw can earn. The scoring pad builds its buttons
 // from the description; Out of Reach and the Tie Breaker read it too.
 
-export type Ruleset = 'iatf'
+export type Ruleset = 'iatf' | 'urban'
 
 export interface RulesetDescription {
+  /** What Staff see: the dropdowns and the tag on the scoring screen. */
+  name: string
   /** The scores a normal Throw can earn, in the order the pad shows them. */
   scores: number[]
   /** The scores a called Clutch can earn, in the order the pad shows them. */
@@ -33,10 +35,17 @@ export interface RulesetDescription {
 }
 
 export const RULESETS: Record<Ruleset, RulesetDescription> = {
-  iatf: { scores: [3, 1, 0, 5], clutchScores: [0, 7], drop: true, bull: 5 },
+  iatf: { name: 'IATF', scores: [3, 1, 0, 5], clutchScores: [0, 7], drop: true, bull: 5 },
+  // A dropped axe is scored as 0: Urban has no Drop button
+  urban: { name: 'Urban', scores: [0, 1, 2, 3, 4, 5], clutchScores: [0, 6, 7], drop: false, bull: 5 },
 }
 
 export const DEFAULT_RULESET: Ruleset = 'iatf'
+
+/** The Ruleset a Match is scored on: IATF when it has none (or one this Client doesn't know). */
+export function rulesetOrDefault(value: string | null | undefined): Ruleset {
+  return value != null && Object.prototype.hasOwnProperty.call(RULESETS, value) ? (value as Ruleset) : DEFAULT_RULESET
+}
 
 /** The most one axe can score under a Ruleset. */
 export function maxAxe(ruleset: Ruleset = DEFAULT_RULESET): number {
@@ -128,9 +137,14 @@ export function countRoundWins(rounds: RoundScores[]): RoundWins {
  * The live round's scores counted alongside the completed rounds, once the
  * live round is complete.
  */
-export function roundsSoFar(completed: RoundScores[], live: RoundScores, options: MatchOptions = DEFAULT_MATCH_OPTIONS): RoundScores[] {
+export function roundsSoFar(
+  completed: RoundScores[],
+  live: RoundScores,
+  options: MatchOptions = DEFAULT_MATCH_OPTIONS,
+  ruleset: Ruleset = DEFAULT_RULESET,
+): RoundScores[] {
   const rounds = [...completed]
-  if (isRoundOver(live.scores1, live.scores2, options)) rounds.push({ scores1: live.scores1, scores2: live.scores2 })
+  if (isRoundOver(live.scores1, live.scores2, options, ruleset)) rounds.push({ scores1: live.scores1, scores2: live.scores2 })
   return rounds
 }
 
@@ -181,6 +195,7 @@ export function roundRows(
   currentRound: number,
   totalRounds: number,
   options: MatchOptions = DEFAULT_MATCH_OPTIONS,
+  ruleset: Ruleset = DEFAULT_RULESET,
 ): RoundRow[] {
   return Array.from({ length: totalRounds }, (_, i) => {
     const round = i + 1
@@ -190,7 +205,7 @@ export function roundRows(
       return { round, t1, t2, status: outcome(t1, t2) }
     } else if (round === currentRound) {
       const t1 = roundTotal(live.scores1), t2 = roundTotal(live.scores2)
-      const done = isRoundOver(live.scores1, live.scores2, options)
+      const done = isRoundOver(live.scores1, live.scores2, options, ruleset)
       return { round, t1, t2, status: done ? outcome(t1, t2) : 'in-progress' }
     }
     return { round, t1: null, t2: null, status: 'pending' }
@@ -383,6 +398,7 @@ export function restoreMatch(
   player2Id: string,
   totalRounds: number,
   options: MatchOptions = DEFAULT_MATCH_OPTIONS,
+  ruleset: Ruleset = DEFAULT_RULESET,
 ): RestoredMatch {
   const bySeq: Record<number, { arr1: Slot[]; arr2: Slot[] }> = {}
   for (const [seq, roundId] of Object.entries(roundIdBySeq)) {
@@ -405,7 +421,7 @@ export function restoreMatch(
   let live: { arr1: Slot[]; arr2: Slot[] } | null = null
   for (let seq = 1; seq <= totalRounds; seq++) {
     const entry = bySeq[seq]
-    const over = !!entry && isRoundOver(entry.arr1, entry.arr2, options)
+    const over = !!entry && isRoundOver(entry.arr1, entry.arr2, options, ruleset)
     // A round after which the match was already decided (Play All Rounds off)
     // stays the live, last round
     const decided = !!entry && over && !options.playAllRounds

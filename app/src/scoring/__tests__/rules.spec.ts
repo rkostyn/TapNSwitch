@@ -3,6 +3,7 @@ import type { ApiThrow } from '../../api'
 import {
   DEFAULT_MATCH_OPTIONS,
   RULESETS,
+  rulesetOrDefault,
   THROWS,
   countRoundWins,
   emptyRound,
@@ -465,5 +466,108 @@ describe('rulesets', () => {
 
   it('IATF: the bull is 5', () => {
     expect(RULESETS.iatf.bull).toBe(5)
+  })
+
+  it('Urban: a Throw scores 0 to 5, with no Drop button', () => {
+    expect(sorted(RULESETS.urban.scores)).toEqual([0, 1, 2, 3, 4, 5])
+    expect(RULESETS.urban.drop).toBe(false)
+  })
+
+  it('Urban: a called Clutch scores 0, 6 or 7', () => {
+    expect(sorted(RULESETS.urban.clutchScores)).toEqual([0, 6, 7])
+  })
+
+  it('Urban: the bull is 5', () => {
+    expect(RULESETS.urban.bull).toBe(5)
+  })
+
+  it('Urban: the pad shows 0 to 5 in reading order, two to a row', () => {
+    expect(RULESETS.urban.scores).toEqual([0, 1, 2, 3, 4, 5])
+  })
+
+  it('each Ruleset has a name for Staff', () => {
+    expect(RULESETS.iatf.name).toBe('IATF')
+    expect(RULESETS.urban.name).toBe('Urban')
+  })
+
+  it('a Match with no Ruleset scores as IATF', () => {
+    expect(rulesetOrDefault(undefined)).toBe('iatf')
+    expect(rulesetOrDefault(null)).toBe('iatf')
+    expect(rulesetOrDefault('urban')).toBe('urban')
+    expect(rulesetOrDefault('iatf')).toBe('iatf')
+  })
+
+  it('an unknown Ruleset from the server scores as IATF', () => {
+    expect(rulesetOrDefault('darts')).toBe('iatf')
+  })
+})
+
+describe('Urban tie breaker', () => {
+  function attempt(tb: Tiebreak, v1: number, v2: number) {
+    recordTiebreakThrow(tb, 1, { value: v1 })
+    recordTiebreakThrow(tb, 2, { value: v2 })
+    return resolveTiebreakAttempt(tb, 'urban')
+  }
+
+  it('both hitting 5 goes up to clutch', () => {
+    const tb = newTiebreak()
+    expect(attempt(tb, 5, 5)).toBe('next')
+    expect(tb.phase).toBe('clutch')
+  })
+
+  it('level 4s stay at bulls', () => {
+    const tb = newTiebreak()
+    expect(attempt(tb, 4, 4)).toBe('next')
+    expect(tb.phase).toBe('bull')
+  })
+
+  it('in the clutch phase a 7 beats a 6', () => {
+    const tb = newTiebreak()
+    attempt(tb, 5, 5)
+    expect(attempt(tb, 6, 7)).toBe('decided')
+    expect(tb.winner).toBe(2)
+  })
+
+  it('both landing a 6 stays at clutch', () => {
+    const tb = newTiebreak()
+    attempt(tb, 5, 5)
+    attempt(tb, 0, 0)
+    expect(attempt(tb, 6, 6)).toBe('next')
+    expect(tb.phase).toBe('clutch')
+    expect(tb.missedClutchRounds).toBe(0)
+  })
+
+  it('three both-missed clutch attempts in a row drop back to bulls', () => {
+    const tb = newTiebreak()
+    attempt(tb, 5, 5)
+    attempt(tb, 0, 0)
+    attempt(tb, 0, 0)
+    expect(tb.phase).toBe('clutch')
+    attempt(tb, 0, 0)
+    expect(tb.phase).toBe('bull')
+  })
+})
+
+describe('Out of Reach under each Ruleset', () => {
+  const outOfReach = { ...DEFAULT_MATCH_OPTIONS, outOfReach: true }
+  const cases: Array<[(number | null)[], (number | null)[]]> = [
+    [[5, 5, 5, 5, 4], [1, null, null, null, null]],
+    [[5, 5, 5, 5, 3], [1, null, null, null, null]],
+    [[5, 5, 5, 5, 5], [0, null, null, null, null]],
+    [[5, 5, 5, 5, 5], [3, null, null, null, null]],
+    [[4, 4, 4, 4, null], [0, 0, 0, null, null]],
+    [[2, 2, null, null, null], [0, 0, null, null, null]],
+  ]
+
+  it('gives the same results under IATF and Urban', () => {
+    for (const [a, b] of cases) {
+      const iatf = isRoundOver(s(...a), s(...b), outOfReach, 'iatf')
+      expect(isRoundOver(s(...a), s(...b), outOfReach, 'urban')).toBe(iatf)
+      expect(maxStillToScore(s(...b), 'urban')).toBe(maxStillToScore(s(...b), 'iatf'))
+    }
+  })
+
+  it('a side with 4 axes left can still add 22 under Urban', () => {
+    expect(maxStillToScore(s(1, null, null, null, null), 'urban')).toBe(22)
   })
 })

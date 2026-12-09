@@ -123,6 +123,17 @@ A Tie Breaker is a single throw for each side. If both sides get a bull, they ca
 In a Tie Breaker, if three clutches in a row are missed Players must go back down to hit bulls.  If they both hit their bulls they can go up for clutch again.
 In a Tie Breaker, this can use the same buttons.  It should also prevent the match from being finished.
 
+Every Match is scored on a Ruleset: **IATF** (the default) or **Urban**. A Match stored without one scores as IATF.
+  - The scoring pad shows the buttons for the Match's Ruleset.
+  - IATF pad: 0, 1, 3, 5, Drop and Clutch. Tapping Clutch offers only 0 and 7.
+  - Urban pad: 0, 1, 2, 3, 4, 5 in two columns, three rows, with a wide Clutch button across both columns below. There is no Drop button; a dropped axe is scored as 0. Tapping Clutch lights up only 0, 6 and 7, greys out the other cells, and the wide button becomes Cancel.
+  - Under both Rulesets, Clutch is only available on a Player's last axe of a Round, or in the Tie Breaker's clutch phase.
+  - A score keeps its colour under both Rulesets; 2, 4 and 6 have colours of their own.
+  - The scoring screen shows a small "Urban" tag when the Match isn't IATF.
+  - Tie Breaker under Urban: both Players hitting 5 (the bull) go up to clutch; the higher throw wins, so 7 beats 6; three clutch attempts in a row where both miss go back to bulls.
+  - Out of reach gives the same results under both Rulesets.
+  - A Casual Match picks its Ruleset in Match Settings. The dropdown starts on the current Match's Ruleset; a change goes through Apply & Reset, so a Match never mixes scores from two Rulesets.
+
 ## Tournament
 
 A tournament is an Event Type, chosen when the event is created (and changeable until matches are generated). It runs in the same app as everyday play.

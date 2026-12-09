@@ -28,13 +28,17 @@
   type PadButton = ScoreButton | ClutchButton
 
   /** Each score keeps its colour on every pad. */
-  const SCORE_COLORS: Record<number, string> = { 0: 'orange', 1: 'blue', 3: 'red', 5: 'purple', 7: 'green' }
+  const SCORE_COLORS: Record<number, string> = {
+    0: 'orange', 1: 'blue', 2: 'pink', 3: 'red', 4: 'cyan', 5: 'purple', 6: 'brown', 7: 'green',
+  }
 
   const scoreButton = (value: number): ScoreButton => ({ text: String(value), value, color: SCORE_COLORS[value] ?? 'gray' })
   const blankButton: ScoreButton = { text: '-', value: 0, color: 'gray', disabled: true }
   const dropButton: ScoreButton = { text: 'Drop', value: 0, color: 'gray', drop: true }
 
   const description = computed(() => RULESETS[props.ruleset ?? DEFAULT_RULESET])
+  // With no Drop beside it, Clutch / Cancel is a wide button across both columns
+  const wideClutch = computed(() => !description.value.drop)
 
   // The Ruleset's normal scores (0 means the axe hit the board outside the
   // target), then the Clutch circle, which switches the grid to Clutch scoring,
@@ -99,11 +103,10 @@
 <template>
   <div class="score-pad">
     <div class="grid-container" role="group" :aria-label="`${playerName} scoring pad`">
-      <div v-for="(item, idx) in displayButtons" :key="idx" class="grid-child">
+      <div v-for="(item, idx) in displayButtons" :key="idx" class="grid-child" :class="{ wide: item.clutch && wideClutch }">
         <button
           v-if="item.clutch"
-          class="button-circle"
-          :class="clutchMode ? 'color-red' : 'color-teal'"
+          :class="[wideClutch ? 'button-wide' : 'button-circle', clutchMode ? 'color-red' : 'color-teal']"
           :disabled="props.disabled || !props.clutchAvailable"
           @click="toggleClutch"
         >{{ clutchMode ? 'Cancel' : 'Clutch' }}</button>
@@ -140,7 +143,12 @@
   justify-content: center;
 }
 
-.button-circle {
+.grid-child.wide {
+  grid-column: 1 / -1;
+}
+
+.button-circle,
+.button-wide {
   display: flex;
   justify-content: center;
   align-items: center;
@@ -156,14 +164,22 @@
   cursor: pointer;
 }
 
+.button-wide {
+  width: 100%;
+  height: clamp(64px, 16vw, 84px);
+  border-radius: 999px;
+}
+
 @media (prefers-reduced-motion: no-preference) {
-  .button-circle:active {
+  .button-circle:active,
+  .button-wide:active {
     transition: 0.3s;
     transform: scale(1.08);
   }
 }
 
-.button-circle:disabled {
+.button-circle:disabled,
+.button-wide:disabled {
   opacity: 0.6;
   cursor: not-allowed;
 }
@@ -174,5 +190,8 @@
 .color-orange { background: #f59e0b; }
 .color-green  { background: #059669; }
 .color-gray   { background: #6b7280; }
+.color-pink   { background: #db2777; }
+.color-cyan   { background: #0891b2; }
+.color-brown  { background: #92400e; }
 .color-teal   { background: #047857; }
 </style>
