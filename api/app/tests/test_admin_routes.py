@@ -588,6 +588,17 @@ def test_admin_create_throw_json_success(client, auth_token):
     assert "throw_id" in response.json()
 
 
+def test_admin_create_throw_rejects_a_score_invalid_for_the_ruleset(client, auth_token):
+    match_id, round_id = _make_match_and_round(client, auth_token)
+    response = client.post(
+        "/admin/create/throw",
+        json={"match_id": match_id, "round_id": round_id, "player_id": "p1", "points": 2},
+        cookies=admin_cookies(),
+    )
+    assert response.status_code == 422
+    assert "IATF" in response.json()["detail"]
+
+
 # ---------------------------------------------------------------------------
 # POST /admin/create/player  (JSON API)
 # ---------------------------------------------------------------------------

@@ -138,6 +138,7 @@ Every Match is scored on a Ruleset: **IATF** (the default) or **Urban**. A Match
   - Tie Breaker under Urban: both Players hitting 5 (the bull) go up to clutch; the higher throw wins, so 7 beats 6; three clutch attempts in a row where both miss go back to bulls.
   - Out of reach gives the same results under both Rulesets.
   - A Casual Match picks its Ruleset in Match Settings. The dropdown starts on the current Match's Ruleset; a change goes through Apply & Reset, so a Match never mixes scores from two Rulesets.
+  - The API rejects a Throw whose points aren't valid for its Match's Ruleset: a normal score unless a Clutch was called, a Clutch score if one was. A Drop scores 0 and only exists under IATF. Edits to a finished Match's Throws are checked the same way.
 
 ## Tournament
 
