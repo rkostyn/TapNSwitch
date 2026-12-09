@@ -29,11 +29,11 @@ async def test_mock_events_are_made_and_replaced_on_each_start(monkeypatch):
     events = await mongo.get_collection(DB_NAME, "events")
     await events.insert_one({"event_id": "real", "owner": "admin-id", "players": ["Keep", "Me"], "timestamp": "x"})
 
-    assert await seed_dev_events(mongo, random.Random(1)) == 4
+    assert await seed_dev_events(mongo, random.Random(1)) == 6
     first = {d["event_id"] for d in events._docs if d.get(SEED_FIELD)}
-    assert await seed_dev_events(mongo, random.Random(2)) == 4
+    assert await seed_dev_events(mongo, random.Random(2)) == 6
     second = [d for d in events._docs if d.get(SEED_FIELD)]
-    assert len(second) == 4 and first.isdisjoint(d["event_id"] for d in second)
+    assert len(second) == 6 and first.isdisjoint(d["event_id"] for d in second)
     assert any(d["event_id"] == "real" for d in events._docs)  # other events untouched
 
     by_name = {d["event_name"]: d for d in second}
@@ -51,7 +51,18 @@ async def test_mock_events_are_made_and_replaced_on_each_start(monkeypatch):
     repo = MatchRepository(mongo)
     assert len(await repo.get_matches_by_event(small["event_id"])) == 3      # round robin, all at once
     assert len(await repo.get_matches_by_event(league["event_id"])) == 13    # swiss round 1: 12 + a bye
-    assert len(MOCK_EVENTS) == 4
+    assert len(MOCK_EVENTS) == 6
+
+    # Two Urban events, so the Urban pad has data to score; the rest stay IATF
+    party, urban_cup = by_name["Mock Urban Party"], by_name["Mock Urban Cup"]
+    assert party["ruleset"] == urban_cup["ruleset"] == "urban"
+    assert all(d["ruleset"] == "iatf" for d in (small, big, mini, league))
+    assert (len(party["players"]), party["pairing_style"]) == (4, "round_robin")
+    assert (len(urban_cup["players"]), urban_cup["pairing_style"], urban_cup["bracket_size"]) == (7, "swiss", 4)
+    cup_matches = await repo.get_matches_by_event(urban_cup["event_id"])
+    assert len(cup_matches) == 4                                              # swiss round 1: 3 + a Ghost Match
+    assert all(m.ruleset == "urban" for m in cup_matches)
+    assert all(m.ruleset == "urban" for m in await repo.get_matches_by_event(party["event_id"]))
 
 
 async def test_no_admin_no_mock_events(monkeypatch):
