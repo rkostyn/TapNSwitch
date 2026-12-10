@@ -8,7 +8,7 @@ from app.models.throw import ThrowsGet
 from app.repositories.event_repository import EventRepository
 from app.repositories.match_repository import MatchRepository
 from app.repositories.throw_repository import ThrowRepository
-from app.routes.guards import event_guard, match_guard
+from app.routes.guards import event_guard, held_match_guard, match_guard
 from app.services import cascade
 from app.services.access import owned_event
 from app.services.event_stages import get_open_event
@@ -72,7 +72,7 @@ async def delete_match(
         raise HTTPException(status_code=404, detail="Match not found")
 
 
-@router.post("/{match_id}/finish", response_model=Match, dependencies=[Depends(match_guard)])
+@router.post("/{match_id}/finish", response_model=Match, dependencies=[Depends(held_match_guard)])
 async def finish_match(
     match_id: str,
     current_user: str = Depends(get_current_user),
