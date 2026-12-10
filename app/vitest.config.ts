@@ -1,15 +1,39 @@
 import { fileURLToPath, URL } from 'node:url'
+import vue from '@vitejs/plugin-vue'
 import { defineConfig } from 'vitest/config'
 
-// Unit tests for plain TypeScript logic (no DOM, no components).
+// Two kinds of test:
+// - unit: plain TypeScript logic, in node.
+// - dom: components and composables, in jsdom, mounted with @vue/test-utils.
+//   Fake the server with src/__tests__/fakeScoringApi.ts.
+const DOM_TESTS = ['src/components/__tests__/**/*.spec.ts', 'src/composables/__tests__/**/*.spec.ts']
+
 export default defineConfig({
+  plugins: [vue()],
   resolve: {
     alias: {
       '@': fileURLToPath(new URL('./src', import.meta.url)),
     },
   },
   test: {
-    include: ['src/**/__tests__/**/*.spec.ts'],
-    environment: 'node',
+    projects: [
+      {
+        extends: true,
+        test: {
+          name: 'unit',
+          include: ['src/**/__tests__/**/*.spec.ts'],
+          exclude: DOM_TESTS,
+          environment: 'node',
+        },
+      },
+      {
+        extends: true,
+        test: {
+          name: 'dom',
+          include: DOM_TESTS,
+          environment: 'jsdom',
+        },
+      },
+    ],
   },
 })
