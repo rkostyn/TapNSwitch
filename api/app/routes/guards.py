@@ -1,7 +1,9 @@
 """FastAPI dependencies that load a path's event, match, round or throw only
 if it belongs to the signed-in User (``app.services.access``). The
 ``held_*`` guards also refuse a Client while another Client holds the Match's
-Lock: every route that changes a Match, its Rounds or its Throws uses one."""
+Lock, and a change to a finished Match's Rounds or Throws by a Client not
+holding its Lock: every route that changes a Match, its Rounds or its Throws
+uses one."""
 from fastapi import Depends, Header
 
 from app.db.mongo import MongoClient
@@ -9,9 +11,8 @@ from app.dependencies import get_current_user, get_mongo_client
 from app.models.match import Match
 from app.models.round import Round
 from app.models.throw import Throw
-from app.repositories.match_repository import MatchRepository
 from app.services import access
-from app.services.match_guards import require_lock_holder
+from app.services.match_guards import require_lock_holder, require_score_writer
 
 
 async def event_guard(
@@ -64,27 +65,26 @@ async def held_match_guard(
 
 
 async def held_round_guard(
-    round_: Round = Depends(round_guard),
+    round_id: str,
+    current_user: str = Depends(get_current_user),
     holder: str = Depends(lock_holder),
     mongo_client: MongoClient = Depends(get_mongo_client),
 ) -> Round:
-    """``round_guard``, and no other Client holds its Match's Lock (423)."""
-    await _require_lock_holder_of(mongo_client, round_.match_id, holder)
+    """``round_guard``, and the caller may change its Match's scores
+    (``require_score_writer``, 423)."""
+    round_, match = await access.owned_round_and_match(mongo_client, round_id, current_user)
+    require_score_writer(match, holder)
     return round_
 
 
 async def held_throw_guard(
-    throw: Throw = Depends(throw_guard),
+    throw_id: str,
+    current_user: str = Depends(get_current_user),
     holder: str = Depends(lock_holder),
     mongo_client: MongoClient = Depends(get_mongo_client),
 ) -> Throw:
-    """``throw_guard``, and no other Client holds its Match's Lock (423)."""
-    await _require_lock_holder_of(mongo_client, throw.match_id, holder)
+    """``throw_guard``, and the caller may change its Match's scores
+    (``require_score_writer``, 423)."""
+    throw, match = await access.owned_throw_and_match(mongo_client, throw_id, current_user)
+    require_score_writer(match, holder)
     return throw
-
-
-async def _require_lock_holder_of(mongo_client: MongoClient, match_id: str, holder: str) -> None:
-    # The owned_* check above already proved the Match exists
-    match = await MatchRepository(mongo_client).get_match(match_id)
-    if match:
-        require_lock_holder(match, holder)

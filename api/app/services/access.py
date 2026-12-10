@@ -37,22 +37,30 @@ async def owned_match(mongo_client: MongoClient, match_id: str, user: str) -> Ma
 
 
 async def owned_round(mongo_client: MongoClient, round_id: str, user: str) -> Round:
+    return (await owned_round_and_match(mongo_client, round_id, user))[0]
+
+
+async def owned_round_and_match(mongo_client: MongoClient, round_id: str, user: str) -> tuple[Round, Match]:
+    """``owned_round``, with the Match it belongs to."""
     round_ = await RoundRepository(mongo_client).get_round(round_id)
     if not round_:
         raise NotFoundError("Round not found")
     try:
-        await owned_match(mongo_client, round_.match_id, user)
+        return round_, await owned_match(mongo_client, round_.match_id, user)
     except NotFoundError:
         raise NotFoundError("Round not found") from None
-    return round_
 
 
 async def owned_throw(mongo_client: MongoClient, throw_id: str, user: str) -> Throw:
+    return (await owned_throw_and_match(mongo_client, throw_id, user))[0]
+
+
+async def owned_throw_and_match(mongo_client: MongoClient, throw_id: str, user: str) -> tuple[Throw, Match]:
+    """``owned_throw``, with the Match it belongs to."""
     throw = await ThrowRepository(mongo_client).get_throw_by_id(ThrowGet(throw_id=throw_id))
     if not throw:
         raise NotFoundError("Throw not found")
     try:
-        await owned_match(mongo_client, throw.match_id, user)
+        return throw, await owned_match(mongo_client, throw.match_id, user)
     except NotFoundError:
         raise NotFoundError("Throw not found") from None
-    return throw

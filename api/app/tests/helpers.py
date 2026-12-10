@@ -71,6 +71,13 @@ def play(client, token, match, player, rounds, tie_breaker=()):
     assert finished.status_code == 200, finished.text
 
 
+def open_match(client, token, match_id):
+    """Take the Match's Lock, as the app does when Staff open a Match, which a
+    finished Match needs before its scores can be edited."""
+    response = client.post(f"/match/{match_id}/lock", headers=headers(token))
+    assert response.status_code == 200, response.text
+
+
 def win(client, token, match, winner):
     """One Round in which ``winner`` outscores the opponent, then finish."""
     play(client, token, match, winner, [(5, 1)])

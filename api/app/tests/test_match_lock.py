@@ -105,3 +105,56 @@ def test_take_over_moves_the_right_to_change_the_match(client, auth_token):
     assert taken.status_code == 200
     assert client.delete(f"/throw/{throw_id}", headers=as_client(auth_token, "ipad-one")).status_code == 423
     assert client.delete(f"/throw/{throw_id}", headers=as_client(auth_token, "ipad-two")).status_code == 204
+
+
+# --- A finished Match changes only under its Lock -------------------------------
+
+def released_finished_match(client, token):
+    """A finished Match no Client holds, and one of its Throws: (match_id, throw)."""
+    match_id = finished_match(client, token)
+    throws = client.get("/throw/search", params={"match_id": match_id}, headers=as_client(token, "ipad-one")).json()
+    assert client.post(f"/match/{match_id}/unlock", headers=as_client(token, "ipad-one")).status_code == 200
+    return match_id, throws[0]
+
+
+def test_a_retried_submit_into_a_finished_match_needs_its_lock(client, auth_token):
+    match_id, throw = released_finished_match(client, auth_token)
+    body = {k: throw[k] for k in ("throw_id", "player_id", "round_id", "match_id", "points")}
+
+    refused = client.post("/throw/submit", json=body, headers=as_client(auth_token, "ipad-one"))
+    assert refused.status_code == 423
+    lock(client, auth_token, match_id)
+    allowed = client.post("/throw/submit", json=body, headers=as_client(auth_token, "ipad-one"))
+    assert allowed.status_code == 200
+
+
+def test_editing_a_throw_of_a_finished_match_needs_its_lock(client, auth_token):
+    match_id, throw = released_finished_match(client, auth_token)
+    url = f"/throw/{throw['throw_id']}"
+
+    assert client.put(url, json={"points": 5}, headers=as_client(auth_token, "ipad-one")).status_code == 423
+    lock(client, auth_token, match_id)
+    assert client.put(url, json={"points": 5}, headers=as_client(auth_token, "ipad-one")).status_code == 200
+
+
+def test_deleting_a_throw_or_round_of_a_finished_match_needs_its_lock(client, auth_token):
+    match_id, throw = released_finished_match(client, auth_token)
+
+    assert client.delete(f"/throw/{throw['throw_id']}", headers=as_client(auth_token, "ipad-one")).status_code == 423
+    assert client.delete(f"/round/{throw['round_id']}", headers=as_client(auth_token, "ipad-one")).status_code == 423
+    lock(client, auth_token, match_id)
+    assert client.delete(f"/throw/{throw['throw_id']}", headers=as_client(auth_token, "ipad-one")).status_code == 204
+
+
+def test_a_stale_save_from_a_client_that_lost_the_match_never_lands(client, auth_token):
+    # ipad-one's edit is still queued when ipad-two takes the Match over,
+    # finishes with it and lets it go
+    match_id, throw = released_finished_match(client, auth_token)
+    lock(client, auth_token, match_id, client_id="ipad-two")
+    client.post(f"/match/{match_id}/unlock", headers=as_client(auth_token, "ipad-two"))
+
+    stale = client.put(f"/throw/{throw['throw_id']}", json={"points": 0}, headers=as_client(auth_token, "ipad-one"))
+
+    assert stale.status_code == 423
+    stored = client.get(f"/throw/{throw['throw_id']}", headers=as_client(auth_token, "ipad-two")).json()
+    assert stored["points"] == throw["points"]
