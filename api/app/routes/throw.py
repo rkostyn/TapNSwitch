@@ -1,7 +1,7 @@
 import uuid
 from datetime import UTC, datetime
 
-from fastapi import APIRouter, Body, Depends, Header, HTTPException
+from fastapi import APIRouter, Body, Depends, HTTPException
 
 from app.db.mongo import MongoClient
 from app.dependencies import get_current_user, get_mongo_client, rate_limit
@@ -30,10 +30,9 @@ async def submit_throw(
     body: ThrowSubmit = Body(...),
     current_user: str = Depends(get_current_user),
     mongo_client: MongoClient = Depends(get_mongo_client),
-    x_client_id: str | None = Header(default=None, alias="X-Client-ID", max_length=64),
+    holder: str = Depends(lock_holder),
 ):
     logger.info("Throw submission for player: %s", body.player_id)
-    holder = x_client_id or current_user
     owned = await owned_match(mongo_client, body.match_id, current_user)
     # A throw belongs to its match's event, whatever the client sent
     body.event_id = owned.event_id

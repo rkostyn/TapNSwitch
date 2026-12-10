@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, Header, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 
 from app.db.mongo import MongoClient
 from app.dependencies import get_current_user, get_mongo_client, rate_limit
@@ -141,13 +141,11 @@ async def update_match_rounds(
 async def lock_match(
     match_id: str,
     force: bool = False,
-    current_user: str = Depends(get_current_user),
     mongo_client: MongoClient = Depends(get_mongo_client),
-    x_client_id: str | None = Header(default=None, alias="X-Client-ID", max_length=64),
+    holder: str = Depends(lock_holder),
 ):
-    # Matches are locked per device (client id) so two iPads sharing a coach
-    # login still conflict; username is the fallback for clients without an id.
-    holder = x_client_id or current_user
+    # Matches are locked per Client (``lock_holder``) so two iPads sharing a
+    # venue login still conflict.
     repo = MatchRepository(mongo_client)
     existing = await get_match_or_404(repo, match_id)
     if existing.is_locked and existing.locked_by == holder:
@@ -168,11 +166,9 @@ async def lock_match(
 @router.post("/{match_id}/unlock", response_model=Match, dependencies=[Depends(match_guard)])
 async def unlock_match(
     match_id: str,
-    current_user: str = Depends(get_current_user),
     mongo_client: MongoClient = Depends(get_mongo_client),
-    x_client_id: str | None = Header(default=None, alias="X-Client-ID", max_length=64),
+    holder: str = Depends(lock_holder),
 ):
-    holder = x_client_id or current_user
     repo = MatchRepository(mongo_client)
     await get_match_or_404(repo, match_id)
     result = await repo.unlock_match(match_id, holder)

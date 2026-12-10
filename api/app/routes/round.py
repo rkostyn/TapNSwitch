@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, Header, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 
 from app.db.mongo import MongoClient
 from app.dependencies import get_current_user, get_mongo_client, rate_limit
@@ -6,7 +6,7 @@ from app.logger import get_logger
 from app.models.round import Round, RoundCreate
 from app.repositories.match_repository import MatchRepository
 from app.repositories.round_repository import RoundRepository
-from app.routes.guards import held_round_guard, match_guard, round_guard
+from app.routes.guards import held_round_guard, lock_holder, match_guard, round_guard
 from app.services.access import owned_match
 from app.services.errors import InvalidError
 from app.services.match_guards import load_scorable_match
@@ -22,10 +22,9 @@ async def create_round(
     body: RoundCreate,
     current_user: str = Depends(get_current_user),
     mongo_client: MongoClient = Depends(get_mongo_client),
-    x_client_id: str | None = Header(default=None, alias="X-Client-ID", max_length=64),
+    holder: str = Depends(lock_holder),
 ):
     logger.info("Creating round for match %s", body.match_id)
-    holder = x_client_id or current_user
     await owned_match(mongo_client, body.match_id, current_user)
     match = await load_scorable_match(mongo_client, body.match_id, holder, allow_finished=False)
     if body.sequence > match.rounds_per_match:
