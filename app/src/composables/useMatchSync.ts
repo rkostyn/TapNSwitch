@@ -1,4 +1,4 @@
-// Server sync for the match on the scoreboard. Each placed score gets a
+// Server sync for the Match on the scoring screen. Each placed score gets a
 // client-minted throw_id and goes to the persisted outbox (throwOutbox), which
 // creates its Round if needed and delivers it, retrying until the server has
 // it; an edit is one replace of that Throw. An event match is rebuilt from the

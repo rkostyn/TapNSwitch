@@ -79,7 +79,7 @@ export function createThrowOutbox() {
     problems.value = next
   }
 
-  /** Queue a save and start sending it. */
+  /** Add a save and start sending it. */
   function enqueue(entry: OutboxEntry) {
     setEntries([...entries.value, entry])
     void drain(entry.matchId)
@@ -241,5 +241,5 @@ export function createThrowOutbox() {
   return { enqueue, pending, isUnsaved, problem, roundFor, rememberRounds, resume, overlay, reload }
 }
 
-/** The outbox this device uses. */
+/** The outbox this Client uses. */
 export const throwOutbox = createThrowOutbox()
