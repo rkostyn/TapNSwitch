@@ -1,47 +1,16 @@
 """Users as venue accounts: their own floor, events, Checkfront and lane TVs,
 plus the admin controls for them."""
 import asyncio
-import base64
 import json
 import uuid
-from datetime import UTC, datetime
 
-import bcrypt
 import pytest
-from cryptography.fernet import Fernet
 
 from app.db.mongo import DB_NAME
 from app.tests.conftest import _fake_mongo, _fake_redis
+from app.tests.helpers import SECRETS_KEY, account_headers, login, new_account
 from app.tests.test_admin_routes import admin_cookies
 from app.tests.test_checkfront_integration import SAMPLE_BOOKING
-
-SECRETS_KEY = Fernet.generate_key().decode()
-
-
-def _new_account(prefix: str, password: str = "venuepassword") -> dict:
-    """A fresh user (venue account) with its own name, so tests never share a floor."""
-    name = f"{prefix}-{uuid.uuid4().hex[:8]}"
-    doc = {
-        "user_id": str(uuid.uuid4()),
-        "user_name": name,
-        "email": f"{name}@example.com",
-        "password_hash": bcrypt.hashpw(password.encode(), bcrypt.gensalt(4)).decode(),
-        "created_at": datetime.now(UTC),
-        "is_admin": False,
-    }
-    _fake_mongo._get_or_create(DB_NAME, "users")._docs.append(doc)
-    return {"user_id": doc["user_id"], "name": name, "password": password}
-
-
-def _login(client, account, password=None):
-    raw = f"{account['name']}:{password or account['password']}".encode()
-    return client.post("/auth/login", json={"credentials": base64.b64encode(raw).decode()})
-
-
-def _headers(client, account):
-    response = _login(client, account)
-    assert response.status_code == 200, response.text
-    return {"Authorization": f"Bearer {response.json()['access_token']}"}
 
 
 def _event(client, headers, players=("Ann", "Ben", "Cal", "Dee"), **extra):
@@ -68,8 +37,8 @@ def secrets_key(monkeypatch):
 # ---------------------------------------------------------------------------
 
 def test_each_account_sees_only_its_own_events_and_floor(client):
-    baltimore, durham = _new_account("baltimore"), _new_account("durham")
-    b, d = _headers(client, baltimore), _headers(client, durham)
+    baltimore, durham = new_account("baltimore"), new_account("durham")
+    b, d = account_headers(client, baltimore), account_headers(client, durham)
     event = _event(client, b)
 
     assert event["owner"] == baltimore["user_id"]
@@ -91,41 +60,41 @@ def test_each_account_sees_only_its_own_events_and_floor(client):
 # ---------------------------------------------------------------------------
 
 def test_admin_sets_password_and_old_sessions_end(client):
-    account = _new_account("pw")
-    headers = _headers(client, account)
+    account = new_account("pw")
+    headers = account_headers(client, account)
     response = client.post(f"/admin/users/{account['user_id']}/password",
                            json={"password": "a-new-password"}, cookies=admin_cookies())
     assert response.status_code == 200
-    assert _login(client, account).status_code == 401
-    assert _login(client, account, "a-new-password").status_code == 200
+    assert login(client, account).status_code == 401
+    assert login(client, account, "a-new-password").status_code == 200
     assert client.get("/auth/user", headers=headers).status_code == 401
 
 
 def test_password_must_be_long_enough(client):
-    account = _new_account("short")
+    account = new_account("short")
     response = client.post(f"/admin/users/{account['user_id']}/password",
                            json={"password": "short"}, cookies=admin_cookies())
     assert response.status_code == 422
 
 
 def test_sign_out_everywhere_ends_every_token(client):
-    account = _new_account("signout")
-    first, second = _headers(client, account), _headers(client, account)
+    account = new_account("signout")
+    first, second = account_headers(client, account), account_headers(client, account)
     assert client.post(f"/admin/users/{account['user_id']}/signout", cookies=admin_cookies()).status_code == 200
     assert client.get("/auth/user", headers=first).status_code == 401
     assert client.post("/auth/refresh", headers=second).status_code == 401
-    assert client.get("/auth/user", headers=_headers(client, account)).status_code == 200
+    assert client.get("/auth/user", headers=account_headers(client, account)).status_code == 200
 
 
 def test_disabled_account_cannot_sign_in(client):
-    account = _new_account("disabled")
-    headers = _headers(client, account)
+    account = new_account("disabled")
+    headers = account_headers(client, account)
     flags = f"/admin/users/{account['user_id']}/flags"
     assert client.post(flags, json={"disabled": True}, cookies=admin_cookies()).status_code == 200
-    assert _login(client, account).status_code == 401
+    assert login(client, account).status_code == 401
     assert client.get("/auth/user", headers=headers).status_code == 401
     assert client.post(flags, json={"disabled": False}, cookies=admin_cookies()).status_code == 200
-    assert _login(client, account).status_code == 200
+    assert login(client, account).status_code == 200
 
 
 def test_admin_cannot_remove_their_own_admin(client):
@@ -134,20 +103,20 @@ def test_admin_cannot_remove_their_own_admin(client):
 
 
 def test_grant_admin(client):
-    account = _new_account("promote")
+    account = new_account("promote")
     client.post(f"/admin/users/{account['user_id']}/flags", json={"is_admin": True}, cookies=admin_cookies())
-    assert client.get("/auth/user", headers=_headers(client, account)).json()["is_admin"] is True
+    assert client.get("/auth/user", headers=account_headers(client, account)).json()["is_admin"] is True
 
 
 def test_venue_name_shows_on_the_lane_board(client):
-    account = _new_account("named")
+    account = new_account("named")
     client.post(f"/admin/users/{account['user_id']}/venue",
                 json={"venue_name": "Durham Urban Axes"}, cookies=admin_cookies())
-    assert client.get("/lanes", headers=_headers(client, account)).json()["venue"] == "Durham Urban Axes"
+    assert client.get("/lanes", headers=account_headers(client, account)).json()["venue"] == "Durham Urban Axes"
 
 
 def test_user_page_shows_controls_but_no_secrets(client, secrets_key):
-    account = _new_account("page")
+    account = new_account("page")
     client.put(f"/admin/users/{account['user_id']}/checkfront", cookies=admin_cookies(),
                json={"api_url": "https://x.checkfront.com/api/3.0", "api_key": "k", "api_secret": "TOPSECRET"})
     page = client.get(f"/admin/users/{account['user_id']}", cookies=admin_cookies())
@@ -162,7 +131,7 @@ def test_user_page_shows_controls_but_no_secrets(client, secrets_key):
 # ---------------------------------------------------------------------------
 
 def test_checkfront_credentials_are_per_account_and_encrypted(client, secrets_key):
-    baltimore, durham = _new_account("cf-balt"), _new_account("cf-durham")
+    baltimore, durham = new_account("cf-balt"), new_account("cf-durham")
     response = client.put(f"/admin/users/{baltimore['user_id']}/checkfront", cookies=admin_cookies(), json={
         "api_url": "https://baltimore.checkfront.com/api/3.0", "api_key": "key", "api_secret": "secret",
     })
@@ -174,25 +143,25 @@ def test_checkfront_credentials_are_per_account_and_encrypted(client, secrets_ke
     assert stored["checkfront"]["api_secret"] != "secret"
     assert webhook_key not in json.dumps(stored["checkfront"])
 
-    status = client.get("/integrations/checkfront/status", headers=_headers(client, baltimore)).json()
+    status = client.get("/integrations/checkfront/status", headers=account_headers(client, baltimore)).json()
     assert status["configured"] is True and "baltimore" in status["api_url"]
-    assert client.get("/integrations/checkfront/status", headers=_headers(client, durham)).json()["configured"] is False
-    assert client.post("/integrations/checkfront/sync", headers=_headers(client, durham)).status_code == 503
+    assert client.get("/integrations/checkfront/status", headers=account_headers(client, durham)).json()["configured"] is False
+    assert client.post("/integrations/checkfront/sync", headers=account_headers(client, durham)).status_code == 503
 
     # Saving again without a secret keeps it, and keeps the webhook key
     again = client.put(f"/admin/users/{baltimore['user_id']}/checkfront", cookies=admin_cookies(), json={
         "api_url": "https://baltimore.checkfront.com/api/3.0", "api_key": "key2",
     })
     assert again.json()["webhook_key"] is None
-    assert client.get("/integrations/checkfront/status", headers=_headers(client, baltimore)).json()["configured"]
+    assert client.get("/integrations/checkfront/status", headers=account_headers(client, baltimore)).json()["configured"]
 
     assert client.delete(f"/admin/users/{baltimore['user_id']}/checkfront", cookies=admin_cookies()).status_code == 200
-    assert not client.get("/integrations/checkfront/status", headers=_headers(client, baltimore)).json()["configured"]
+    assert not client.get("/integrations/checkfront/status", headers=account_headers(client, baltimore)).json()["configured"]
 
 
 def test_storing_credentials_needs_a_secrets_key(client, monkeypatch):
     monkeypatch.delenv("SECRETS_KEY", raising=False)
-    account = _new_account("nokey")
+    account = new_account("nokey")
     response = client.put(f"/admin/users/{account['user_id']}/checkfront", cookies=admin_cookies(),
                           json={"api_url": "https://x.checkfront.com/api/3.0", "api_key": "k", "api_secret": "s"})
     assert response.status_code == 409
@@ -201,7 +170,7 @@ def test_storing_credentials_needs_a_secrets_key(client, monkeypatch):
 
 def test_account_webhook_imports_onto_that_account_only(client, secrets_key, monkeypatch):
     monkeypatch.setenv("CHECKFRONT_GROUP_MODE", "booking")
-    baltimore, durham = _new_account("wh-balt"), _new_account("wh-durham")
+    baltimore, durham = new_account("wh-balt"), new_account("wh-durham")
     key = client.put(f"/admin/users/{baltimore['user_id']}/checkfront", cookies=admin_cookies(), json={}).json()["webhook_key"]
     url = f"/integrations/checkfront/webhook/{baltimore['user_id']}"
 
@@ -214,7 +183,7 @@ def test_account_webhook_imports_onto_that_account_only(client, secrets_key, mon
 
     params = {"date": event["start_timestamp"][:10]} if event.get("start_timestamp") else {}
     seen = lambda account: [  # noqa: E731
-        e["event_id"] for e in client.get("/event", params=params, headers=_headers(client, account)).json()
+        e["event_id"] for e in client.get("/event", params=params, headers=account_headers(client, account)).json()
     ]
     assert event["event_id"] in seen(baltimore)
     assert event["event_id"] not in seen(durham)
@@ -223,8 +192,8 @@ def test_account_webhook_imports_onto_that_account_only(client, secrets_key, mon
 @pytest.mark.parametrize("group_mode", ["booking", "session"])
 def test_booking_event_takes_the_owners_default_ruleset(client, secrets_key, monkeypatch, group_mode):
     monkeypatch.setenv("CHECKFRONT_GROUP_MODE", group_mode)
-    account = _new_account(f"wh-urban-{group_mode}")
-    headers = _headers(client, account)
+    account = new_account(f"wh-urban-{group_mode}")
+    headers = account_headers(client, account)
     client.put("/account", json={"default_ruleset": "urban"}, headers=headers)
     key = client.put(f"/admin/users/{account['user_id']}/checkfront", cookies=admin_cookies(), json={}).json()["webhook_key"]
 
@@ -235,14 +204,14 @@ def test_booking_event_takes_the_owners_default_ruleset(client, secrets_key, mon
 
 
 def test_environment_credentials_belong_to_the_checkfront_owner(client, monkeypatch):
-    account = _new_account("legacy")
+    account = new_account("legacy")
     monkeypatch.setenv("CHECKFRONT_API_URL", "https://legacy.checkfront.com/api/3.0")
     monkeypatch.setenv("CHECKFRONT_API_KEY", "key")
     monkeypatch.setenv("CHECKFRONT_API_SECRET", "secret")
-    other = _new_account("not-owner")
+    other = new_account("not-owner")
     monkeypatch.setenv("CHECKFRONT_OWNER", account["name"])
-    assert client.get("/integrations/checkfront/status", headers=_headers(client, account)).json()["configured"]
-    assert not client.get("/integrations/checkfront/status", headers=_headers(client, other)).json()["configured"]
+    assert client.get("/integrations/checkfront/status", headers=account_headers(client, account)).json()["configured"]
+    assert not client.get("/integrations/checkfront/status", headers=account_headers(client, other)).json()["configured"]
 
 
 # ---------------------------------------------------------------------------
@@ -255,8 +224,8 @@ def _links(client, headers):
 
 
 def test_every_lane_has_a_stable_uuid_per_account(client):
-    a, b = _new_account("links-a"), _new_account("links-b")
-    ha, hb = _headers(client, a), _headers(client, b)
+    a, b = new_account("links-a"), new_account("links-b")
+    ha, hb = account_headers(client, a), account_headers(client, b)
     links = _links(client, ha)
     assert len(links) == 12 and all(uuid.UUID(v) for v in links.values())
     assert _links(client, ha) == links
@@ -264,8 +233,8 @@ def test_every_lane_has_a_stable_uuid_per_account(client):
 
 
 def test_tv_shows_what_its_lanes_ipad_publishes(client):
-    a, b = _new_account("tv-a"), _new_account("tv-b")
-    ha, hb = _headers(client, a), _headers(client, b)
+    a, b = new_account("tv-a"), new_account("tv-b")
+    ha, hb = account_headers(client, a), account_headers(client, b)
     red_a, red_b = _links(client, ha)["red-1"], _links(client, hb)["red-1"]
 
     idle = client.get(f"/tv/{red_a}")
@@ -284,8 +253,8 @@ def test_tv_shows_what_its_lanes_ipad_publishes(client):
 
 
 def test_regenerated_tv_link_retires_the_old_one(client):
-    account = _new_account("regen")
-    old = _links(client, _headers(client, account))["blue-2"]
+    account = new_account("regen")
+    old = _links(client, account_headers(client, account))["blue-2"]
     response = client.post(f"/admin/users/{account['user_id']}/lanes/blue-2/regenerate", cookies=admin_cookies())
     assert response.status_code == 200
     new = response.json()["lane_uuid"]
@@ -299,8 +268,8 @@ async def test_tv_stream_pushes_changes_and_ends_when_the_link_is_regenerated(cl
 
     monkeypatch.setattr("app.routes.display.STREAM_POLL_SECONDS", 0)
     monkeypatch.setattr("app.routes.display.RESOLVE_RETRY_SECONDS", (0, 0, 0))
-    account = _new_account("stream")
-    headers = _headers(client, account)
+    account = new_account("stream")
+    headers = account_headers(client, account)
     link = {"lane_uuid": _links(client, headers)["green-1"], "lane_id": "green-1", "owner": account["user_id"]}
 
     async def never():
@@ -324,8 +293,8 @@ async def test_tv_stream_rides_out_a_momentary_failed_lookup(client, redis_clien
 
     monkeypatch.setattr("app.routes.display.STREAM_POLL_SECONDS", 0)
     monkeypatch.setattr("app.routes.display.RESOLVE_RETRY_SECONDS", (0.05, 0.05, 0.05))
-    account = _new_account("stream-blip")
-    headers = _headers(client, account)
+    account = new_account("stream-blip")
+    headers = account_headers(client, account)
     link = {"lane_uuid": _links(client, headers)["green-1"], "lane_id": "green-1", "owner": account["user_id"]}
 
     async def never():
@@ -365,8 +334,8 @@ def _slow_mongo(monkeypatch):
 async def test_editing_the_floor_keeps_every_kept_lanes_tv_link(client, monkeypatch):
     from app.services.floors import resolve_lane, update_arena
 
-    account = _new_account("floor-edit")
-    links = _links(client, _headers(client, account))
+    account = new_account("floor-edit")
+    links = _links(client, account_headers(client, account))
     _slow_mongo(monkeypatch)
 
     lost: set[str] = set()
@@ -379,7 +348,7 @@ async def test_editing_the_floor_keeps_every_kept_lanes_tv_link(client, monkeypa
     await editing
 
     assert lost == set()
-    assert _links(client, _headers(client, account)) == links
+    assert _links(client, account_headers(client, account)) == links
 
 
 def test_tv_stream_route_answers_404_for_unknown_links(client):
@@ -393,8 +362,8 @@ def _round_robin(client, headers, event_id):
 
 
 def test_next_match_on_a_tournament_lane(client):
-    account = _new_account("next")
-    headers = _headers(client, account)
+    account = new_account("next")
+    headers = account_headers(client, account)
     event = _event(client, headers, event_type="tournament")
     _round_robin(client, headers, event["event_id"])
     client.put(f"/event/{event['event_id']}/arenas", json={"arena_ids": ["red"]}, headers=headers)
@@ -412,8 +381,8 @@ def test_next_match_on_a_tournament_lane(client):
 
 
 def test_everyday_group_shares_its_queue_across_its_lanes(client):
-    account = _new_account("shared")
-    headers = _headers(client, account)
+    account = new_account("shared")
+    headers = account_headers(client, account)
     event = _event(client, headers)
     client.put(f"/event/{event['event_id']}/arenas", json={"arena_ids": ["white"]}, headers=headers)
     client.post(f"/event/{event['event_id']}/swiss/generate", headers=headers)
@@ -428,8 +397,8 @@ def test_everyday_group_shares_its_queue_across_its_lanes(client):
 # ---------------------------------------------------------------------------
 
 def test_tournament_board_shows_lanes_on_deck_and_live_standings(client):
-    account = _new_account("board")
-    headers = _headers(client, account)
+    account = new_account("board")
+    headers = account_headers(client, account)
     event = _event(client, headers, event_type="tournament")
     event_id = event["event_id"]
     _round_robin(client, headers, event_id)
@@ -451,8 +420,8 @@ def test_tournament_board_shows_lanes_on_deck_and_live_standings(client):
 
 
 def test_tournament_bracket_is_dealt_onto_the_lanes(client):
-    account = _new_account("bracket")
-    headers = _headers(client, account)
+    account = new_account("bracket")
+    headers = account_headers(client, account)
     event = _event(client, headers, players=("Ann", "Ben", "Cal"), event_type="tournament")
     event_id = event["event_id"]
     client.put(f"/event/{event_id}/arenas", json={"arena_ids": ["yellow"]}, headers=headers)
@@ -468,8 +437,8 @@ def test_tournament_bracket_is_dealt_onto_the_lanes(client):
 # ---------------------------------------------------------------------------
 
 def test_another_account_cannot_see_or_change_an_event(client):
-    owner, other = _new_account("lock-owner"), _new_account("lock-other")
-    mine, theirs = _headers(client, owner), _headers(client, other)
+    owner, other = new_account("lock-owner"), new_account("lock-other")
+    mine, theirs = account_headers(client, owner), account_headers(client, other)
     event = _event(client, mine)
     event_id = event["event_id"]
     match = client.post(f"/event/{event_id}/swiss/generate", headers=mine).json()[0]
@@ -514,8 +483,8 @@ def test_another_account_cannot_see_or_change_an_event(client):
 
 
 def test_a_throw_cannot_be_filed_under_another_event(client):
-    owner, other = _new_account("file-owner"), _new_account("file-other")
-    mine, theirs = _headers(client, owner), _headers(client, other)
+    owner, other = new_account("file-owner"), new_account("file-other")
+    mine, theirs = account_headers(client, owner), account_headers(client, other)
     their_event = _event(client, theirs)
     match = client.post(f"/event/{_event(client, mine)['event_id']}/swiss/generate", headers=mine).json()[0]
     round_id = client.post("/round", json={k: match[k] for k in ("match_id", "player_1_id", "player_2_id")} | {"sequence": 1},
@@ -527,11 +496,11 @@ def test_a_throw_cannot_be_filed_under_another_event(client):
 
 
 def test_a_match_outside_any_event_belongs_to_its_creator(client):
-    owner, other = _new_account("solo-owner"), _new_account("solo-other")
+    owner, other = new_account("solo-owner"), new_account("solo-other")
     body = {"player_1_id": "a", "player_2_id": "b", "sequence": 1}
-    match_id = client.post("/match", json=body, headers=_headers(client, owner)).json()["match_id"]
-    assert client.get(f"/match/{match_id}", headers=_headers(client, owner)).status_code == 200
-    assert client.get(f"/match/{match_id}", headers=_headers(client, other)).status_code == 404
+    match_id = client.post("/match", json=body, headers=account_headers(client, owner)).json()["match_id"]
+    assert client.get(f"/match/{match_id}", headers=account_headers(client, owner)).status_code == 200
+    assert client.get(f"/match/{match_id}", headers=account_headers(client, other)).status_code == 404
 
 
 # ---------------------------------------------------------------------------
@@ -539,8 +508,8 @@ def test_a_match_outside_any_event_belongs_to_its_creator(client):
 # ---------------------------------------------------------------------------
 
 def test_renaming_a_user_keeps_sessions_events_and_lanes(client):
-    account = _new_account("rename")
-    headers = _headers(client, account)
+    account = new_account("rename")
+    headers = account_headers(client, account)
     event = _event(client, headers)
     links = _links(client, headers)
 
@@ -551,11 +520,11 @@ def test_renaming_a_user_keeps_sessions_events_and_lanes(client):
     assert client.get("/auth/user", headers=headers).json()["user_name"] == new_name
     assert event["event_id"] in [e["event_id"] for e in client.get("/event", headers=headers).json()]
     assert _links(client, headers) == links
-    assert _login(client, {**account, "name": new_name}).status_code == 200
+    assert login(client, {**account, "name": new_name}).status_code == 200
 
 
 def test_renaming_to_a_taken_name_is_refused(client):
-    first, second = _new_account("taken-a"), _new_account("taken-b")
+    first, second = new_account("taken-a"), new_account("taken-b")
     response = client.patch(f"/admin/users/{second['user_id']}", json={"user_name": first["name"]}, cookies=admin_cookies())
     assert response.status_code == 409
 
@@ -594,8 +563,8 @@ async def test_startup_moves_owners_from_names_to_ids(monkeypatch):
 # ---------------------------------------------------------------------------
 
 def test_an_account_adds_and_removes_arenas_and_lanes(client):
-    account, other = _new_account("floor"), _new_account("floor-other")
-    headers = _headers(client, account)
+    account, other = new_account("floor"), new_account("floor-other")
+    headers = account_headers(client, account)
 
     floor = client.post("/floor/arenas", json={"name": "Axe Pit", "color": "#fde047", "lanes": 3}, headers=headers).json()
     pit = next(a for a in floor["arenas"] if a["name"] == "Axe Pit")
@@ -618,7 +587,7 @@ def test_an_account_adds_and_removes_arenas_and_lanes(client):
     # The new lanes work for TVs and the lane board; another account's floor is untouched
     assert client.put("/tv/lane/axe-pit-1", json={"leftName": "Ann"}, headers=headers).status_code == 200
     assert "axe-pit" in [a["arena_id"] for a in client.get("/lanes", headers=headers).json()["arenas"]]
-    assert "axe-pit" not in [a["arena_id"] for a in client.get("/floor", headers=_headers(client, other)).json()["arenas"]]
+    assert "axe-pit" not in [a["arena_id"] for a in client.get("/floor", headers=account_headers(client, other)).json()["arenas"]]
 
     removed_uuid = _links(client, headers)["axe-pit-1"]
     assert client.delete("/floor/arenas/axe-pit", headers=headers).status_code == 200
@@ -627,8 +596,8 @@ def test_an_account_adds_and_removes_arenas_and_lanes(client):
 
 
 def test_arenas_in_use_cannot_be_removed(client):
-    account = _new_account("in-use")
-    headers = _headers(client, account)
+    account = new_account("in-use")
+    headers = account_headers(client, account)
     event = _event(client, headers)
     client.put(f"/event/{event['event_id']}/arenas", json={"arena_ids": ["green"]}, headers=headers)
     assert client.delete("/floor/arenas/green", headers=headers).status_code == 409
@@ -641,8 +610,8 @@ def test_arenas_in_use_cannot_be_removed(client):
 
 
 def test_floor_edits_and_tv_links_from_the_app(client):
-    account = _new_account("regen-app")
-    headers = _headers(client, account)
+    account = new_account("regen-app")
+    headers = account_headers(client, account)
     old = _links(client, headers)["red-1"]
     client.post("/floor/lanes/red-1/regenerate", headers=headers)
     assert _links(client, headers)["red-1"] != old
@@ -654,8 +623,8 @@ def test_floor_edits_and_tv_links_from_the_app(client):
 # ---------------------------------------------------------------------------
 
 def test_matches_are_dealt_when_a_group_is_put_on_arenas(client):
-    account = _new_account("deal")
-    headers = _headers(client, account)
+    account = new_account("deal")
+    headers = account_headers(client, account)
     event_id = _event(client, headers)["event_id"]
     matches = client.post(f"/event/{event_id}/swiss/generate", headers=headers).json()
     assert all(m["arena_id"] is None for m in matches)  # not on a color yet
@@ -698,8 +667,8 @@ def test_score_time_only_moves_when_the_score_changes():
 def test_tv_falls_back_to_waiting_after_the_accounts_timeout(client, redis_client):
     from app.services.lane_status import snapshot_key
 
-    account = _new_account("idle")
-    headers = _headers(client, account)
+    account = new_account("idle")
+    headers = account_headers(client, account)
     link = _links(client, headers)["black-1"]
     assert client.get("/account", headers=headers).json()["tv_idle_minutes"] == 60
 
@@ -719,8 +688,8 @@ def test_tv_falls_back_to_waiting_after_the_accounts_timeout(client, redis_clien
 
 
 def test_account_sets_its_venue_name(client):
-    account = _new_account("own-venue")
-    headers = _headers(client, account)
+    account = new_account("own-venue")
+    headers = account_headers(client, account)
     client.put("/account", json={"venue_name": "Durham Urban Axes"}, headers=headers)
     assert client.get("/floor", headers=headers).json()["venue_name"] == "Durham Urban Axes"
     client.put("/account", json={"venue_name": ""}, headers=headers)
@@ -728,15 +697,15 @@ def test_account_sets_its_venue_name(client):
 
 
 def test_account_default_ruleset_is_iatf_until_set(client):
-    account, other = _new_account("ruleset"), _new_account("ruleset-other")
-    headers = _headers(client, account)
+    account, other = new_account("ruleset"), new_account("ruleset-other")
+    headers = account_headers(client, account)
     assert client.get("/account", headers=headers).json()["default_ruleset"] == "iatf"
 
     settings = client.put("/account", json={"default_ruleset": "urban"}, headers=headers).json()
     assert settings["default_ruleset"] == "urban"
     # Every Client signed in to the User reads the same default
-    assert client.get("/account", headers=_headers(client, account)).json()["default_ruleset"] == "urban"
-    assert client.get("/account", headers=_headers(client, other)).json()["default_ruleset"] == "iatf"
+    assert client.get("/account", headers=account_headers(client, account)).json()["default_ruleset"] == "urban"
+    assert client.get("/account", headers=account_headers(client, other)).json()["default_ruleset"] == "iatf"
     # Other settings leave it alone
     client.put("/account", json={"tv_idle_minutes": 30}, headers=headers)
     assert client.get("/account", headers=headers).json()["default_ruleset"] == "urban"
@@ -744,8 +713,8 @@ def test_account_default_ruleset_is_iatf_until_set(client):
 
 
 def test_changing_the_default_ruleset_keeps_existing_events_and_matches(client):
-    account = _new_account("ruleset-keep")
-    headers = _headers(client, account)
+    account = new_account("ruleset-keep")
+    headers = account_headers(client, account)
     event = _event(client, headers, ruleset="iatf")
     match = client.post("/match", json={"player_1_id": "Ann", "player_2_id": "Ben", "sequence": 1, "ruleset": "iatf"},
                         headers=headers)
@@ -761,8 +730,8 @@ def test_changing_the_default_ruleset_keeps_existing_events_and_matches(client):
 # ---------------------------------------------------------------------------
 
 def test_an_account_manages_its_own_checkfront_from_settings(client, secrets_key):
-    account, other = _new_account("cf-self"), _new_account("cf-self-other")
-    headers = _headers(client, account)
+    account, other = new_account("cf-self"), new_account("cf-self-other")
+    headers = account_headers(client, account)
 
     empty = client.get("/account/checkfront", headers=headers).json()
     assert empty["configured"] is False
@@ -783,7 +752,7 @@ def test_an_account_manages_its_own_checkfront_from_settings(client, secrets_key
     assert "SECRET" not in shown.text and body["webhook_key"] not in shown.text
     assert shown.json()["api_url"] == "https://self.checkfront.com/api/3.0"
     assert client.get("/integrations/checkfront/status", headers=headers).json()["configured"]
-    assert not client.get("/account/checkfront", headers=_headers(client, other)).json()["configured"]
+    assert not client.get("/account/checkfront", headers=account_headers(client, other)).json()["configured"]
 
     # Saving again without a secret keeps it; a new webhook key on request
     again = client.put("/account/checkfront", headers=headers, json={
@@ -797,8 +766,8 @@ def test_an_account_manages_its_own_checkfront_from_settings(client, secrets_key
 
 
 def test_checkfront_connection_test_reports_bookings(client, secrets_key, monkeypatch):
-    account = _new_account("cf-test")
-    headers = _headers(client, account)
+    account = new_account("cf-test")
+    headers = account_headers(client, account)
     client.put("/account/checkfront", headers=headers, json={
         "api_url": "https://t.checkfront.com/api/3.0", "api_key": "k", "api_secret": "s",
     })
@@ -815,8 +784,8 @@ def test_checkfront_connection_test_reports_bookings(client, secrets_key, monkey
 # ---------------------------------------------------------------------------
 
 def test_an_event_can_be_put_on_arenas_when_created(client):
-    account = _new_account("create-on")
-    headers = _headers(client, account)
+    account = new_account("create-on")
+    headers = account_headers(client, account)
     event = _event(client, headers, arena_ids=["red", "Blue"])
     assert event["arena_ids"] == ["red", "blue"]
     board = client.get("/lanes", headers=headers).json()
@@ -827,8 +796,8 @@ def test_an_event_can_be_put_on_arenas_when_created(client):
 
 
 def test_a_taken_arena_refuses_the_new_event(client):
-    account = _new_account("create-taken")
-    headers = _headers(client, account)
+    account = new_account("create-taken")
+    headers = account_headers(client, account)
     first = _event(client, headers, arena_ids=["green"])
     response = client.post("/event", json={"event_name": "Second", "players": ["A", "B"], "arena_ids": ["green"]},
                            headers=headers)
@@ -843,8 +812,8 @@ def test_a_taken_arena_refuses_the_new_event(client):
 
 
 def test_an_account_changes_its_own_password(client):
-    account = _new_account("own-pw")
-    this_device, other_device = _headers(client, account), _headers(client, account)
+    account = new_account("own-pw")
+    this_device, other_device = account_headers(client, account), account_headers(client, account)
 
     wrong = client.put("/account/password", json={"current_password": "nope", "new_password": "a-better-one"},
                        headers=this_device)
@@ -859,5 +828,5 @@ def test_an_account_changes_its_own_password(client):
     fresh = {"Authorization": f"Bearer {changed.json()['access_token']}"}
     assert client.get("/account", headers=fresh).status_code == 200
     assert client.get("/account", headers=other_device).status_code == 401  # signed out elsewhere
-    assert _login(client, account).status_code == 401
-    assert _login(client, account, "a-better-one").status_code == 200
+    assert login(client, account).status_code == 401
+    assert login(client, account, "a-better-one").status_code == 200

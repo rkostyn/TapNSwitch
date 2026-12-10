@@ -1,7 +1,7 @@
 import pytest
 
 from app.db.mongo import DB_NAME
-from app.tests.helpers import throw_round
+from app.tests.helpers import open_match, throw_round
 
 EVENT_PAYLOAD = {"event_name": "Test Event", "players": ["Alice", "Bob"]}
 MATCH_PAYLOAD = {"player_1_id": "player_1", "player_2_id": "player_2", "sequence": 1}
@@ -54,7 +54,8 @@ def test_submit_throw_match_not_found(client, auth_token):
 
 
 def finished_one_round_match(client, auth_token, axes_1, axes_2, ruleset="iatf", **event_options):
-    """A one-Round Match in a new Event, thrown as ``axes_1`` v ``axes_2`` and finished."""
+    """A one-Round Match in a new Event, thrown as ``axes_1`` v ``axes_2``,
+    finished, and open again for editing its scores."""
     event = {**EVENT_PAYLOAD, "ruleset": ruleset, **event_options}
     event_id = client.post("/event", json=event, headers=auth_headers(auth_token)).json()["event_id"]
     match = client.post("/match", json={**MATCH_PAYLOAD, "event_id": event_id, "rounds_per_match": 1},
@@ -62,6 +63,7 @@ def finished_one_round_match(client, auth_token, axes_1, axes_2, ruleset="iatf",
     round_id = throw_round(client, auth_token, match, 1, axes_1, axes_2)
     finished = client.post(f"/match/{match['match_id']}/finish", headers=auth_headers(auth_token))
     assert finished.status_code == 200, finished.text
+    open_match(client, auth_token, match["match_id"])
     return match["match_id"], round_id
 
 

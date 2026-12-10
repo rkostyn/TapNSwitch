@@ -17,6 +17,11 @@ from app.services.tournament import compute_match_winner
 logger = get_logger(__name__)
 
 
+async def event_of(mongo_client: MongoClient, match: Match) -> Event | None:
+    """The Event ``match`` belongs to; None for a Casual Match."""
+    return await EventRepository(mongo_client).get_event(match.event_id) if match.event_id else None
+
+
 async def decide_match_winner(
     mongo_client: MongoClient, match: Match, change: Callable[[list], list] | None = None,
 ) -> str | None:
@@ -27,17 +32,15 @@ async def decide_match_winner(
     throws = await throw_repo.get_throws_by_criteria(ThrowsGet(match_id=match.match_id))
     if change:
         throws = change(throws)
-    event = await EventRepository(mongo_client).get_event(match.event_id) if match.event_id else None
+    event = await event_of(mongo_client, match)
     return compute_match_winner(
         match.player_1_id, match.player_2_id, throws, event.tiebreakers if event else True,
-        tie_breaker=match.tie_breaker,
+        tie_breaker_attempts=match.tie_breaker,
     )
 
 
-WINNER_MOVED_ON = (
-    "The winner of this Bracket Match has already gone through to the next Bracket Round, "
-    "so a score change that would change the winner is refused"
-)
+# Why a change to a Bracket Match whose winner has moved on is refused; each refusal adds what it refuses
+WINNER_MOVED_ON = "The winner of this Bracket Match has already gone through to the next Bracket Round"
 
 
 async def winner_moved_on(mongo_client: MongoClient, match: Match) -> bool:
@@ -61,7 +64,7 @@ async def require_winner_kept(mongo_client: MongoClient, match: Match, change: C
     if not await winner_moved_on(mongo_client, match):
         return
     if await decide_match_winner(mongo_client, match, change) != match.winner_id:
-        raise ConflictError(WINNER_MOVED_ON)
+        raise ConflictError(f"{WINNER_MOVED_ON}, so a score change that would change the winner is refused")
 
 
 async def require_decided(mongo_client: MongoClient, match: Match) -> None:
@@ -69,7 +72,7 @@ async def require_decided(mongo_client: MongoClient, match: Match) -> None:
     under its Event's Out of reach and Play all rounds settings."""
     rounds = await RoundRepository(mongo_client).get_rounds_by_match(match.match_id)
     throws = await ThrowRepository(mongo_client).get_throws_by_criteria(ThrowsGet(match_id=match.match_id))
-    event = await EventRepository(mongo_client).get_event(match.event_id) if match.event_id else None
+    event = await event_of(mongo_client, match)
     reason = why_undecided(
         match, rounds, throws,
         out_of_reach=event.out_of_reach if event else False,

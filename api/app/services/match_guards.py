@@ -22,11 +22,27 @@ async def get_match_or_404(repo: MatchRepository, match_id: str) -> Match:
     return match
 
 
+def _not_holder(match: Match, message: str) -> LockedError:
+    """A 423 that names the Lock's holder (None: no one), as the lock route's
+    does, so a Client can tell it doesn't hold the Match from any other 423."""
+    return LockedError({"message": message, "locked_by": match.locked_by if match.is_locked else None})
+
+
 def require_lock_holder(match: Match, holder: str) -> None:
     """Only ``holder`` may change ``match`` while it holds the Lock: a Match
     locked by another Client is refused (423). An unlocked Match is open to all."""
     if match.is_locked and match.locked_by != holder:
-        raise LockedError("Match is locked by another device")  # glossary-ok: unchanged API message
+        raise _not_holder(match, "Match is locked by another device")  # glossary-ok: unchanged API message
+
+
+def require_score_writer(match: Match, holder: str) -> None:
+    """Only ``holder`` may change ``match``'s Rounds and Throws: no other
+    Client holds its Lock (``require_lock_holder``), and once the Match is
+    finished, ``holder`` holds its Lock itself (423). So a save still queued
+    on a Client that lost the Match never lands after the Match is let go."""
+    require_lock_holder(match, holder)
+    if match.is_finished and not (match.is_locked and match.locked_by == holder):
+        raise _not_holder(match, "A finished Match is edited only on the Client holding its Lock; open the Match to edit it")
 
 
 async def load_scorable_match(
@@ -39,13 +55,13 @@ async def load_scorable_match(
     """Load a match that ``holder`` (a device id or username) may score.
 
     Checks, in order: the match exists (404); unless ``allow_finished``, it is
-    not finished (423); it is not locked by someone else (423); its event, if
-    any, is not finished (423).
+    not finished (423); ``holder`` may change its scores (``require_score_writer``,
+    423); its event, if any, is not finished (423).
     """
     match = await get_match_or_404(MatchRepository(mongo_client), match_id)
     if not allow_finished and match.is_finished:
         raise LockedError("Match is finished")
-    require_lock_holder(match, holder)
+    require_score_writer(match, holder)
     if match.event_id:
         event = await EventRepository(mongo_client).get_event(match.event_id)
         if event and event.is_finished:

@@ -17,6 +17,7 @@ from app.bootstrap.dev_seed import seed_dev_events
 from app.bootstrap.initial_admin import ensure_initial_admin
 from app.bootstrap.migrate_owners import migrate_owners
 from app.bootstrap.migrate_tie_breakers import migrate_tie_breaker_rounds
+from app.bootstrap.remove_twin_rounds import remove_twin_rounds
 from app.db.indexes import ensure_indexes
 from app.db.mongo import MongoClient
 from app.db.redis import RedisClient
@@ -81,6 +82,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.mongo_client = client
     redis = RedisClient()
     app.state.redis_client = redis
+    # Before the indexes: twin Rounds would keep the unique Round index from being built
+    await remove_twin_rounds(client)
     await ensure_indexes(client)
     await ensure_initial_admin(client)
     await migrate_owners(client)

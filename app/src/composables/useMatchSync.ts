@@ -83,12 +83,18 @@ export function useMatchSync(context: () => MatchContext | null) {
       throwOutbox.enqueue({ kind: 'edit', matchId: matchId.value, throwId: entry.throwId, ...score })
       return
     }
-    entry.throwId = crypto.randomUUID()
     throwOutbox.enqueue({
-      kind: 'submit', matchId: matchId.value, throwId: entry.throwId, roundSeq,
-      player1Id: ctx.player1Id, player2Id: ctx.player2Id, playerId: player === 1 ? ctx.player1Id : ctx.player2Id,
-      eventId: ctx.eventId ?? null, ...score,
+      kind: 'submit', roundSeq, player1Id: ctx.player1Id, player2Id: ctx.player2Id, ...newThrow(ctx, entry, player),
     })
+  }
+
+  /** A new Throw for `entry` (given a fresh throw_id) by `player`, as the outbox sends it. */
+  function newThrow(ctx: MatchContext, entry: ScoreEntry, player: PlayerSide) {
+    entry.throwId = crypto.randomUUID()
+    return {
+      matchId: matchId.value, throwId: entry.throwId, playerId: player === 1 ? ctx.player1Id : ctx.player2Id,
+      eventId: ctx.eventId ?? null, points: entry.value, clutch: !!entry.clutch, drop: !!entry.drop,
+    }
   }
 
   /**
@@ -99,12 +105,7 @@ export function useMatchSync(context: () => MatchContext | null) {
   function saveTiebreakThrow(entry: ScoreEntry, player: PlayerSide, attempt: number) {
     const ctx = context()
     if (!ctx) return
-    entry.throwId = crypto.randomUUID()
-    throwOutbox.enqueue({
-      kind: 'submit', matchId: matchId.value, throwId: entry.throwId, roundSeq: 0, tieBreakerAttempt: attempt,
-      player1Id: ctx.player1Id, player2Id: ctx.player2Id, playerId: player === 1 ? ctx.player1Id : ctx.player2Id,
-      eventId: ctx.eventId ?? null, points: entry.value, clutch: !!entry.clutch, drop: !!entry.drop,
-    })
+    throwOutbox.enqueue({ kind: 'tieBreakerSubmit', tieBreakerAttempt: attempt, ...newThrow(ctx, entry, player) })
   }
 
   /** Delete a cleared score's throw. */
@@ -124,6 +125,8 @@ export function useMatchSync(context: () => MatchContext | null) {
     restore: (throws: ApiThrow[], roundIdBySeq: Record<number, string>, tieBreaker: ApiTieBreakerAttempt[]) => number,
   ) {
     let liveRound: number
+    // Opened here, so this Client holds the Lock: saves held since another took the Match are dropped
+    throwOutbox.forfeit(ctx.matchId)
     try {
       const [rounds, throws, match] = await Promise.all([
         getRoundsByMatch(ctx.matchId),

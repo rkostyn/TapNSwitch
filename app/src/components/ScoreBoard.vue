@@ -273,8 +273,9 @@
     </div>
 
     <div class="results-section">
-      <button v-if="matchContext?.isFinished" class="new-game-btn" @click="backToEvent">
-        Done Editing — Back to Event
+      <!-- Leaving lets the Match go: a score still unsaved then could no longer be saved -->
+      <button v-if="matchContext?.isFinished" class="new-game-btn" :disabled="unsavedCount > 0" @click="backToEvent">
+        {{ unsavedCount > 0 ? 'Saving scores…' : 'Done Editing — Back to Event' }}
       </button>
       <div class="results-table-wrap">
         <table class="results-table">

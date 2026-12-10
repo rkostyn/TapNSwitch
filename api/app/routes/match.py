@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, Header, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 
 from app.db.mongo import MongoClient
 from app.dependencies import get_current_user, get_mongo_client, rate_limit
@@ -13,6 +13,7 @@ from app.services.errors import ConflictError
 from app.services.event_stages import get_open_event
 from app.services.match_guards import get_match_or_404, require_lock_holder
 from app.services.match_results import (
+    WINNER_MOVED_ON,
     decide_match_winner,
     require_decided,
     update_match_winner,
@@ -65,12 +66,14 @@ async def get_match(
     return result
 
 
-@router.delete("/{match_id}", status_code=204, dependencies=[Depends(held_match_guard)])
+@router.delete("/{match_id}", status_code=204)
 async def delete_match(
     match_id: str,
-    current_user: str = Depends(get_current_user),
+    match: Match = Depends(held_match_guard),
     mongo_client: MongoClient = Depends(get_mongo_client),
 ):
+    if await winner_moved_on(mongo_client, match):
+        raise ConflictError(f"{WINNER_MOVED_ON}, so the Match is kept")
     if not await cascade.delete_match(mongo_client, match_id):
         raise HTTPException(status_code=404, detail="Match not found")
 
@@ -110,10 +113,7 @@ async def reopen_match(
     if not existing.is_finished:
         raise HTTPException(status_code=409, detail="Match is not finished")
     if await winner_moved_on(mongo_client, existing):
-        raise ConflictError(
-            "The winner of this Bracket Match has already gone through to the next Bracket Round, "
-            "so the Match can't be reopened"
-        )
+        raise ConflictError(f"{WINNER_MOVED_ON}, so the Match can't be reopened")
     result = await repo.reopen_match(match_id, holder)
     if not result:
         # Finished again or locked by another Client since the checks above
@@ -141,13 +141,11 @@ async def update_match_rounds(
 async def lock_match(
     match_id: str,
     force: bool = False,
-    current_user: str = Depends(get_current_user),
     mongo_client: MongoClient = Depends(get_mongo_client),
-    x_client_id: str | None = Header(default=None, alias="X-Client-ID", max_length=64),
+    holder: str = Depends(lock_holder),
 ):
-    # Matches are locked per device (client id) so two iPads sharing a coach
-    # login still conflict; username is the fallback for clients without an id.
-    holder = x_client_id or current_user
+    # Matches are locked per Client (``lock_holder``) so two iPads sharing a
+    # venue login still conflict.
     repo = MatchRepository(mongo_client)
     existing = await get_match_or_404(repo, match_id)
     if existing.is_locked and existing.locked_by == holder:
@@ -168,11 +166,9 @@ async def lock_match(
 @router.post("/{match_id}/unlock", response_model=Match, dependencies=[Depends(match_guard)])
 async def unlock_match(
     match_id: str,
-    current_user: str = Depends(get_current_user),
     mongo_client: MongoClient = Depends(get_mongo_client),
-    x_client_id: str | None = Header(default=None, alias="X-Client-ID", max_length=64),
+    holder: str = Depends(lock_holder),
 ):
-    holder = x_client_id or current_user
     repo = MatchRepository(mongo_client)
     await get_match_or_404(repo, match_id)
     result = await repo.unlock_match(match_id, holder)

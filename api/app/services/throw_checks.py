@@ -7,13 +7,13 @@ from app.db.mongo import MongoClient
 from app.models.match import Match
 from app.models.throw import ThrowsGet, ThrowSubmit
 from app.models.tie_breaker import TieBreakerPhase
+from app.repositories.round_repository import RoundRepository
 from app.repositories.throw_repository import ThrowRepository
 from app.services.errors import ConflictError, InvalidError
+from app.services.match_decided import THROWS_PER_ROUND, why_no_tie_breaker
 from app.services.match_guards import require_valid_throw
+from app.services.match_results import event_of
 from app.services.tie_breaker import attempt_points, next_phase
-
-# Throws per Player per Round; mirrors THROWS in app/src/scoring/rules.ts
-THROWS_PER_ROUND = 5
 
 
 @dataclass(frozen=True)
@@ -35,14 +35,32 @@ async def check_throw(
 ) -> TieBreakerPlace | None:
     """Refuse a Throw the rules don't allow in ``match``: points that aren't a
     score under its Ruleset (422), a Throw past a Player's last axe of a Round
-    (422), a Clutch anywhere but on that last axe (422), and in the Tie Breaker,
-    see ``check_tie_breaker_throw``. ``replacing``: the id of the Throw an edit
-    replaces, which then keeps its place. Returns where a Tie Breaker Throw goes."""
+    (422), a Clutch anywhere but on that last axe (422), a Tie Breaker Throw
+    while the Match has no Tie Breaker (409, ``why_no_tie_breaker``), and in
+    the Tie Breaker, see ``check_tie_breaker_throw``. ``replacing``: the id of
+    the Throw an edit replaces, which then keeps its place. Returns where a Tie
+    Breaker Throw goes."""
     require_valid_throw(match.ruleset, throw)
     if throw.tie_breaker_attempt is not None:
+        await _require_tie_breaker(mongo_client, match)
         return check_tie_breaker_throw(match, throw, replacing=replacing)
     await _check_round_position(mongo_client, throw, replacing)
     return None
+
+
+async def _require_tie_breaker(mongo_client: MongoClient, match: Match) -> None:
+    """Refuse (409) a Tie Breaker Throw while ``match`` has no Tie Breaker
+    (``why_no_tie_breaker``), under its Event's settings."""
+    rounds = await RoundRepository(mongo_client).get_rounds_by_match(match.match_id)
+    throws = await ThrowRepository(mongo_client).get_throws_by_criteria(ThrowsGet(match_id=match.match_id))
+    event = await event_of(mongo_client, match)
+    reason = why_no_tie_breaker(
+        match, rounds, throws,
+        out_of_reach=event.out_of_reach if event else False,
+        tiebreakers=event.tiebreakers if event else True,
+    )
+    if reason:
+        raise ConflictError(reason)
 
 
 async def _check_round_position(mongo_client: MongoClient, throw: ThrowSubmit, replacing: str | None) -> None:

@@ -11,8 +11,10 @@
 // Then read what was saved (fakeScoringApi.throws, .rounds, .tieBreaker(matchId)),
 // seed a Match before loading it (seedRound, seedThrow), make the next call to
 // an endpoint fail (failNext('submitThrow')), refuse it with the server's
-// status and message (refuseNext('editThrow', 409, message)), or let it land
-// but lose its answer, as on venue Wi-Fi (loseNextResponse('submitThrow')).
+// status and message (refuseNext('editThrow', 409, message)), refuse it as
+// the server does a Client that doesn't hold the Match's Lock
+// (refuseNextAsNotHolder('submitThrow', 'ipad-two')), or let it land but lose
+// its answer, as on venue Wi-Fi (loseNextResponse('submitThrow')).
 //
 // Like the server, a client-minted throw_id or round_id (or a Round's Match
 // and sequence) already stored returns what is stored instead of a twin.
@@ -25,8 +27,11 @@ type Endpoint =
 
 /** A failed request, with the HTTP status the server answered (if any). */
 export class FakeApiError extends Error {
-  /** `detail`: the message the server sent back, if any */
-  constructor(message: string, readonly status?: number, readonly detail?: string) {
+  /**
+   * `detail`: the message the server sent back, if any. `lockedBy`: set on a
+   * refusal for not holding the Match's Lock, naming who does (null: no one).
+   */
+  constructor(message: string, readonly status?: number, readonly detail?: string, readonly lockedBy?: string | null) {
     super(message)
   }
 }
@@ -213,6 +218,10 @@ function createFakeScoringApi() {
     refuseNext(name: Endpoint, status: number, detail: string) {
       refusals[name] = new FakeApiError(`fake ${name} refused`, status, detail)
     },
+    /** Refuse the next call to `name` as the server does a Client that doesn't hold the Match's Lock (423). */
+    refuseNextAsNotHolder(name: Endpoint, lockedBy: string | null) {
+      refusals[name] = new FakeApiError(`fake ${name} refused`, 423, 'Match is locked by another device', lockedBy) // glossary-ok: the API's message
+    },
     /** Let calls to `name` succeed again, however many `failNext` had left. */
     stopFailing(name: Endpoint) {
       failures[name] = 0
@@ -247,7 +256,10 @@ export function fakeApiModule() {
     ...fakeScoringApi.endpoints,
     apiErrorMessage: (e: unknown, fallback: string) => (e instanceof FakeApiError && e.detail) || fallback,
     errorStatus: (e: unknown) => (e instanceof FakeApiError ? e.status : undefined),
-    errorDetail: () => undefined,
+    errorDetail: (e: unknown) => {
+      if (!(e instanceof FakeApiError)) return undefined
+      return e.lockedBy !== undefined ? { message: e.detail, locked_by: e.lockedBy } : e.detail
+    },
     lockMatch: vi.fn(async (matchId: string) => ({ match_id: matchId, is_locked: true })),
     unlockMatch: vi.fn(async (matchId: string) => ({ match_id: matchId, is_locked: false })),
     isSignedIn: () => false,

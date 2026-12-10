@@ -9,8 +9,10 @@ from typing import Any
 
 from app.models.match import Match
 from app.models.ruleset import RULESETS, Ruleset
-from app.services.throw_checks import THROWS_PER_ROUND
 from app.services.tie_breaker import attempt_points
+
+# Throws per Player per Round; mirrors THROWS in app/src/scoring/rules.ts
+THROWS_PER_ROUND = 5
 
 
 def _most_still_to_score(thrown: int, ruleset: Ruleset) -> int:
@@ -39,6 +41,45 @@ def round_result(
     return 1 if total_1 > total_2 else 2 if total_2 > total_1 else 0
 
 
+def _round_results(match: Match, rounds: Sequence[Any], throws: Sequence[Any], *, out_of_reach: bool):
+    """Each Round's ``round_result``, in order, from Round 1 to the Match's last."""
+    p1, p2 = match.player_1_id, match.player_2_id
+    round_ids = {r.sequence: r.round_id for r in rounds}
+    for sequence in range(1, match.rounds_per_match + 1):
+        round_id = round_ids.get(sequence)
+        axes = {p: [t.points for t in throws if t.round_id == round_id and t.player_id == p] for p in (p1, p2)}
+        yield sequence, round_result(axes[p1], axes[p2], out_of_reach=out_of_reach, ruleset=match.ruleset)
+
+
+def why_no_tie_breaker(
+    match: Match,
+    rounds: Sequence[Any],
+    throws: Sequence[Any],
+    *,
+    out_of_reach: bool,
+    tiebreakers: bool,
+) -> str | None:
+    """Why ``match`` has no Tie Breaker (yet), or None when it goes to one:
+    every Round is over and each Player took as many as the other. With the
+    Event's Tie breaker setting off, only a Bracket Match goes to one, and
+    only when the total scores are level too."""
+    if not tiebreakers and match.match_type != "bracket":
+        return "This Event's Tie breaker setting is off: a Match level on Rounds is decided by total score, or is a tie"
+    p1, p2 = match.player_1_id, match.player_2_id
+    wins = {0: 0, 1: 0, 2: 0}
+    for sequence, result in _round_results(match, rounds, throws, out_of_reach=out_of_reach):
+        if result is None:
+            return f"Round {sequence} is not finished yet: the Tie Breaker follows the Match's last Round"
+        wins[result] += 1
+    if wins[1] != wins[2]:
+        return "The Match isn't level on its Rounds, so there is no Tie Breaker"
+    if not tiebreakers and sum(t.points for t in throws if t.player_id == p1) != sum(
+        t.points for t in throws if t.player_id == p2
+    ):
+        return "The higher total score wins this Match (Tie breaker off), so there is no Tie Breaker"
+    return None
+
+
 def why_undecided(
     match: Match,
     rounds: Sequence[Any],
@@ -53,14 +94,10 @@ def why_undecided(
     p1, p2 = match.player_1_id, match.player_2_id
     if not (p1 and p2):
         return None
-    round_ids = {r.sequence: r.round_id for r in rounds}
     wins = {1: 0, 2: 0}
-    for sequence in range(1, match.rounds_per_match + 1):
+    for sequence, result in _round_results(match, rounds, throws, out_of_reach=out_of_reach):
         if not play_all_rounds and max(wins.values()) > match.rounds_per_match / 2:
             break
-        round_id = round_ids.get(sequence)
-        axes = {p: [t.points for t in throws if t.round_id == round_id and t.player_id == p] for p in (p1, p2)}
-        result = round_result(axes[p1], axes[p2], out_of_reach=out_of_reach, ruleset=match.ruleset)
         if result is None:
             return f"Round {sequence} is not finished yet"
         if result:

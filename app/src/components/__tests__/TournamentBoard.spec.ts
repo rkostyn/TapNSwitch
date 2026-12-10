@@ -53,7 +53,7 @@ describe('TournamentBoard standings', () => {
         board(ruleset, [row('Ann', { rounds_won: 4, highest_round: 7, points: 30, strength: 2 })]),
       )
 
-      expect(headers).toEqual(['#', 'Player', 'W', 'Rds', 'Best', 'Pts', 'SoB'])
+      expect(headers).toEqual(['#', 'Player', 'W', 'Rds', 'Best', 'Pts', 'SoS'])
       expect(rows).toEqual([['1', 'Ann', '1', '4', '7', '30', '2']])
       wrapper.unmount()
     }

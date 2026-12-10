@@ -33,4 +33,5 @@ async def ensure_indexes(client) -> None:
                 partial_filter=index.get("partialFilterExpression"),
             )
         except OperationFailure:
-            logger.exception("Could not create index %s on %s.%s", index["keys"], DB_NAME, index["collection"])
+            name = "_".join(f"{key}_{order}" for key, order in index["keys"].items())
+            logger.exception("Could not create index %s on %s.%s; skipped", name, DB_NAME, index["collection"])

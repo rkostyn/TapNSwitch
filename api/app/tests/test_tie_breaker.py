@@ -270,3 +270,53 @@ def test_a_retried_tie_breaker_throw_is_stored_once(client, auth_token, level_ma
 
     [attempt] = get_match(client, auth_token, level_match)["tie_breaker"]
     assert [t["throw_id"] for t in attempt["throws"]] == ["ana-tb-1"]
+
+
+# --- When there is a Tie Breaker -----------------------------------------------
+
+def one_round_match(client, token, *, tiebreakers=True, match_type="swiss"):
+    """A one-Round Match between Ana and Ben in an Event with the given Tie breaker setting."""
+    event = client.post("/event", json={"event_name": "Due Night", "players": ["Ana", "Ben"],
+                                        "tiebreakers": tiebreakers}, headers=headers(token)).json()
+    ana, ben = (p["player_id"] for p in event["roster"])
+    match = client.post("/match", json={"event_id": event["event_id"], "player_1_id": ana, "player_2_id": ben,
+                                        "sequence": 1, "rounds_per_match": 1, "match_type": match_type},
+                        headers=headers(token)).json()
+    return {**match, "ana": ana, "ben": ben}
+
+
+def test_no_tie_breaker_throw_before_the_last_round_is_thrown(client, auth_token, fresh_round):
+    match, round_id = fresh_round
+    throw_into_round(client, auth_token, match, round_id, "ana", 5)
+
+    response = tie_breaker_throw(client, auth_token, match, 1, "ana", 5)
+
+    assert response.status_code == 409
+    assert "Round 1" in response.json()["detail"]
+
+
+def test_no_tie_breaker_throw_when_a_player_took_more_rounds(client, auth_token):
+    match = one_round_match(client, auth_token)
+    throw_round(client, auth_token, match, 1, [5, 0, 0, 0, 0], [3, 0, 0, 0, 0])
+
+    response = tie_breaker_throw(client, auth_token, match, 1, "ana", 5)
+
+    assert response.status_code == 409
+    assert "level" in response.json()["detail"]
+
+
+def test_no_tie_breaker_throw_with_the_tie_breaker_setting_off(client, auth_token):
+    match = one_round_match(client, auth_token, tiebreakers=False)
+    throw_round(client, auth_token, match, 1, [5, 0, 0, 0, 0], [5, 0, 0, 0, 0])
+
+    response = tie_breaker_throw(client, auth_token, match, 1, "ana", 5)
+
+    assert response.status_code == 409
+    assert "Tie breaker" in response.json()["detail"]
+
+
+def test_a_level_bracket_match_has_a_tie_breaker_with_the_setting_off(client, auth_token):
+    match = one_round_match(client, auth_token, tiebreakers=False, match_type="bracket")
+    throw_round(client, auth_token, match, 1, [5, 0, 0, 0, 0], [5, 0, 0, 0, 0])
+
+    assert tie_breaker_throw(client, auth_token, match, 1, "ana", 5).status_code == 200

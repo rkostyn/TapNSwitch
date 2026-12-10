@@ -320,13 +320,13 @@ def compute_match_winner(
     throws,
     tiebreakers: bool = True,
     *,
-    tie_breaker: Sequence = (),
+    tie_breaker_attempts: Sequence = (),
 ) -> str | None:
     """Winner of a Match: whoever takes more Rounds (from ``throws``; a level
-    Round counts for neither). Equal Rounds taken: with Tie Breaker off, the
-    higher total score. Still level: whoever won the Tie Breaker (``tie_breaker``,
-    the Match's attempts), else a draw (None). Tie Breaker attempts are never
-    counted as Rounds."""
+    Round counts for neither). Equal Rounds taken: with the Tie breaker setting
+    (``tiebreakers``) off, the higher total score. Still level: whoever won the
+    Tie Breaker (``tie_breaker_attempts``, the Match's), else a draw (None).
+    Tie Breaker attempts are never counted as Rounds."""
     players = [p for p in (player_1_id, player_2_id) if p]
     if len(players) == 1:
         return players[0]
@@ -356,4 +356,4 @@ def compute_match_winner(
         total2 = sum(t.get(p2, 0) for t in totals_by_round.values())
         if total1 != total2:
             return p1 if total1 > total2 else p2
-    return tie_breaker_winner(tie_breaker, p1, p2)
+    return tie_breaker_winner(tie_breaker_attempts, p1, p2)
