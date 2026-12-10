@@ -139,6 +139,19 @@ def test_urban_event_standings_and_bracket_seeding_follow_the_urban_order(client
     }
 
 
+def test_board_ranks_an_urban_event_in_urban_order_with_its_columns(client, auth_token):
+    event_id, roles = _one_swiss_round_played(client, auth_token, "urban")
+    by_role = {player: role for role, player in roles.items()}
+
+    board = client.get(f"/event/{event_id}/board").json()
+
+    assert board["ruleset"] == "urban"
+    assert [by_role[row["player"]] for row in board["standings"]] == ["p", "r", "q", "s"]
+    assert {(by_role[row["player"]], row["rounds_lost"], row["opponents_rounds_won"]) for row in board["standings"]} == {
+        ("p", 1, 1), ("r", 0, 0), ("q", 2, 2), ("s", 2, 2),
+    }
+
+
 def test_iatf_event_keeps_the_iatf_order(client, auth_token):
     event_id, roles = _one_swiss_round_played(client, auth_token, "iatf")
     by_role = {player: role for role, player in roles.items()}
