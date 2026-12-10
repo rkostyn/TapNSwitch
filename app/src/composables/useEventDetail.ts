@@ -16,6 +16,7 @@ import {
   pairNextSwissRound,
   getEvent,
   getMatchesByEvent,
+  getStandings,
   playerLeaves,
   removePlayer,
   renamePlayer,
@@ -26,6 +27,7 @@ import {
   type ApiEvent,
   type ApiMatch,
   type EventType,
+  type SwissStanding,
 } from '../api'
 import { isDelayedByLate, matchLabel, sortForMatchList } from '../eventMatches'
 import { eventTypeOf, eventTypeRules, pairingStyleOf } from '../eventType'
@@ -80,7 +82,9 @@ export function useEventDetail(eventId: () => string, hooks: EventDetailHooks) {
   const bracketMatches = computed(() => matches.value.filter(m => m.match_type === 'bracket'))
   const swissGenerated = computed(() => !!event.value?.swiss_generated_at)
   const bracketGenerated = computed(() => !!event.value?.bracket_generated_at)
-  const standings = computed(() => event.value?.swiss_standings ?? null)
+  // Worked out live by the API once Generate Scores has run (null before):
+  // Generate Scores' stored copy goes stale when a Throw is edited
+  const standings = ref<SwissStanding[] | null>(null)
 
   // Type-dependent choices (default style, toggle order, hints), following the
   // event's own type, so they update when staff switch it.
@@ -125,7 +129,22 @@ export function useEventDetail(eventId: () => string, hooks: EventDetailHooks) {
       matches.value = []
       error.value = 'Could not load this event\'s matches.'
     }
+    await loadStandings()
     loading.value = false
+  }
+
+  async function loadStandings() {
+    if (event.value?.swiss_standings == null) {
+      standings.value = null
+      return
+    }
+    try {
+      standings.value = await getStandings(eventId())
+    } catch (e) {
+      console.error(`Failed to load standings for event ${eventId()}`, e)
+      standings.value = null
+      error.value ||= 'Could not load the standings.'
+    }
   }
 
   async function run(action: () => Promise<void>, fallback: string) {
@@ -177,6 +196,7 @@ export function useEventDetail(eventId: () => string, hooks: EventDetailHooks) {
     await run(async () => {
       rosterChanged(await action(eventId(), playerId))
       matches.value = await getMatchesByEvent(eventId())
+      await loadStandings()
       offerRegen()
     }, fallback)
   }
@@ -252,6 +272,7 @@ export function useEventDetail(eventId: () => string, hooks: EventDetailHooks) {
     await run(async () => {
       const result = await generateSwissScores(eventId())
       if (event.value) event.value = { ...event.value, swiss_standings: result }
+      standings.value = result
     }, 'Failed to generate swiss scores.')
   }
 
