@@ -332,7 +332,7 @@ async def generate_bracket(
     event = await get_open_event(repo, event_id)
     if event.bracket_generated_at:
         raise ConflictError("Bracket already generated")
-    if event.swiss_standings is None:
+    if not event.swiss_standings:
         raise ConflictError("Generate swiss scores before building the bracket")
     match_repo = MatchRepository(mongo_client)
     existing = await match_repo.get_matches_by_event(event_id)
