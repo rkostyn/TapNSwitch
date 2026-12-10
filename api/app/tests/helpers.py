@@ -86,7 +86,7 @@ def win(client, token, match, winner):
 # --- Venue accounts ------------------------------------------------------------
 
 def new_account(prefix: str, password: str = "venuepassword") -> dict:
-    """A fresh user (venue account) with its own name, so tests never share a floor."""
+    """A fresh venue User with its own name, so tests never share a floor."""
     name = f"{prefix}-{uuid.uuid4().hex[:8]}"
     doc = {
         "user_id": str(uuid.uuid4()),
@@ -101,12 +101,12 @@ def new_account(prefix: str, password: str = "venuepassword") -> dict:
 
 
 def login(client, account, password=None):
-    raw = f"{account['name']}:{password or account['password']}".encode()
+    raw = f"{account['name']}:{password or account['password']}".encode()  # glossary-ok: code name
     return client.post("/auth/login", json={"credentials": base64.b64encode(raw).decode()})
 
 
 def account_headers(client, account):
-    """Auth headers for ``account``, signed in through the route."""
+    """Auth headers for that venue User, signed in through the route."""
     response = login(client, account)
     assert response.status_code == 200, response.text
     return headers(response.json()["access_token"])

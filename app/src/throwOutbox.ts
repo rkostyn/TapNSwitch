@@ -37,10 +37,10 @@ const RETRY_MAX_MS = 30_000
 const REFUSED = new Set([400, 404, 409, 422, 423])
 const RETRYING = 'Scores not saved yet. Retrying…'
 const REFUSED_MESSAGE = 'The server refused a score, so it was not saved.'
-const HELD_MESSAGE = 'Another device has this Match, so the scores marked unsaved here can’t be saved.'
+const HELD_MESSAGE = 'Another Client has this Match, so the scores marked unsaved here can’t be saved.'
 
 function forfeitMessage(count: number): string {
-  return `${count} ${count === 1 ? 'score' : 'scores'} from this device were not saved: another device had this Match.`
+  return `${count} ${count === 1 ? 'score' : 'scores'} from this Client were not saved: another Client had this Match.`
 }
 
 /** A 423 for not holding the Match's Lock: it names the holder, unlike one for a finished Match or Event. */

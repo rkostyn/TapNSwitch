@@ -220,7 +220,7 @@ function createFakeScoringApi() {
     },
     /** Refuse the next call to `name` as the server does a Client that doesn't hold the Match's Lock (423). */
     refuseNextAsNotHolder(name: Endpoint, lockedBy: string | null) {
-      refusals[name] = new FakeApiError(`fake ${name} refused`, 423, 'Match is locked by another device', lockedBy)
+      refusals[name] = new FakeApiError(`fake ${name} refused`, 423, 'Match is locked by another device', lockedBy) // glossary-ok: the API's message
     },
     /** Let calls to `name` succeed again, however many `failNext` had left. */
     stopFailing(name: Endpoint) {

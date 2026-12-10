@@ -229,7 +229,7 @@ describe('ScoreBoard on venue Wi-Fi', () => {
   })
 })
 
-describe('ScoreBoard after another device takes the Match over', () => {
+describe('ScoreBoard after another Client takes the Match over', () => {
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     fakeScoringApi.reset()
@@ -243,7 +243,7 @@ describe('ScoreBoard after another device takes the Match over', () => {
 
   const unsavedMarks = (board: Awaited<ReturnType<typeof mountScoreBoard>>) => board.findAll('[aria-label="Unsaved"]')
 
-  /** A board whose first save the server refused: another device holds the Match. */
+  /** A board whose first save the server refused: another Client holds the Match. */
   async function boardTakenOver() {
     const board = await mountScoreBoard()
     fakeScoringApi.refuseNextAsNotHolder('submitThrow', 'ipad-two')
@@ -252,12 +252,12 @@ describe('ScoreBoard after another device takes the Match over', () => {
     return board
   }
 
-  it('holds this device’s scores and says another device has the Match, without retrying them', async () => {
+  it('holds this Client’s scores and says another Client has the Match, without retrying them', async () => {
     const board = await boardTakenOver()
     await vi.advanceTimersByTimeAsync(60_000)
     await flushPromises()
 
-    expect(board.text()).toContain('Another device has this Match')
+    expect(board.text()).toContain('Another Client has this Match')
     expect(unsavedMarks(board)).toHaveLength(2)
     expect(fakeScoringApi.endpoints.submitThrow).toHaveBeenCalledTimes(1)
     expect(fakeScoringApi.throws).toEqual([])
@@ -275,13 +275,13 @@ describe('ScoreBoard after another device takes the Match over', () => {
     expect(fakeScoringApi.throws).toEqual([])
   })
 
-  it('drops the held scores with a message once the Match is opened on this device again', async () => {
+  it('drops the held scores with a message once the Match is opened on this Client again', async () => {
     await boardTakenOver()
     unmountScoreBoards()
 
     const reopened = await mountScoreBoard()
 
-    expect(reopened.text()).toContain('2 scores from this device were not saved')
+    expect(reopened.text()).toContain('2 scores from this Client were not saved')
     expect(unsavedMarks(reopened)).toHaveLength(0)
     expect(throwOutbox.pending('match-1')).toEqual([])
     expect(fakeScoringApi.throws).toEqual([])

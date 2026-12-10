@@ -73,7 +73,7 @@ async def delete_match(
     mongo_client: MongoClient = Depends(get_mongo_client),
 ):
     if await winner_moved_on(mongo_client, match):
-        raise ConflictError(f"{WINNER_MOVED_ON}, so the Match can't be deleted")
+        raise ConflictError(f"{WINNER_MOVED_ON}, so the Match is kept")
     if not await cascade.delete_match(mongo_client, match_id):
         raise HTTPException(status_code=404, detail="Match not found")
 

@@ -63,7 +63,7 @@ async def cancel_checkfront_booking(
     repo: EventRepository, booking: CheckfrontBooking, owner: str | None = None
 ) -> Event | None:
     """Flag the Event of a Booking cancelled in Checkfront, once every Booking
-    merged into it (session group mode) is cancelled. While no Throw is in it,
+    merged into it (one session's) is cancelled. While no Throw is in it,
     it is also taken off its Arenas then. It stays open until Staff close it.
     A Booking that never became an Event: None."""
     event = await _imported_event(repo, booking, owner)
