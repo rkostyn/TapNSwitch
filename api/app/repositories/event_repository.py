@@ -2,6 +2,7 @@ from collections.abc import Callable
 from datetime import UTC, date, datetime
 
 from pymongo import ReturnDocument
+from pymongo.errors import DuplicateKeyError
 
 from app.db.mongo import DB_NAME, MongoClient
 from app.logger import get_logger
@@ -111,7 +112,16 @@ class EventRepository:
                 "checkfront_qty": qty,
             },
         )
-        await collection.insert_one(doc)
+        try:
+            await collection.insert_one(doc)
+        except DuplicateKeyError:
+            # The same Booking arrived twice at once (webhook and pull): the
+            # unique (owner, checkfront_booking_id) index let one in.
+            existing = await self.get_event_by_checkfront_booking_id(booking_id, owner)
+            if existing is None:
+                raise
+            logger.info("Checkfront booking %s already imported as %s", booking_id, existing.event_id)
+            return existing
         logger.info("Checkfront event created: %s (booking %s)", doc["event_id"], booking_id)
         return Event(**doc)
 

@@ -38,6 +38,37 @@ jobs:
       - run: ruff check .
       - run: python -m pytest -q
 
+  api-mongo:
+    name: API tests against MongoDB
+    runs-on: ubuntu-latest
+    services:
+      mongo:
+        image: mongo:8.0
+        ports:
+          - 27017:27017
+        options: >-
+          --health-cmd "mongosh --quiet --eval 'db.runCommand({ping: 1}).ok'"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    defaults:
+      run:
+        working-directory: api
+    env:
+      TEST_MONGODB_URI: mongodb://localhost:27017
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: |
+            api/requirements.txt
+            api/requirements-dev.txt
+      - run: pip install -r requirements-dev.txt
+      # Tests marked mongo exercise real indexes (unique, TTL, duplicate keys)
+      - run: python -m pytest -q -m mongo
+
   frontend:
     name: Frontend lint, tests and build
     runs-on: ubuntu-latest

@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 
 import asyncio
-import json
 import os
 import re
 import time
@@ -17,7 +16,8 @@ from prometheus_fastapi_instrumentator import Instrumentator
 from app.bootstrap.dev_seed import seed_dev_events
 from app.bootstrap.initial_admin import ensure_initial_admin
 from app.bootstrap.migrate_owners import migrate_owners
-from app.db.mongo import DB_NAME, MongoClient
+from app.db.indexes import ensure_indexes
+from app.db.mongo import MongoClient
 from app.db.redis import RedisClient
 from app.logger import get_logger, request_id_var
 from app.repositories.event_repository import EventRepository
@@ -80,18 +80,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.mongo_client = client
     redis = RedisClient()
     app.state.redis_client = redis
-    indexes_path = os.path.join(os.path.dirname(__file__), "db", "indexes.json")
-    with open(indexes_path) as f:
-        indexes = json.load(f)
-    for index in indexes:
-        logger.info("Creating index on %s.%s", DB_NAME, index["collection"])
-        await client.create_index(
-            db_name=DB_NAME,
-            collection_name=index["collection"],
-            keys=index["keys"],
-            unique=index.get("unique", False),
-            expire_after_seconds=index.get("expireAfterSeconds")
-        )
+    await ensure_indexes(client)
     await ensure_initial_admin(client)
     await migrate_owners(client)
     # ENV=development only: fresh mock events for the initial admin
