@@ -49,6 +49,10 @@ _Avoid_: Reservation
 One session of organised play, such as a Booking's party or a tournament day. It has one pool of Players and one match format.
 _Avoid_: Group
 
+**Booking cancelled**:
+The flag on an Event whose Booking was cancelled in Checkfront after the Event was created. The Event stays open until Staff close it. While no Throw has been recorded in it, it is also taken off its Arenas.
+_Avoid_: Voided
+
 ### Scoring
 
 **Match**:
