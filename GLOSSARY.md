@@ -76,6 +76,10 @@ One set of throws within a Match. A Round has one winner or is level. On its own
 The throw-off that settles a level Match: single throws at the bull, going up to clutch when both hit.
 _Avoid_: Big Axe
 
+**Tie Breaker attempt**:
+One Throw each in the Tie Breaker, at the bull or, once both have hit, at clutch. It is not a Round.
+_Avoid_: Tie Breaker Round
+
 **Throw**:
 A single axe throw and the points it scored.
 
@@ -83,7 +87,7 @@ A single axe throw and the points it scored.
 A Throw called before it is thrown, on a Player's last axe of a Round or in the Tie Breaker once both Players hit the bull. It scores more than a bull or nothing.
 
 **Ruleset**:
-The scores a Throw can earn. **IATF** (the default): 0, 1, 3 or 5, and a Clutch scores 7 or 0. **Urban**: 0 to 5, and a Clutch scores 6, 7 or 0. Every Match in an Event uses the Event's Ruleset. It covers scores only, not Tie breaker, Out of reach or Play all rounds.
+The scores a Throw can earn, and the order the Standings are ranked in. **IATF** (the default): 0, 1, 3 or 5, and a Clutch scores 7 or 0. **Urban**: 0 to 5, and a Clutch scores 6, 7 or 0. Every Match in an Event uses the Event's Ruleset. It does not cover Tie breaker, Out of reach or Play all rounds.
 _Avoid_: Face, scoring mode
 
 ### Tournaments
@@ -103,11 +107,15 @@ One pairing cycle in Swiss Pool Play, where every Player throws once.
 _Avoid_: Round (alone)
 
 **Standings**:
-Pool Play Players ranked by match wins, Rounds won, highest Round, total points, then Strength of Schedule. Always computed live from Matches and Throws, in one place (`live_standings` in `api/app/services/event_stages.py`); the copy stored by Generate Scores is read only to seed the Bracket.
+Pool Play Players ranked in their Ruleset's order. **IATF**: match wins, Rounds won, highest Round, total points, then Strength of Schedule. **Urban**: match wins, Rounds won, Opponents' Rounds Won, then fewest Rounds lost. Always computed live from Matches and Throws, and the Bracket is seeded from them as they stand when it is generated.
 
 **Strength of Schedule**:
-The Pool Play match wins of a Player's opponents added up. It is the last standings tiebreak.
+The Pool Play match wins of a Player's opponents added up. It is the last IATF standings tiebreak.
 _Avoid_: Strength of bracket
+
+**Opponents' Rounds Won**:
+The Rounds won by a Player's Pool Play opponents, added up. It is the third Urban standings tiebreak.
+_Avoid_: TB
 
 **Bracket**:
 The single-elimination stage of a Tournament, seeded from the Pool Play standings.
