@@ -23,6 +23,7 @@ class LaneGroup(BaseModel):
     roster: list[RosterPlayer] = []
     source: str = "manual"
     checkfront_booking_code: Optional[str] = None
+    booking_cancelled_at: Optional[datetime] = None
     start_timestamp: Optional[datetime] = None
     checkfront_qty: int = 1
     suggested_arena_count: int = 1

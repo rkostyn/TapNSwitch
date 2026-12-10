@@ -40,6 +40,7 @@ def as_lane_group(event: Event) -> LaneGroup:
         roster=event.roster,
         source=event.source,
         checkfront_booking_code=event.checkfront_booking_code,
+        booking_cancelled_at=event.booking_cancelled_at,
         start_timestamp=event.start_timestamp,
         checkfront_qty=event.checkfront_qty,
         suggested_arena_count=event.suggested_arena_count,

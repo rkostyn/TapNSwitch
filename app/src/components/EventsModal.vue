@@ -243,6 +243,7 @@
                   <ArenaChips :arenaIds="event.arena_ids" />
                   <span v-if="eventTypeOf(event) === 'tournament'" class="type-badge tournament">Tournament</span>
                   <span v-if="event.source === 'checkfront'" class="checkfront-badge">Checkfront</span>
+                  <span v-if="event.booking_cancelled_at" class="type-badge cancelled">Booking cancelled</span>
                   <span v-if="event.is_finished" class="closed-badge">Closed</span>
                 </span>
                 <span class="event-meta">
@@ -466,6 +467,10 @@
   background: var(--color-bg-secondary);
   color: var(--color-muted);
   border-radius: 10px;
+}
+
+.event-name .type-badge.cancelled {
+  margin-left: 8px;
 }
 
 .checkfront-badge {

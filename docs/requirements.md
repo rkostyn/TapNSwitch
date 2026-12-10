@@ -114,6 +114,9 @@ Baltimore Floor (keep this simple):
   - Booking size hints how many Arenas they need: 1–6 → 1, 7–10 → 2, 11–20 → 3
   - If Checkfront's item name mentions a color, that Arena is suggested
   - Closing an event frees its Arenas so the next Event can use them
+  - A Booking cancelled in Checkfront (by webhook or Sync) after it became an Event flags that Event as Booking cancelled. The flag shows on the Event, in the Events list and on the Lanes. The Event stays open until Staff close it; nothing closes it automatically.
+    - If no Throw has been recorded in the Event yet, it is also taken off its Arenas, freeing them. Once Players have thrown, it stays on its Arenas so no Match in play disappears from a Lane.
+    - A cancellation for a Booking that never became an Event is ignored.
   - The Events list shows about 5 events, then scrolls.
   - The Lanes waiting list is searchable and scrolls after 5 Bookings; the selected Booking stays in it until another is picked. Arena cards keep one size.
   - An Event on an Arena shows as a card inside that Arena, with a link to open the event.

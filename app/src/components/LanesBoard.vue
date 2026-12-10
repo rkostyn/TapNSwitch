@@ -227,6 +227,7 @@
                 <span class="waiting-name">
                   {{ groupTitle(row.group) }}
                   <span v-if="eventTypeOf(row.group) === 'tournament'" class="type-badge tournament">Tournament</span>
+                  <span v-if="row.group.booking_cancelled_at" class="type-badge cancelled">Booking cancelled</span>
                 </span>
                 <span v-if="row.more" class="waiting-meta">Already on {{ arenaLabel(row.group.arena_ids) }}</span>
                 <span v-else class="waiting-meta">
@@ -273,6 +274,7 @@
                 <span class="arena-group">
                   {{ groupTitle(arena.group) }}
                   <span v-if="eventTypeOf(arena.group) === 'tournament'" class="type-badge tournament">Tournament</span>
+                  <span v-if="arena.group.booking_cancelled_at" class="type-badge cancelled">Booking cancelled</span>
                 </span>
                 <span class="arena-group-meta">{{ arena.group.players.length }} players</span>
                 <button class="text-btn group-link" type="button" @click.stop="openGroup(arena.group)">Open event →</button>

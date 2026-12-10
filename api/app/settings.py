@@ -21,6 +21,8 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # STOP/PREP are Checkfront's arrived / about-to-arrive statuses on the floor.
 DEFAULT_ACCEPT_STATUSES = frozenset({"PAID", "CONF", "PEND", "HOLD", "WAIT", "STOP", "PREP"})
+# VOID is Checkfront's cancelled status: it flags an imported Booking's Event.
+CANCELLED_STATUSES = frozenset({"VOID"})
 GROUP_MODES = frozenset({"booking", "session"})
 
 

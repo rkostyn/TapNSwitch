@@ -57,6 +57,10 @@ class ThrowRepository:
         logger.info("Deleted %d throws for event %s", result.deleted_count, event_id)
         return result.deleted_count
 
+    async def event_has_throws(self, event_id: str) -> bool:
+        collection = await self._collection()
+        return await collection.find_one({"event_id": event_id}, {"_id": 0, "throw_id": 1}) is not None
+
     async def get_throws_by_criteria(self, throws_get: ThrowsGet) -> list[Throw]:
         collection = await self._collection()
         query = throws_get.model_dump(exclude_none=True)
