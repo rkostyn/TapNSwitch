@@ -51,7 +51,7 @@ describe('EventDetail standings', () => {
 
   it('keeps the IATF columns for an IATF Event', async () => {
     expect(await standingsTable('iatf')).toEqual({
-      headers: ['#', 'Player', 'Wins', 'Rounds Won', 'Best Round', 'Points', 'SoB'],
+      headers: ['#', 'Player', 'Wins', 'Rounds Won', 'Best Round', 'Points', 'SoS'],
       row: ['1', 'Ann', '2', '5', '15', '40', '1.5'],
     })
   })
