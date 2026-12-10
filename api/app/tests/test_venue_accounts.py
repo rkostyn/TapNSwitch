@@ -298,6 +298,7 @@ async def test_tv_stream_pushes_changes_and_ends_when_the_link_is_regenerated(cl
     from app.routes.display import lane_events
 
     monkeypatch.setattr("app.routes.display.STREAM_POLL_SECONDS", 0)
+    monkeypatch.setattr("app.routes.display.RESOLVE_RETRY_SECONDS", (0, 0, 0))
     account = _new_account("stream")
     headers = _headers(client, account)
     link = {"lane_uuid": _links(client, headers)["green-1"], "lane_id": "green-1", "owner": account["user_id"]}
@@ -316,6 +317,34 @@ async def test_tv_stream_pushes_changes_and_ends_when_the_link_is_regenerated(cl
 
     client.post(f"/admin/users/{account['user_id']}/lanes/green-1/regenerate", cookies=admin_cookies())
     assert (await anext(stream)).startswith("event: gone")
+
+
+async def test_tv_stream_rides_out_a_momentary_failed_lookup(client, redis_client, monkeypatch):
+    from app.routes.display import lane_events
+
+    monkeypatch.setattr("app.routes.display.STREAM_POLL_SECONDS", 0)
+    monkeypatch.setattr("app.routes.display.RESOLVE_RETRY_SECONDS", (0.05, 0.05, 0.05))
+    account = _new_account("stream-blip")
+    headers = _headers(client, account)
+    link = {"lane_uuid": _links(client, headers)["green-1"], "lane_id": "green-1", "owner": account["user_id"]}
+
+    async def never():
+        return False
+
+    stream = lane_events(_fake_mongo, redis_client, link, never)
+    await anext(stream), await anext(stream)  # retry hint, first state
+
+    # The link is missing for a lookup, then back before the stream retries
+    links = await _fake_mongo.get_collection(DB_NAME, "lane_links")
+    doc = await links.find_one({"lane_uuid": link["lane_uuid"]}, {"_id": 0})
+    await links.delete_one({"lane_uuid": link["lane_uuid"]})
+    client.put("/tv/lane/green-1", json={"leftName": "Ann"}, headers=headers)
+    pending = asyncio.create_task(anext(stream))
+    await asyncio.sleep(0.01)
+    await links.insert_one(doc)
+
+    event = await pending
+    assert event.startswith("data: ") and json.loads(event[len("data: "):])["live"]["leftName"] == "Ann"
 
 
 def _slow_mongo(monkeypatch):
