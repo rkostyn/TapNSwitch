@@ -13,6 +13,7 @@ from app.services.errors import ConflictError
 from app.services.event_stages import get_open_event
 from app.services.match_guards import get_match_or_404, require_lock_holder
 from app.services.match_results import (
+    WINNER_MOVED_ON,
     decide_match_winner,
     require_decided,
     update_match_winner,
@@ -65,12 +66,14 @@ async def get_match(
     return result
 
 
-@router.delete("/{match_id}", status_code=204, dependencies=[Depends(held_match_guard)])
+@router.delete("/{match_id}", status_code=204)
 async def delete_match(
     match_id: str,
-    current_user: str = Depends(get_current_user),
+    match: Match = Depends(held_match_guard),
     mongo_client: MongoClient = Depends(get_mongo_client),
 ):
+    if await winner_moved_on(mongo_client, match):
+        raise ConflictError(f"{WINNER_MOVED_ON}, so the Match can't be deleted")
     if not await cascade.delete_match(mongo_client, match_id):
         raise HTTPException(status_code=404, detail="Match not found")
 
@@ -110,10 +113,7 @@ async def reopen_match(
     if not existing.is_finished:
         raise HTTPException(status_code=409, detail="Match is not finished")
     if await winner_moved_on(mongo_client, existing):
-        raise ConflictError(
-            "The winner of this Bracket Match has already gone through to the next Bracket Round, "
-            "so the Match can't be reopened"
-        )
+        raise ConflictError(f"{WINNER_MOVED_ON}, so the Match can't be reopened")
     result = await repo.reopen_match(match_id, holder)
     if not result:
         # Finished again or locked by another Client since the checks above

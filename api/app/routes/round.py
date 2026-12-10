@@ -4,11 +4,13 @@ from app.db.mongo import MongoClient
 from app.dependencies import get_current_user, get_mongo_client, rate_limit
 from app.logger import get_logger
 from app.models.round import Round, RoundCreate
+from app.repositories.match_repository import MatchRepository
 from app.repositories.round_repository import RoundRepository
 from app.routes.guards import held_round_guard, match_guard, round_guard
 from app.services.access import owned_match
 from app.services.errors import InvalidError
 from app.services.match_guards import load_scorable_match
+from app.services.match_results import require_winner_kept
 
 logger = get_logger(__name__)
 
@@ -57,12 +59,15 @@ async def get_round(
     return result
 
 
-@router.delete("/{round_id}", status_code=204, dependencies=[Depends(held_round_guard)])
+@router.delete("/{round_id}", status_code=204)
 async def delete_round(
     round_id: str,
-    current_user: str = Depends(get_current_user),
+    round_: Round = Depends(held_round_guard),
     mongo_client: MongoClient = Depends(get_mongo_client),
 ):
+    match = await MatchRepository(mongo_client).get_match(round_.match_id)
+    if match:
+        await require_winner_kept(mongo_client, match, lambda throws: [t for t in throws if t.round_id != round_id])
     repo = RoundRepository(mongo_client)
     if not await repo.delete_round(round_id):
         raise HTTPException(status_code=404, detail="Round not found")

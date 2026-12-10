@@ -34,10 +34,8 @@ async def decide_match_winner(
     )
 
 
-WINNER_MOVED_ON = (
-    "The winner of this Bracket Match has already gone through to the next Bracket Round, "
-    "so a score change that would change the winner is refused"
-)
+# Why a change to a Bracket Match whose winner has moved on is refused; each refusal adds what it refuses
+WINNER_MOVED_ON = "The winner of this Bracket Match has already gone through to the next Bracket Round"
 
 
 async def winner_moved_on(mongo_client: MongoClient, match: Match) -> bool:
@@ -61,7 +59,7 @@ async def require_winner_kept(mongo_client: MongoClient, match: Match, change: C
     if not await winner_moved_on(mongo_client, match):
         return
     if await decide_match_winner(mongo_client, match, change) != match.winner_id:
-        raise ConflictError(WINNER_MOVED_ON)
+        raise ConflictError(f"{WINNER_MOVED_ON}, so a score change that would change the winner is refused")
 
 
 async def require_decided(mongo_client: MongoClient, match: Match) -> None:
