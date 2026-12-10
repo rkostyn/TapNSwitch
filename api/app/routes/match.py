@@ -62,7 +62,7 @@ async def get_match(
     return result
 
 
-@router.delete("/{match_id}", status_code=204, dependencies=[Depends(match_guard)])
+@router.delete("/{match_id}", status_code=204, dependencies=[Depends(held_match_guard)])
 async def delete_match(
     match_id: str,
     current_user: str = Depends(get_current_user),

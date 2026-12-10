@@ -76,3 +76,13 @@ def test_match_rounds_update_is_refused_for_a_client_without_the_lock(client, au
     allowed = client.patch(f"/match/{match_id}/rounds", json=body, headers=as_client(auth_token, "ipad-one"))
     assert allowed.status_code == 200
     assert allowed.json()["rounds_per_match"] == 3
+
+
+def test_match_delete_is_refused_for_a_client_without_the_lock(client, auth_token):
+    match_id = make_match(client, auth_token)
+    lock(client, auth_token, match_id)
+
+    refused = client.delete(f"/match/{match_id}", headers=as_client(auth_token, "ipad-two"))
+    assert refused.status_code == 423
+    allowed = client.delete(f"/match/{match_id}", headers=as_client(auth_token, "ipad-one"))
+    assert allowed.status_code == 204
