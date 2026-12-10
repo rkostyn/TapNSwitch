@@ -7,12 +7,12 @@ from app.db.mongo import MongoClient
 from app.models.match import Match
 from app.models.throw import ThrowsGet, ThrowSubmit
 from app.models.tie_breaker import TieBreakerPhase
-from app.repositories.event_repository import EventRepository
 from app.repositories.round_repository import RoundRepository
 from app.repositories.throw_repository import ThrowRepository
 from app.services.errors import ConflictError, InvalidError
 from app.services.match_decided import THROWS_PER_ROUND, why_no_tie_breaker
 from app.services.match_guards import require_valid_throw
+from app.services.match_results import event_of
 from app.services.tie_breaker import attempt_points, next_phase
 
 
@@ -53,7 +53,7 @@ async def _require_tie_breaker(mongo_client: MongoClient, match: Match) -> None:
     (``why_no_tie_breaker``), under its Event's settings."""
     rounds = await RoundRepository(mongo_client).get_rounds_by_match(match.match_id)
     throws = await ThrowRepository(mongo_client).get_throws_by_criteria(ThrowsGet(match_id=match.match_id))
-    event = await EventRepository(mongo_client).get_event(match.event_id) if match.event_id else None
+    event = await event_of(mongo_client, match)
     reason = why_no_tie_breaker(
         match, rounds, throws,
         out_of_reach=event.out_of_reach if event else False,
