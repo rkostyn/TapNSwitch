@@ -128,6 +128,13 @@ For tournament events the default Format is Swiss (see Tournament below).
 
 As a user, if I select a round, I can update the scores even if the match is finished.
 
+Scores are saved so venue Wi-Fi can't duplicate, lose or misplace them:
+  - The Client names each Throw and Round it creates. Sending the same one again (a retry after a lost answer) stores it once, and a Match never has two Rounds with the same number.
+  - Editing a score replaces that Throw's points in one step; it keeps its place, and is checked like a new Throw.
+  - A score that could not be saved is kept on the device, survives a reload, and is retried in order until the server has it. It shows an "unsaved" mark until then, and the Match can't be finished while any score is unsaved.
+  - The Lane TV shows scores as they are entered, saved or not.
+  - A Match that fails to load shows an error and a Try again button, not an empty board that can be scored.
+
 
 A match is considered a draw if there are equal rounds taken between Players.  Ties do no count for either Player.
 If a match is tied, then there is a Tie Breaker. 

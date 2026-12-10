@@ -73,8 +73,10 @@ export function createThrowOutbox() {
   }
 
   function setProblem(matchId: string, message: string | null) {
-    const { [matchId]: _, ...rest } = problems.value
-    problems.value = message ? { ...rest, [matchId]: message } : rest
+    const next = { ...problems.value }
+    if (message) next[matchId] = message
+    else delete next[matchId]
+    problems.value = next
   }
 
   /** Queue a save and start sending it. */
