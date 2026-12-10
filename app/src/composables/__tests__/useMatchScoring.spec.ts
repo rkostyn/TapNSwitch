@@ -232,4 +232,52 @@ describe('useMatchScoring on venue Wi-Fi', () => {
     expect(ana(scoring, 0)).toBeNull()
     expect(fakeScoringApi.throws).toEqual([])
   })
+
+  describe('in the Tie Breaker', () => {
+    /** A one-Round Match thrown level, its Tie Breaker started. */
+    async function levelMatchInTieBreaker() {
+      const scoring = await openEventMatch(1)
+      await throwRound(scoring, [1, 1, 1, 1, 1], [1, 1, 1, 1, 1])
+      scoring.startTiebreak()
+      return scoring
+    }
+
+    const attemptThrows = () =>
+      fakeScoringApi.tieBreaker('match-1').map(a => a.throws.map(t => [t.player_id, t.points]))
+
+    it('stores a Tie Breaker Throw once when its save landed but the answer was lost', async () => {
+      const scoring = await levelMatchInTieBreaker()
+      fakeScoringApi.loseNextResponse('submitThrow')
+
+      await throwRound(scoring, [5], [5])
+      await retry()
+
+      expect(attemptThrows()).toEqual([[['p1', 5], ['p2', 5]]])
+      expect(scoring.sync.unsavedCount.value).toBe(0)
+    })
+
+    it('keeps unsaved Tie Breaker Throws through a reload, shows them, and delivers them in order', async () => {
+      const first = await levelMatchInTieBreaker()
+      await throwRound(first, [5], [5])
+      fakeScoringApi.failNext('submitThrow', 100)
+      await throwRound(first, [0], [0])
+      first.score(1, { points: 7, clutch: true })
+      await flushPromises()
+
+      throwOutbox.reload()
+      const reopened = await openEventMatch(1)
+
+      expect(reopened.tiebreak.value?.s1.map(s => s?.value ?? null)).toEqual([5, 0, 7])
+      expect(reopened.tiebreak.value?.s2.map(s => s?.value ?? null)).toEqual([5, 0, null])
+      expect(reopened.tiebreak.value?.phase).toBe('clutch')
+      expect(reopened.sync.isUnsaved(reopened.tiebreak.value?.s1[0])).toBe(false)
+      expect(reopened.sync.isUnsaved(reopened.tiebreak.value?.s1[2])).toBe(true)
+
+      fakeScoringApi.stopFailing('submitThrow')
+      await retry()
+
+      expect(attemptThrows()).toEqual([[['p1', 5], ['p2', 5]], [['p1', 0], ['p2', 0]], [['p1', 7]]])
+      expect(reopened.sync.unsavedCount.value).toBe(0)
+    })
+  })
 })

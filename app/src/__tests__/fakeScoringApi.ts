@@ -1,6 +1,6 @@
 // An in-memory stand-in for the scoring endpoints of '../api' (Rounds,
-// Throws, finishing a Match), so composables and components run their real
-// sync code against something that behaves like the server.
+// Throws, the Tie Breaker, finishing a Match), so composables and components
+// run their real sync code against something that behaves like the server.
 //
 // Use it from a spec with vi.mock (paths relative to the spec):
 //
@@ -8,18 +8,19 @@
 //   vi.mock('<path>/api', async () => (await import('<path>/__tests__/fakeScoringApi')).fakeApiModule())
 //   beforeEach(() => fakeScoringApi.reset())
 //
-// Then read what was saved (fakeScoringApi.throws, .rounds), seed a Match
-// before loading it (seedRound, seedThrow), make the next call to an endpoint
-// fail (failNext('submitThrow')), or let it land but lose its answer, as on
-// venue Wi-Fi (loseNextResponse('submitThrow')).
+// Then read what was saved (fakeScoringApi.throws, .rounds, .tieBreaker(matchId)),
+// seed a Match before loading it (seedRound, seedThrow), make the next call to
+// an endpoint fail (failNext('submitThrow')), or let it land but lose its
+// answer, as on venue Wi-Fi (loseNextResponse('submitThrow')).
 //
 // Like the server, a client-minted throw_id or round_id (or a Round's Match
 // and sequence) already stored returns what is stored instead of a twin.
 
 import { vi } from 'vitest'
-import type { ApiRound, ApiThrow } from '../api'
+import type { ApiRound, ApiThrow, ApiTieBreakerAttempt } from '../api'
 
-type Endpoint = 'startRound' | 'getRoundsByMatch' | 'submitThrow' | 'editThrow' | 'getThrows' | 'deleteThrow' | 'finishMatch'
+type Endpoint =
+  'startRound' | 'getRoundsByMatch' | 'submitThrow' | 'editThrow' | 'getThrows' | 'deleteThrow' | 'finishMatch' | 'getMatch'
 
 /** A failed request, with the HTTP status the server answered (if any). */
 export class FakeApiError extends Error {
@@ -28,9 +29,32 @@ export class FakeApiError extends Error {
   }
 }
 
+const BULL = 5
+const MISSED_CLUTCH_LIMIT = 3
+
+/** The phase the next attempt is thrown in, as the API works it out (app/services/tie_breaker.py). */
+function nextPhase(attempts: ApiTieBreakerAttempt[]): 'bull' | 'clutch' {
+  let phase: 'bull' | 'clutch' = 'bull'
+  let missed = 0
+  for (const a of attempts) {
+    const [t1, t2] = a.throws
+    if (!t1 || !t2 || t1.points !== t2.points) continue
+    if (phase === 'bull') {
+      if (t1.points === BULL) phase = 'clutch'
+    } else if (t1.points > 0) {
+      missed = 0
+    } else if (++missed >= MISSED_CLUTCH_LIMIT) {
+      phase = 'bull'
+      missed = 0
+    }
+  }
+  return phase
+}
+
 function createFakeScoringApi() {
   let rounds: ApiRound[] = []
   let throws: ApiThrow[] = []
+  let tieBreakers: Record<string, ApiTieBreakerAttempt[]> = {}
   let finished: string[] = []
   let failures: Partial<Record<Endpoint, number>> = {}
   let lost: Partial<Record<Endpoint, number>> = {}
@@ -72,11 +96,14 @@ function createFakeScoringApi() {
       return rounds.filter(r => r.match_id === matchId)
     }),
     submitThrow: vi.fn(async (input: {
-      throwId?: string; playerId: string; roundId: string; matchId: string; eventId?: string | null
+      throwId?: string; playerId: string; roundId?: string; tieBreakerAttempt?: number; matchId: string
+      eventId?: string | null
       points: number; isDrop?: boolean; clutchCalled?: boolean
     }): Promise<string> => {
       const err = failure('submitThrow')
       if (err) throw err
+      if (input.tieBreakerAttempt) return answer('submitThrow', addTieBreakerThrow(input.matchId, input.tieBreakerAttempt, input))
+      if (!input.roundId) throw new FakeApiError('fake submitThrow: a Throw needs a roundId or a tieBreakerAttempt', 422)
       const existing = input.throwId ? throws.find(t => t.throw_id === input.throwId) : undefined
       if (existing) return answer('submitThrow', existing.throw_id)
       const t = seedThrow({
@@ -105,12 +132,42 @@ function createFakeScoringApi() {
       throws = throws.filter(t => t.throw_id !== throwId)
       answer('deleteThrow', undefined)
     }),
+    getMatch: vi.fn(async (matchId: string) => {
+      const err = failure('getMatch')
+      if (err) throw err
+      return { match_id: matchId, tie_breaker: tieBreakers[matchId] ?? [] }
+    }),
     finishMatch: vi.fn(async (matchId: string) => {
       const err = failure('finishMatch')
       if (err) throw err
       finished.push(matchId)
       return { match_id: matchId, is_finished: true }
     }),
+  }
+
+  // Like the API: a Throw goes into the current attempt, or opens the next one
+  // once the current one is thrown and level; anything else is refused
+  function addTieBreakerThrow(
+    matchId: string, attempt: number,
+    input: { throwId?: string; playerId: string; points: number; isDrop?: boolean; clutchCalled?: boolean },
+  ): string {
+    const attempts = (tieBreakers[matchId] ??= [])
+    // A retried Throw already stored
+    if (attempts.some(a => a.throws.some(t => t.throw_id === input.throwId))) return input.throwId!
+    const current = attempts[attempts.length - 1]
+    const thrown = { throw_id: input.throwId ?? nextId('throw'), timestamp: new Date(Date.UTC(2026, 0, 1) + ids * 1000).toISOString(),
+      player_id: input.playerId, points: input.points, clutch_called: !!input.clutchCalled, is_drop: !!input.isDrop }
+    if (attempt === attempts.length + 1) {
+      if (current && (current.throws.length < 2 || current.throws[0]!.points !== current.throws[1]!.points)) {
+        throw new FakeApiError(`fake submitThrow: attempt ${attempts.length} is not thrown and level`, 409)
+      }
+      attempts.push({ phase: nextPhase(attempts), throws: [thrown] })
+    } else if (attempt === attempts.length && current && !current.throws.some(t => t.player_id === input.playerId)) {
+      current.throws.push(thrown)
+    } else {
+      throw new FakeApiError(`fake submitThrow: no Throw by ${input.playerId} in Tie Breaker attempt ${attempt}`, 409)
+    }
+    return thrown.throw_id
   }
 
   /** Store a Round as if a Client had created it. */
@@ -136,11 +193,17 @@ function createFakeScoringApi() {
     get rounds() { return rounds },
     get throws() { return throws },
     get finished() { return finished },
+    /** A Match's Tie Breaker attempts as the server stored them. */
+    tieBreaker(matchId: string): ApiTieBreakerAttempt[] { return tieBreakers[matchId] ?? [] },
     seedRound,
     seedThrow,
     /** Make the next `times` calls to `name` reject. */
     failNext(name: Endpoint, times = 1) {
       failures[name] = (failures[name] ?? 0) + times
+    },
+    /** Let calls to `name` succeed again, however many `failNext` had left. */
+    stopFailing(name: Endpoint) {
+      failures[name] = 0
     },
     /** Let the next `times` calls to `name` land, then fail as if the answer was lost. */
     loseNextResponse(name: Endpoint, times = 1) {
@@ -149,6 +212,7 @@ function createFakeScoringApi() {
     reset() {
       rounds = []
       throws = []
+      tieBreakers = {}
       finished = []
       failures = {}
       lost = {}

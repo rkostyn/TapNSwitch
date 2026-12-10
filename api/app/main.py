@@ -16,6 +16,7 @@ from prometheus_fastapi_instrumentator import Instrumentator
 from app.bootstrap.dev_seed import seed_dev_events
 from app.bootstrap.initial_admin import ensure_initial_admin
 from app.bootstrap.migrate_owners import migrate_owners
+from app.bootstrap.migrate_tie_breakers import migrate_tie_breaker_rounds
 from app.db.indexes import ensure_indexes
 from app.db.mongo import MongoClient
 from app.db.redis import RedisClient
@@ -83,6 +84,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     await ensure_indexes(client)
     await ensure_initial_admin(client)
     await migrate_owners(client)
+    await migrate_tie_breaker_rounds(client)
     # ENV=development only: fresh mock events for the initial admin
     try:
         await seed_dev_events(client)

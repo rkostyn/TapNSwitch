@@ -1,12 +1,21 @@
 // Server sync for the Match on the scoring screen. Each placed score gets a
 // client-minted throw_id and goes to the persisted outbox (throwOutbox), which
-// creates its Round if needed and delivers it, retrying until the server has
-// it; an edit is one replace of that Throw. An event match is rebuilt from the
-// server, plus any saves still waiting in the outbox, when it is opened.
+// creates its Round if needed, or names its Tie Breaker attempt, and delivers
+// it, retrying until the server has it; an edit is one replace of that Throw.
+// An event match is rebuilt from the server (its Rounds, Throws and Tie
+// Breaker), plus any saves still waiting in the outbox, when it is opened.
 // Casual matches (no MatchContext) never touch the server.
 
 import { computed, ref } from 'vue'
-import { apiErrorMessage, finishMatch, getRoundsByMatch, getThrows, type ApiThrow } from '../api'
+import {
+  apiErrorMessage,
+  finishMatch,
+  getMatch,
+  getRoundsByMatch,
+  getThrows,
+  type ApiThrow,
+  type ApiTieBreakerAttempt,
+} from '../api'
 import { releaseMatch } from '../matchLock'
 import type { MatchContext } from '../match'
 import type { PlayerSide, ScoreEntry, Slot } from '../scoring/types'
@@ -80,6 +89,22 @@ export function useMatchSync(context: () => MatchContext | null) {
     })
   }
 
+  /**
+   * Save a Tie Breaker throw into `attempt` (from 1) on the Match. The outbox
+   * sends a Match's saves in order, so the throw that opens an attempt is
+   * stored before the one that follows it.
+   */
+  function saveTiebreakThrow(entry: ScoreEntry, player: PlayerSide, attempt: number) {
+    const ctx = context()
+    if (!ctx) return
+    entry.throwId = crypto.randomUUID()
+    throwOutbox.enqueue({
+      kind: 'submit', matchId: matchId.value, throwId: entry.throwId, roundSeq: 0, tieBreakerAttempt: attempt,
+      player1Id: ctx.player1Id, player2Id: ctx.player2Id, playerId: player === 1 ? ctx.player1Id : ctx.player2Id,
+      eventId: ctx.eventId ?? null, points: entry.value, clutch: !!entry.clutch, drop: !!entry.drop,
+    })
+  }
+
   /** Delete a cleared score's throw. */
   function removeThrow(old: Slot | undefined) {
     if (!context() || !old?.throwId) return
@@ -87,22 +112,29 @@ export function useMatchSync(context: () => MatchContext | null) {
   }
 
   /**
-   * Load an event match's rounds and throws. `restore` rebuilds local state
-   * from the throws (with the outbox's waiting saves applied) and returns the
-   * live round number, which is then made to exist on the server. If the
-   * load fails, `loadFailed` is set and nothing is restored.
+   * Load an event match's rounds, throws and Tie Breaker. `restore` rebuilds
+   * local state from them (with the outbox's waiting saves applied) and
+   * returns the live round number, which is then made to exist on the server.
+   * If the load fails, `loadFailed` is set and nothing is restored.
    */
-  async function load(ctx: MatchContext, restore: (throws: ApiThrow[], roundIdBySeq: Record<number, string>) => number) {
+  async function load(
+    ctx: MatchContext,
+    restore: (throws: ApiThrow[], roundIdBySeq: Record<number, string>, tieBreaker: ApiTieBreakerAttempt[]) => number,
+  ) {
     let liveRound: number
     try {
-      const rounds = await getRoundsByMatch(ctx.matchId)
+      const [rounds, throws, match] = await Promise.all([
+        getRoundsByMatch(ctx.matchId),
+        getThrows({ matchId: ctx.matchId }),
+        getMatch(ctx.matchId),
+      ])
       const map: Record<number, string> = {}
       for (const r of rounds) map[r.sequence] = r.round_id
-      const throws = await getThrows({ matchId: ctx.matchId })
       roundIdBySeq.value = map
       throwOutbox.rememberRounds(ctx.matchId, map)
       const shown = throwOutbox.overlay(ctx.matchId, throws, map)
-      liveRound = restore(shown.throws, shown.roundIdBySeq)
+      const tieBreaker = throwOutbox.overlayTieBreaker(ctx.matchId, match.tie_breaker ?? [])
+      liveRound = restore(shown.throws, shown.roundIdBySeq, tieBreaker)
     } catch (e) {
       console.error(`Failed to load match ${ctx.matchId} from the server`, e)
       loadFailed.value = true
@@ -155,6 +187,7 @@ export function useMatchSync(context: () => MatchContext | null) {
     ensureRound,
     startRoundInBackground,
     saveThrow,
+    saveTiebreakThrow,
     removeThrow,
     load,
     finish,

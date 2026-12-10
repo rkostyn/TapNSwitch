@@ -29,6 +29,12 @@ def _get_path(doc, path: str):
             cur = cur[part]
         elif isinstance(cur, list) and part.isdigit() and int(part) < len(cur):
             cur = cur[int(part)]
+        elif isinstance(cur, list) and not part.isdigit():
+            # An array of documents: the field's value in each one that has it
+            found = [e[part] for e in cur if isinstance(e, dict) and part in e]
+            if not found:
+                return _MISSING
+            cur = found
         else:
             return _MISSING
     return cur
@@ -183,7 +189,12 @@ def _array_field(doc: dict, key: str, op: str) -> list:
     """The array at ``key``, created empty if missing; non-arrays are an error,
     as in MongoDB."""
     if "." in key:
-        raise UnsupportedQueryOperator(f"Fake Mongo does not implement dotted paths in {op}")
+        # A path through embedded documents and array positions, e.g. "a.0.b"
+        head, _, rest = key.rpartition(".")
+        parent = _get_path(doc, head)
+        if not isinstance(parent, dict):
+            raise UnsupportedQueryOperator(f"Fake Mongo can only {op} into an existing document at {head!r}")
+        return _array_field(parent, rest, op)
     if key not in doc:
         doc[key] = []
     if not isinstance(doc[key], list):

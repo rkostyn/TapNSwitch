@@ -76,7 +76,7 @@ def test_finished_match_winner_recomputed_on_edit(client, auth_token):
     assert client.get(f"/match/{match_id}", headers={"Authorization": f"Bearer {auth_token}"}).json()["winner_id"] == "player_1"
 
     # A post-finish correction flips the round — winner updates automatically
-    submit("player_2", 7, clutch=True)
+    submit("player_2", 5)
     assert client.get(f"/match/{match_id}", headers={"Authorization": f"Bearer {auth_token}"}).json()["winner_id"] == "player_2"
 
 
@@ -268,6 +268,12 @@ def make_casual_match(client, auth_token, ruleset):
 
 
 def submit_points(client, auth_token, match_id, round_id, points, clutch=False, drop=False):
+    if clutch:
+        # A Clutch is called on a Player's last axe of a Round: throw the axes before it
+        thrown = client.get("/throw/search", params={"round_id": round_id, "player_id": THROW_PAYLOAD["player_id"]},
+                            headers=auth_headers(auth_token)).json()
+        for _ in range(len(thrown), 4):
+            submit_points(client, auth_token, match_id, round_id, 0)
     return client.post(
         "/throw/submit",
         json={**make_throw_payload(match_id, round_id), "points": points, "clutch_called": clutch, "is_drop": drop},
@@ -357,9 +363,9 @@ async def test_a_match_stored_without_a_ruleset_is_checked_as_iatf(client, auth_
     await collection.update_one({"match_id": match_id}, {"$unset": {"ruleset": ""}})
     assert "ruleset" not in await collection.find_one({"match_id": match_id})
     assert submit_points(client, auth_token, match_id, round_id, 2).status_code == 422
+    assert submit_points(client, auth_token, match_id, round_id, 0, drop=True).status_code == 200
     assert submit_points(client, auth_token, match_id, round_id, 6, clutch=True).status_code == 422
     assert submit_points(client, auth_token, match_id, round_id, 7, clutch=True).status_code == 200
-    assert submit_points(client, auth_token, match_id, round_id, 0, drop=True).status_code == 200
 
 
 def test_iatf_rejects_a_drop_that_scores(client, auth_token):
@@ -397,13 +403,24 @@ def test_an_edit_replaces_the_score_and_keeps_the_throw(client, auth_token):
     assert (stored["throw_id"], stored["points"], stored["round_id"]) == (original, 5, round_id)
 
 
-def test_an_edit_can_call_a_clutch(client, auth_token):
+def test_an_edit_can_call_a_clutch_on_a_players_last_axe(client, auth_token):
+    # The Round is full: the edited Throw is not counted as a sixth axe
     match_id, round_id = make_casual_match(client, auth_token, "iatf")
-    throw_id = submit_points(client, auth_token, match_id, round_id, 1).json()["throw_id"]
+    ids = [submit_points(client, auth_token, match_id, round_id, 1).json()["throw_id"] for _ in range(5)]
 
-    assert edit_points(client, auth_token, throw_id, 7, clutch=True).status_code == 200
-    [stored] = match_throws(client, auth_token, match_id)
+    assert edit_points(client, auth_token, ids[-1], 7, clutch=True).status_code == 200
+    stored = {t["throw_id"]: t for t in match_throws(client, auth_token, match_id)}[ids[-1]]
     assert (stored["points"], stored["clutch_called"]) == (7, True)
+
+
+def test_an_edit_cannot_turn_an_earlier_axe_into_a_clutch(client, auth_token):
+    match_id, round_id = make_casual_match(client, auth_token, "iatf")
+    ids = [submit_points(client, auth_token, match_id, round_id, 1).json()["throw_id"] for _ in range(5)]
+
+    response = edit_points(client, auth_token, ids[1], 7, clutch=True)
+
+    assert response.status_code == 422
+    assert "last axe" in response.json()["detail"]
 
 
 def test_an_edit_keeps_the_throws_place_in_the_match(client, auth_token):

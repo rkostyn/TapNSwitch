@@ -25,7 +25,8 @@ class ThrowRepository:
         stores nothing and returns the Throw already stored. A ``throw_id``
         stored for another Match is refused (409)."""
         collection = await self._collection()
-        data = throw_submit.model_dump()
+        # A Round's Throw; Tie Breaker Throws are stored on their Match
+        data = throw_submit.model_dump(exclude={"tie_breaker_attempt"})
         data["throw_id"] = data["throw_id"] or str(uuid.uuid4())
         if data["timestamp"] is None:
             data["timestamp"] = datetime.now(UTC)

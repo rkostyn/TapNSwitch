@@ -255,14 +255,48 @@ def test_match_winner_equal_rounds_is_draw():
     assert compute_match_winner("A", "B", throws) is None
 
 
-def test_match_winner_tiebreaker_round_settles_draw():
-    # Equal rounds, then a single-throw tie-breaker round decides it
-    throws = [
-        throw("A", "r1", 5), throw("B", "r1", 0),
-        throw("A", "r2", 0), throw("B", "r2", 7),
-        throw("A", "tb1", 5), throw("B", "tb1", 3),
-    ]
-    assert compute_match_winner("A", "B", throws) == "A"
+def attempt(phase, a_points, b_points):
+    """A Tie Breaker attempt in which A and B throw once each."""
+    return SimpleNamespace(phase=phase, throws=[
+        SimpleNamespace(player_id="A", points=a_points), SimpleNamespace(player_id="B", points=b_points),
+    ])
+
+
+LEVEL_ON_ROUNDS = [
+    throw("A", "r1", 5), throw("B", "r1", 0),
+    throw("A", "r2", 0), throw("B", "r2", 7),
+]
+
+
+def test_match_winner_tie_breaker_settles_a_match_level_on_rounds():
+    tie_breaker = [attempt("bull", 5, 5), attempt("clutch", 0, 0), attempt("clutch", 0, 7)]
+    assert compute_match_winner("A", "B", LEVEL_ON_ROUNDS, tie_breaker=tie_breaker) == "B"
+
+
+def test_match_winner_undecided_tie_breaker_leaves_a_draw():
+    tie_breaker = [attempt("bull", 5, 5), SimpleNamespace(phase="clutch", throws=[SimpleNamespace(player_id="A", points=7)])]
+    assert compute_match_winner("A", "B", LEVEL_ON_ROUNDS, tie_breaker=tie_breaker) is None
+
+
+def test_match_winner_rounds_decide_before_the_tie_breaker():
+    # The Rounds were edited after a Tie Breaker: B now takes more Rounds
+    throws = [throw("A", "r1", 5), throw("B", "r1", 0), throw("A", "r2", 0), throw("B", "r2", 7),
+              throw("A", "r3", 0), throw("B", "r3", 1)]
+    assert compute_match_winner("A", "B", throws, tie_breaker=[attempt("bull", 5, 0)]) == "B"
+
+
+def test_match_winner_never_adds_tie_breaker_throws_to_a_round():
+    # Tie Breaker attempts are not Rounds: a lone attempt after one level Round
+    # decides the Match, it doesn't become a second Round
+    throws = [throw("A", "r1", 3), throw("B", "r1", 3)]
+    assert compute_match_winner("A", "B", throws, tie_breaker=[attempt("bull", 0, 5)]) == "B"
+
+
+def test_match_winner_tie_breaker_off_decides_on_totals_before_any_tie_breaker():
+    # Totals 5 v 7 decide with Tie Breaker off; a Bracket Tie Breaker only settles level totals
+    assert compute_match_winner("A", "B", LEVEL_ON_ROUNDS, False, tie_breaker=[attempt("bull", 5, 0)]) == "B"
+    level = [throw("A", "r1", 5), throw("B", "r1", 0), throw("A", "r2", 0), throw("B", "r2", 5)]
+    assert compute_match_winner("A", "B", level, False, tie_breaker=[attempt("bull", 5, 0)]) == "A"
 
 
 def test_match_winner_single_player_bye():

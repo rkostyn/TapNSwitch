@@ -8,7 +8,15 @@
 // can't be finished while it has any.
 
 import { shallowRef } from 'vue'
-import { deleteThrow, editThrow, errorStatus, startRound, submitThrow, type ApiThrow } from './api'
+import {
+  deleteThrow,
+  editThrow,
+  errorStatus,
+  startRound,
+  submitThrow,
+  type ApiThrow,
+  type ApiTieBreakerAttempt,
+} from './api'
 
 const STORAGE_KEY = 'tapnswitch.outbox'
 /** Wait before the first retry; each later retry waits twice as long, up to RETRY_MAX_MS. */
@@ -26,7 +34,8 @@ interface Score {
 
 export type OutboxEntry =
   | ({
-      kind: 'submit'; matchId: string; throwId: string; roundSeq: number
+      // A Throw in Round `roundSeq`, or with `tieBreakerAttempt` (from 1) in that Tie Breaker attempt
+      kind: 'submit'; matchId: string; throwId: string; roundSeq: number; tieBreakerAttempt?: number
       player1Id: string; player2Id: string; playerId: string; eventId: string | null
     } & Score)
   | ({ kind: 'edit'; matchId: string; throwId: string } & Score)
@@ -128,7 +137,12 @@ export function createThrowOutbox() {
   }
 
   async function send(entry: OutboxEntry) {
-    if (entry.kind === 'submit') {
+    if (entry.kind === 'submit' && entry.tieBreakerAttempt) {
+      await submitThrow({
+        throwId: entry.throwId, playerId: entry.playerId, tieBreakerAttempt: entry.tieBreakerAttempt,
+        matchId: entry.matchId, eventId: entry.eventId, points: entry.points, isDrop: entry.drop, clutchCalled: entry.clutch,
+      })
+    } else if (entry.kind === 'submit') {
       const roundId = await roundFor(entry.matchId, entry.roundSeq, entry.player1Id, entry.player2Id)
       await submitThrow({
         throwId: entry.throwId, playerId: entry.playerId, roundId, matchId: entry.matchId, eventId: entry.eventId,
@@ -205,7 +219,9 @@ export function createThrowOutbox() {
     const roundIds = { ...roundIdBySeq }
     let shown = [...throws]
     pending(matchId).forEach((e, i) => {
-      if (e.kind === 'submit') {
+      if (e.kind === 'submit' && e.tieBreakerAttempt) {
+        return // see overlayTieBreaker
+      } else if (e.kind === 'submit') {
         // A submit whose answer was lost is already on the server
         if (shown.some(t => t.throw_id === e.throwId)) return
         const roundId = (roundIds[e.roundSeq] ??= `unsaved-round-${e.roundSeq}`)
@@ -224,6 +240,28 @@ export function createThrowOutbox() {
     return { throws: shown, roundIdBySeq: roundIds }
   }
 
+  /**
+   * The server's Tie Breaker attempts of a Match with its waiting Tie Breaker
+   * Throws added, each into its attempt (opening it if the server has not
+   * yet), so a Match reopened before they are delivered still shows them.
+   */
+  function overlayTieBreaker(matchId: string, attempts: ApiTieBreakerAttempt[]): ApiTieBreakerAttempt[] {
+    const shown = attempts.map(a => ({ ...a, throws: [...a.throws] }))
+    for (const e of pending(matchId)) {
+      if (e.kind !== 'submit' || !e.tieBreakerAttempt) continue
+      // A submit whose answer was lost is already on the server
+      if (shown.some(a => a.throws.some(t => t.throw_id === e.throwId))) continue
+      const index = e.tieBreakerAttempt - 1
+      // The server works out an opened attempt's phase; the Client replays the attempts for its own
+      while (shown.length <= index) shown.push({ phase: 'bull', throws: [] })
+      shown[index]!.throws.push({
+        throw_id: e.throwId, player_id: e.playerId, points: e.points, clutch_called: e.clutch, is_drop: e.drop,
+        timestamp: `~${e.throwId}`,
+      })
+    }
+    return shown
+  }
+
   /** Start over from what localStorage holds, as a page reload does. */
   function reload() {
     generation++
@@ -238,7 +276,7 @@ export function createThrowOutbox() {
     entries.value = readStorage()
   }
 
-  return { enqueue, pending, isUnsaved, problem, roundFor, rememberRounds, resume, overlay, reload }
+  return { enqueue, pending, isUnsaved, problem, roundFor, rememberRounds, resume, overlay, overlayTieBreaker, reload }
 }
 
 /** The outbox this Client uses. */

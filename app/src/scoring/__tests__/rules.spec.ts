@@ -33,7 +33,7 @@ import {
   roundsSoFar,
   sidesSwapped,
   throwCount,
-  tiebreakSequence,
+  restoreTiebreak,
   tiebreakThrown,
   type PadState,
   type RoundScores,
@@ -186,8 +186,11 @@ describe('scoring pads', () => {
     expect(isClutchAvailable(1, { ...base, throws1: 5, selected: { player: 1, index: 3 } })).toBe(false)
   })
 
-  it('clutch is always available while reviewing a past round', () => {
-    expect(isClutchAvailable(1, { ...base, reviewing: true })).toBe(true)
+  it('reviewing a past round offers clutch only when re-entering a Player\u2019s last axe', () => {
+    expect(isClutchAvailable(1, { ...base, reviewing: true, selected: { player: 1, index: 4 } })).toBe(true)
+    expect(isClutchAvailable(1, { ...base, reviewing: true, selected: { player: 1, index: 2 } })).toBe(false)
+    expect(isClutchAvailable(2, { ...base, reviewing: true, selected: { player: 1, index: 4 } })).toBe(false)
+    expect(isClutchAvailable(1, { ...base, reviewing: true })).toBe(false)
   })
 
   it('in a tie breaker clutch follows the phase', () => {
@@ -269,7 +272,6 @@ describe('tie breaker', () => {
     const tb = newTiebreak()
     expect(tb).toEqual({ phase: 'bull', s1: [null], s2: [null], missedClutchRounds: 0, winner: null })
     expect(isTiebreakActive(tb)).toBe(true)
-    expect(tiebreakSequence(3, tb)).toBe(4)
   })
 
   it('the higher throw wins', () => {
@@ -297,7 +299,6 @@ describe('tie breaker', () => {
     expect(tb.phase).toBe('bull')
     expect(tb.s1).toHaveLength(2)
     expect(tb.s1[1]).toBeNull()
-    expect(tiebreakSequence(3, tb)).toBe(5)
   })
 
   it('both sticking bulls goes up to clutch', () => {
@@ -336,6 +337,49 @@ describe('tie breaker', () => {
     expect(attempt(tb, 0, 7)).toBe('decided')
     expect(tb.winner).toBe(2)
     expect(tb.s1).toHaveLength(2) // no further attempt opened
+  })
+})
+
+describe('restoring the Tie Breaker from the server', () => {
+  let ids = 0
+  const tbThrow = (player_id: string, points: number, clutch_called = false) =>
+    ({ throw_id: `t${++ids}`, timestamp: '2026-01-01T00:00:00Z', player_id, points, clutch_called, is_drop: false })
+  const both = (phase: 'bull' | 'clutch', p1: number, p2: number) =>
+    ({ phase, throws: [tbThrow('p1', p1, phase === 'clutch'), tbThrow('p2', p2, phase === 'clutch')] })
+
+  it('is null when the Match has no Tie Breaker', () => {
+    expect(restoreTiebreak([], 'p1', 'p2')).toBeNull()
+  })
+
+  it('restores the phase and the missed-clutch count, with the next attempt open', () => {
+    const tb = restoreTiebreak([both('bull', 5, 5), both('clutch', 0, 0), both('clutch', 0, 0)], 'p1', 'p2')!
+    expect(tb.phase).toBe('clutch')
+    expect(tb.missedClutchRounds).toBe(2)
+    expect(tb.winner).toBeNull()
+    expect(tb.s1.map(s => s?.value ?? null)).toEqual([5, 0, 0, null])
+    expect(tb.s1[1]).toMatchObject({ value: 0, clutch: true, throwId: expect.any(String) })
+  })
+
+  it('keeps a half-thrown attempt as the current one', () => {
+    const tb = restoreTiebreak([both('bull', 5, 5), { phase: 'clutch', throws: [tbThrow('p2', 7, true)] }], 'p1', 'p2')!
+    expect(tb.s1.map(s => s?.value ?? null)).toEqual([5, null])
+    expect(tb.s2.map(s => s?.value ?? null)).toEqual([5, 7])
+    expect(tiebreakThrown(tb, 2)).toBe(true)
+    expect(tiebreakThrown(tb, 1)).toBe(false)
+  })
+
+  it('restores a decided Tie Breaker with its winner', () => {
+    const tb = restoreTiebreak([both('bull', 3, 3), both('bull', 1, 5)], 'p1', 'p2')!
+    expect(tb.winner).toBe(2)
+    expect(tb.s1).toHaveLength(2)
+  })
+
+  it('goes back to bulls after three missed clutch attempts', () => {
+    const tb = restoreTiebreak(
+      [both('bull', 5, 5), both('clutch', 0, 0), both('clutch', 0, 0), both('clutch', 0, 0)], 'p1', 'p2',
+    )!
+    expect(tb.phase).toBe('bull')
+    expect(tb.missedClutchRounds).toBe(0)
   })
 })
 

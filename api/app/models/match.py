@@ -4,6 +4,7 @@ from typing import Optional
 from pydantic import BaseModel, Field
 
 from app.models.ruleset import DEFAULT_RULESET, Ruleset
+from app.models.tie_breaker import TieBreakerAttempt
 
 
 class MatchCreate(BaseModel):
@@ -45,3 +46,5 @@ class Match(BaseModel):
     owner: Optional[str] = None
     # Matches stored before Rulesets existed have none: they score as IATF
     ruleset: Ruleset = DEFAULT_RULESET
+    # The Tie Breaker's attempts in order; empty unless the Match went to one
+    tie_breaker: list[TieBreakerAttempt] = []

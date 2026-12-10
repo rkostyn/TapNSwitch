@@ -4,17 +4,14 @@ from app.db.mongo import MongoClient
 from app.dependencies import get_current_user, get_mongo_client, rate_limit
 from app.logger import get_logger
 from app.models.match import Match, MatchCreate, MatchRoundsUpdate
-from app.models.throw import ThrowsGet
 from app.repositories.event_repository import EventRepository
 from app.repositories.match_repository import MatchRepository
-from app.repositories.throw_repository import ThrowRepository
 from app.routes.guards import event_guard, held_match_guard, lock_holder, match_guard
 from app.services import cascade
 from app.services.access import owned_event
 from app.services.event_stages import get_open_event
 from app.services.match_guards import get_match_or_404, require_lock_holder
-from app.services.match_results import update_match_winner
-from app.services.tournament import compute_match_winner
+from app.services.match_results import decide_match_winner, update_match_winner
 
 logger = get_logger(__name__)
 
@@ -83,19 +80,14 @@ async def finish_match(
     if existing.is_finished:
         raise HTTPException(status_code=423, detail="Match is already finished")
 
-    throw_repo = ThrowRepository(mongo_client)
-    throws = await throw_repo.get_throws_by_criteria(ThrowsGet(match_id=match_id))
-    event = await EventRepository(mongo_client).get_event(existing.event_id) if existing.event_id else None
-    winner = compute_match_winner(
-        existing.player_1_id, existing.player_2_id, throws, event.tiebreakers if event else True,
-    )
+    winner = await decide_match_winner(mongo_client, existing)
     if existing.match_type == "bracket" and winner is None:
         raise HTTPException(status_code=409, detail="Match is tied — adjust scoring before finishing")
 
     result = await repo.finish_match(match_id)
     if not result:
         raise HTTPException(status_code=423, detail="Match is already finished")
-    await update_match_winner(mongo_client, existing)
+    await update_match_winner(mongo_client, match_id)
     return await repo.get_match(match_id)
 
 

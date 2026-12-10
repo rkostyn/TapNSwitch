@@ -12,16 +12,26 @@ from app.services.tournament import compute_match_winner
 logger = get_logger(__name__)
 
 
-async def update_match_winner(mongo_client: MongoClient, match: Match) -> str | None:
-    """Recompute the winner of a match from its throws, persist it, and advance
-    the winner into the next bracket round unless that match already finished."""
+async def decide_match_winner(mongo_client: MongoClient, match: Match) -> str | None:
+    """Who won ``match`` on its Rounds' Throws and its Tie Breaker, under its
+    Event's Tie Breaker setting (``compute_match_winner``); None for a draw."""
     throw_repo = ThrowRepository(mongo_client)
     throws = await throw_repo.get_throws_by_criteria(ThrowsGet(match_id=match.match_id))
     event = await EventRepository(mongo_client).get_event(match.event_id) if match.event_id else None
-    winner = compute_match_winner(
+    return compute_match_winner(
         match.player_1_id, match.player_2_id, throws, event.tiebreakers if event else True,
+        tie_breaker=match.tie_breaker,
     )
+
+
+async def update_match_winner(mongo_client: MongoClient, match_id: str) -> str | None:
+    """Recompute the winner of a Match as it is stored now, persist it, and
+    advance the winner into the next bracket round unless that match already finished."""
     match_repo = MatchRepository(mongo_client)
+    match = await match_repo.get_match(match_id)
+    if not match:
+        return None
+    winner = await decide_match_winner(mongo_client, match)
     await match_repo.set_winner(match.match_id, winner)
 
     if match.match_type == "bracket" and match.event_id and winner is not None:

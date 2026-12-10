@@ -1,9 +1,11 @@
 """Pure tournament logic: swiss pairing, standings and single-elimination brackets."""
+from collections.abc import Sequence
 from datetime import UTC, datetime
 
 from app.logger import get_logger
 from app.models.ruleset import Ruleset
 from app.repositories.documents import new_match_document
+from app.services.tie_breaker import tie_breaker_winner
 
 logger = get_logger(__name__)
 
@@ -299,13 +301,18 @@ def build_bracket_matches(
 
 
 def compute_match_winner(
-    player_1_id: str | None, player_2_id: str | None, throws, tiebreakers: bool = True,
+    player_1_id: str | None,
+    player_2_id: str | None,
+    throws,
+    tiebreakers: bool = True,
+    *,
+    tie_breaker: Sequence = (),
 ) -> str | None:
-    """Winner of a match from its throws: whoever takes more rounds. Tied
-    rounds count for neither player. Equal rounds taken: with tie breakers,
-    a draw (None) settled on the lanes by tie-breaker throws, which arrive
-    here as extra rounds; without, the higher total score, and level totals
-    are a draw."""
+    """Winner of a Match: whoever takes more Rounds (from ``throws``; a level
+    Round counts for neither). Equal Rounds taken: with Tie Breaker off, the
+    higher total score. Still level: whoever won the Tie Breaker (``tie_breaker``,
+    the Match's attempts), else a draw (None). Tie Breaker attempts are never
+    counted as Rounds."""
     players = [p for p in (player_1_id, player_2_id) if p]
     if len(players) == 1:
         return players[0]
@@ -335,4 +342,4 @@ def compute_match_winner(
         total2 = sum(t.get(p2, 0) for t in totals_by_round.values())
         if total1 != total2:
             return p1 if total1 > total2 else p2
-    return None
+    return tie_breaker_winner(tie_breaker, p1, p2)
