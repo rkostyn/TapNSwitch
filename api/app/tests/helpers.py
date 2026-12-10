@@ -1,4 +1,16 @@
 """Shared steps for API tests that run an event through the routes."""
+import base64
+import uuid
+from datetime import UTC, datetime
+
+import bcrypt
+from cryptography.fernet import Fernet
+
+from app.db.mongo import DB_NAME
+from app.tests.conftest import _fake_mongo
+
+# The key Venue secrets (Checkfront credentials) are sealed with in tests
+SECRETS_KEY = Fernet.generate_key().decode()
 
 
 def headers(token):
@@ -62,3 +74,75 @@ def play(client, token, match, player, rounds, tie_breaker=()):
 def win(client, token, match, winner):
     """One Round in which ``winner`` outscores the opponent, then finish."""
     play(client, token, match, winner, [(5, 1)])
+
+
+# --- Venue accounts ------------------------------------------------------------
+
+def new_account(prefix: str, password: str = "venuepassword") -> dict:
+    """A fresh user (venue account) with its own name, so tests never share a floor."""
+    name = f"{prefix}-{uuid.uuid4().hex[:8]}"
+    doc = {
+        "user_id": str(uuid.uuid4()),
+        "user_name": name,
+        "email": f"{name}@example.com",
+        "password_hash": bcrypt.hashpw(password.encode(), bcrypt.gensalt(4)).decode(),
+        "created_at": datetime.now(UTC),
+        "is_admin": False,
+    }
+    _fake_mongo._get_or_create(DB_NAME, "users")._docs.append(doc)
+    return {"user_id": doc["user_id"], "name": name, "password": password}
+
+
+def login(client, account, password=None):
+    raw = f"{account['name']}:{password or account['password']}".encode()
+    return client.post("/auth/login", json={"credentials": base64.b64encode(raw).decode()})
+
+
+def account_headers(client, account):
+    """Auth headers for ``account``, signed in through the route."""
+    response = login(client, account)
+    assert response.status_code == 200, response.text
+    return headers(response.json()["access_token"])
+
+
+# --- Clients and the Lock ----------------------------------------------------
+
+def as_client(token, client_id):
+    """Auth headers for one Client (iPad): the Lock is held per Client."""
+    return {**headers(token), "X-Client-ID": client_id}
+
+
+def new_match(client, token):
+    """A two-Round Match between player_1 and player_2 in a new Event; returns its id."""
+    auth = as_client(token, "ipad-one")
+    event_id = client.post("/event", json={"event_name": "Lock Event", "players": ["Alice", "Bob"]},
+                           headers=auth).json()["event_id"]
+    body = {"event_id": event_id, "player_1_id": "player_1", "player_2_id": "player_2", "sequence": 1}
+    return client.post("/match", json=body, headers=auth).json()["match_id"]
+
+
+def new_round(client, token, match_id):
+    """Round 1 of the Match; returns its id."""
+    body = {"match_id": match_id, "player_1_id": "player_1", "player_2_id": "player_2", "sequence": 1}
+    return client.post("/round", json=body, headers=as_client(token, "ipad-one")).json()["round_id"]
+
+
+def new_throw(client, token, match_id, round_id):
+    """A 3 by player_1 in the Round; returns its id."""
+    payload = {"player_id": "player_1", "round_id": round_id, "match_id": match_id, "points": 3}
+    return client.post("/throw/submit", json=payload, headers=as_client(token, "ipad-one")).json()["throw_id"]
+
+
+def lock(client, token, match_id, client_id="ipad-one"):
+    """``client_id`` takes the Match's Lock."""
+    response = client.post(f"/match/{match_id}/lock", headers=as_client(token, client_id))
+    assert response.status_code == 200
+
+
+def finished_match(client, token):
+    """A decided Match, finished by ipad-one, which still holds its Lock; returns its id."""
+    match_id = new_match(client, token)
+    decide(client, token, match_id)
+    lock(client, token, match_id)
+    assert client.post(f"/match/{match_id}/finish", headers=as_client(token, "ipad-one")).status_code == 200
+    return match_id

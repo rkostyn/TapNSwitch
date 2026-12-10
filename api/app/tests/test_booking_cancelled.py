@@ -5,9 +5,9 @@ import pytest
 from app.repositories.event_repository import EventRepository
 from app.services.checkfront_pull import pull_checkfront_bookings
 from app.tests.fakes import FakeMongoClient
+from app.tests.helpers import SECRETS_KEY, account_headers, new_account
 from app.tests.test_admin_routes import admin_cookies
 from app.tests.test_checkfront_integration import API_BOOKING_DETAIL, API_INDEX_ENTRY, SAMPLE_BOOKING
-from app.tests.test_venue_accounts import SECRETS_KEY, _headers, _new_account
 
 CANCELLED_BOOKING = {"booking": {**SAMPLE_BOOKING["booking"], "status": "VOID"}}
 
@@ -17,7 +17,7 @@ def venue(client, monkeypatch):
     """A fresh Venue with its own Checkfront webhook: (auth headers, post a Booking)."""
     monkeypatch.setenv("SECRETS_KEY", SECRETS_KEY)
     monkeypatch.setenv("CHECKFRONT_GROUP_MODE", "booking")
-    account = _new_account("cancel")
+    account = new_account("cancel")
     key = client.put(f"/admin/users/{account['user_id']}/checkfront", cookies=admin_cookies(), json={}).json()[
         "webhook_key"
     ]
@@ -29,7 +29,7 @@ def venue(client, monkeypatch):
             headers={"X-Checkfront-Webhook-Key": key},
         )
 
-    return _headers(client, account), post
+    return account_headers(client, account), post
 
 
 def test_cancelling_an_imported_booking_flags_its_event_and_frees_its_arenas(client, venue):
