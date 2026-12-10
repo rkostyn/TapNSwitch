@@ -37,6 +37,7 @@ As a user I want a Lane TV that shows only the match (names on the correct sides
   - Staff can still AirPlay the iPad, so Lanes, Events, and bookings stay behind Menu.
   - The booking search and Sync only show in Menu for a Venue with Checkfront set up.
   - A Lane TV is a deep link locked to one Lane by the Lane's UUID (`/#/tv/{lane uuid}`); it waits for the API to push the Lane's state.
+  - Editing the Floor leaves the links and TVs of the Lanes it keeps untouched; a Lane TV only shows "link was replaced" when its link is regenerated or its Lane removed, not after a momentary failed lookup.
   - The Lane TV has its own style, legible from 10-15 ft: the score only, no scoring buttons.
   - Both the Lane TV and the scoring screen show what is On Deck on that Lane.
   - When an Event is put on one or more Arenas, its matches are dealt onto those Arenas' Lanes, so each Lane has a fixed Lane Queue.

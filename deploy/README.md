@@ -22,3 +22,17 @@ names to user ids (accounts can then be renamed). Set `CHECKFRONT_OWNER`
 before that start so earlier Checkfront imports land on the right account;
 the migration is safe to run again if you set it later. Each account edits
 its arenas, lanes and lane TV timeout under Settings in the app.
+
+## Backups
+
+All venue data (Users, events, Players, scores) lives in the Mongo volume,
+`deploy_mongo_data`. This repo ships no backup scripts: backing up that volume
+is the host's job, for example DigitalOcean droplet backups or volume
+snapshots. A disk-level backup is taken while Mongo is running, so test a
+restore once to be sure the copy comes back cleanly.
+
+## Upgrading Mongo
+
+`docker-compose.yml` pins the Mongo image to `mongo:8.0` so a new release
+can't arrive unannounced. To upgrade, take a backup first, then bump the
+pinned tag deliberately and run `docker compose up -d`.

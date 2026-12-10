@@ -18,6 +18,8 @@ router = APIRouter(tags=["Display"])
 # How often a TV stream re-checks its lane, and how often it sends a keep-alive
 STREAM_POLL_SECONDS = 1.0
 STREAM_HEARTBEAT_SECONDS = 15.0
+# Waits before each retry of a failed link lookup; only when all fail is the link gone
+RESOLVE_RETRY_SECONDS = (0.5, 1.0, 2.0)
 MAX_SNAPSHOT_BYTES = 32_000
 
 
@@ -88,14 +90,26 @@ async def get_tv_state(
     return await lane_state(mongo_client, redis_client, link["owner"], link["lane_id"])
 
 
+async def _still_linked(mongo_client: MongoClient, lane_uuid: str) -> bool:
+    """Whether a TV link still resolves, retrying a failed lookup with backoff
+    so a momentary miss doesn't end the TV's stream."""
+    for wait in (*RESOLVE_RETRY_SECONDS, None):
+        if await resolve_lane(mongo_client, lane_uuid):
+            return True
+        if wait is not None:
+            await asyncio.sleep(wait)
+    return False
+
+
 async def lane_events(mongo_client: MongoClient, redis_client: RedisClient, link: dict, is_disconnected):
     """The SSE body for one lane TV: a ``data:`` event whenever the lane's state
-    changes, a comment as keep-alive, and ``gone`` once the link is regenerated."""
+    changes, a comment as keep-alive, and ``gone`` once the link is regenerated
+    or its lane removed."""
     yield "retry: 3000\n\n"
     last = None
     quiet = 0.0
     while not await is_disconnected():
-        if not await resolve_lane(mongo_client, link["lane_uuid"]):
+        if not await _still_linked(mongo_client, link["lane_uuid"]):
             yield "event: gone\ndata: {}\n\n"
             return
         body = json.dumps(await lane_state(mongo_client, redis_client, link["owner"], link["lane_id"]), default=str)
