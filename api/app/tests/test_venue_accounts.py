@@ -1,5 +1,6 @@
 """Users as venue accounts: their own floor, events, Checkfront and lane TVs,
 plus the admin controls for them."""
+import asyncio
 import base64
 import json
 import uuid
@@ -315,6 +316,41 @@ async def test_tv_stream_pushes_changes_and_ends_when_the_link_is_regenerated(cl
 
     client.post(f"/admin/users/{account['user_id']}/lanes/green-1/regenerate", cookies=admin_cookies())
     assert (await anext(stream)).startswith("event: gone")
+
+
+def _slow_mongo(monkeypatch):
+    """Every fake Mongo write hands control back to the event loop, as real I/O
+    does, so a TV can look its link up while a Floor edit is half done."""
+    from app.tests.fakes import FakeCollection
+
+    for name in ("insert_one", "insert_many", "update_one", "delete_one", "delete_many"):
+        original = getattr(FakeCollection, name)
+
+        async def slow(self, *args, _original=original, **kwargs):
+            await asyncio.sleep(0)
+            return await _original(self, *args, **kwargs)
+
+        monkeypatch.setattr(FakeCollection, name, slow)
+
+
+async def test_editing_the_floor_keeps_every_kept_lanes_tv_link(client, monkeypatch):
+    from app.services.floors import resolve_lane, update_arena
+
+    account = _new_account("floor-edit")
+    links = _links(client, _headers(client, account))
+    _slow_mongo(monkeypatch)
+
+    lost: set[str] = set()
+    editing = asyncio.create_task(update_arena(_fake_mongo, account["user_id"], "red", "Ruby", None))
+    while not editing.done():
+        for lane_id, lane_uuid in links.items():
+            if not await resolve_lane(_fake_mongo, lane_uuid):
+                lost.add(lane_id)
+        await asyncio.sleep(0)
+    await editing
+
+    assert lost == set()
+    assert _links(client, _headers(client, account)) == links
 
 
 def test_tv_stream_route_answers_404_for_unknown_links(client):

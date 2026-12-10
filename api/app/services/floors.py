@@ -22,14 +22,18 @@ async def _links(mongo_client: MongoClient):
 
 
 async def _sync_links(mongo_client: MongoClient, floor: Floor) -> None:
+    """Make ``lane_links`` match the floor without touching kept lanes' links:
+    add new ones, then drop those of removed (or regenerated) lanes. A TV
+    looking its link up mid-edit always finds it."""
     links = await _links(mongo_client)
-    await links.delete_many({"owner": floor.owner})
-    docs = [
-        {"lane_uuid": lane.lane_uuid, "owner": floor.owner, "lane_id": lane.lane_id}
-        for arena in floor.arenas for lane in arena.lanes
-    ]
-    if docs:
-        await links.insert_many(docs)
+    lanes = [lane for arena in floor.arenas for lane in arena.lanes]
+    for lane in lanes:
+        await links.update_one(
+            {"lane_uuid": lane.lane_uuid},
+            {"$set": {"owner": floor.owner, "lane_id": lane.lane_id}},
+            upsert=True,
+        )
+    await links.delete_many({"owner": floor.owner, "lane_uuid": {"$nin": [lane.lane_uuid for lane in lanes]}})
 
 
 async def get_floor(mongo_client: MongoClient, owner: str) -> Floor:
