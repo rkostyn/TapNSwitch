@@ -6,6 +6,7 @@
   {"collection": "throws", "keys": {"event_id": 1}, "unique": false},
   {"collection": "rounds", "keys": {"round_id": 1}, "unique": true},
   {"collection": "rounds", "keys": {"match_id": 1}, "unique": false},
+  {"collection": "rounds", "keys": {"match_id": 1, "sequence": 1}, "unique": true},
   {"collection": "matches", "keys": {"match_id": 1}, "unique": true},
   {"collection": "matches", "keys": {"event_id": 1}, "unique": false},
   {"collection": "events", "keys": {"event_id": 1}, "unique": true},

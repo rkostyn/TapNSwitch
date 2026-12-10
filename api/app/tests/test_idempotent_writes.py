@@ -9,9 +9,13 @@ TEST_MONGODB_URI points at a disposable MongoDB; CI's ``api-mongo`` job runs the
 import asyncio
 
 import pytest
+from pymongo.errors import DuplicateKeyError
 
+from app.db.indexes import ensure_indexes
 from app.db.mongo import DB_NAME
+from app.models.round import RoundCreate
 from app.models.throw import ThrowSubmit
+from app.repositories.round_repository import RoundRepository
 from app.repositories.throw_repository import ThrowRepository
 from app.services.errors import ConflictError
 
@@ -53,3 +57,68 @@ async def test_a_throw_id_stored_for_another_match_is_refused(real_mongo):
     with pytest.raises(ConflictError):
         await repo.submit_throw(_throw(match_id="m-2"))
     assert await _stored(real_mongo, "throws", match_id="m-2") == []
+
+
+def _round(round_id: str | None = "r-1", match_id: str = "m-1", sequence: int = 1) -> RoundCreate:
+    return RoundCreate(round_id=round_id, match_id=match_id, player_1_id="p1", player_2_id="p2", sequence=sequence)
+
+
+async def test_creating_the_same_round_id_twice_returns_the_existing_round(real_mongo):
+    repo = RoundRepository(real_mongo)
+
+    first = await repo.create_round(_round())
+    second = await repo.create_round(_round())
+
+    assert second.round_id == first.round_id == "r-1"
+    assert len(await _stored(real_mongo, "rounds", match_id="m-1")) == 1
+
+
+async def test_creating_a_round_at_a_taken_sequence_returns_the_existing_round(real_mongo):
+    repo = RoundRepository(real_mongo)
+
+    first = await repo.create_round(_round("r-1"))
+    second = await repo.create_round(_round("r-2"))
+
+    assert second.round_id == first.round_id == "r-1"
+    assert len(await _stored(real_mongo, "rounds", match_id="m-1")) == 1
+
+
+async def test_the_same_round_created_by_two_clients_at_once_is_stored_once(real_mongo):
+    repo = RoundRepository(real_mongo)
+
+    rounds = await asyncio.gather(*(repo.create_round(_round(f"r-{i}")) for i in range(5)))
+
+    assert len({r.round_id for r in rounds}) == 1
+    assert len(await _stored(real_mongo, "rounds", match_id="m-1")) == 1
+
+
+async def test_the_unique_index_refuses_a_twin_round(real_mongo):
+    rounds = await real_mongo.get_collection(DB_NAME, "rounds")
+    await rounds.insert_one({"round_id": "r-1", "match_id": "m-1", "sequence": 1})
+
+    with pytest.raises(DuplicateKeyError):
+        await rounds.insert_one({"round_id": "r-2", "match_id": "m-1", "sequence": 1})
+    await rounds.insert_one({"round_id": "r-3", "match_id": "m-2", "sequence": 1})
+
+
+async def test_a_round_id_stored_for_another_match_is_refused(real_mongo):
+    repo = RoundRepository(real_mongo)
+    await repo.create_round(_round(match_id="m-1"))
+
+    with pytest.raises(ConflictError):
+        await repo.create_round(_round(match_id="m-2"))
+
+
+async def test_startup_survives_twin_rounds_from_before_the_unique_index(real_mongo):
+    rounds = await real_mongo.get_collection(DB_NAME, "rounds")
+    await rounds.drop_indexes()
+    await rounds.insert_many([
+        {"round_id": "a", "match_id": "m-1", "sequence": 1},
+        {"round_id": "b", "match_id": "m-1", "sequence": 1},
+    ])
+
+    await ensure_indexes(real_mongo)
+
+    keys = {tuple(index["key"]) for index in (await rounds.index_information()).values()}
+    assert (("round_id", 1),) in keys
+    assert (("match_id", 1), ("sequence", 1)) not in keys
