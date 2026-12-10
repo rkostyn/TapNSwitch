@@ -3,6 +3,7 @@
   // who is on deck, and the standings. Large type so it can go on a TV.
   import { computed, onMounted, onUnmounted, ref } from 'vue'
   import { errorStatus, getEventBoard, type BoardBracketMatch, type EventBoard, type LaneMatch } from '../api'
+  import { standingsColumns } from '../standingsColumns'
 
   const props = defineProps<{ eventId: string }>()
 
@@ -10,6 +11,8 @@
 
   const board = ref<EventBoard | null>(null)
   const problem = ref<'unknown' | 'offline' | null>(null)
+  // The Event's Ruleset order, after # and Thrower
+  const columns = computed(() => standingsColumns(board.value?.ruleset))
   let timer: ReturnType<typeof setInterval> | null = null
 
   async function load() {
@@ -107,7 +110,10 @@
           </h2>
           <table>
             <thead>
-              <tr><th>#</th><th>Thrower</th><th>W</th><th>Rds</th><th>Best</th><th>Pts</th><th>SoB</th></tr>
+              <tr>
+                <th>#</th><th>Thrower</th>
+                <th v-for="column in columns" :key="column.label" :title="column.title">{{ column.boardLabel }}</th>
+              </tr>
             </thead>
             <tbody>
               <tr
@@ -117,11 +123,7 @@
               >
                 <td>{{ i + 1 }}</td>
                 <td class="standing-name">{{ row.name }}</td>
-                <td>{{ row.match_wins ?? '–' }}</td>
-                <td>{{ row.rounds_won }}</td>
-                <td>{{ row.highest_round }}</td>
-                <td>{{ row.points }}</td>
-                <td>{{ row.strength ?? '–' }}</td>
+                <td v-for="column in columns" :key="column.label">{{ column.value(row) }}</td>
               </tr>
             </tbody>
           </table>
