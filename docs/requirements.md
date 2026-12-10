@@ -75,6 +75,7 @@ As a user I want Pool Play built automatically for the Event's Players:
   - If a Player is Late, shuffle their matches to the bottom but before the completed matches.
   - Ability to go back to previously played matches and rounds within those matches to adjust scoring
   - Users have a manual button to generate final Pool Play scores to allow Staff to go back and edit, if needed
+    - Standings are always worked out live from the Matches and Throws. Generate Scores marks Pool Play as done; the standings Event Detail and the Board show, and the Bracket's seeds, follow any score edited after it.
   - Following the end of Pool Play, a screen should show all Players with their scores, ranked in the Event's Ruleset order (Round Robin and Swiss alike). Tie Breaker attempts count toward none of these. The standings screen and the Board show the columns of that order.
     - IATF:
       - First, match wins (2-0 above 1-1; a level match counts half; a Ghost Match counts like any other match)
@@ -92,6 +93,8 @@ As a user I want Pool Play built automatically for the Event's Players:
   - A manual button to generate the single elimination Bracket
   - When creating a tournament, choose how many of the top of the Pool Play standings advance to the Bracket (blank: everyone); it can be changed when the Bracket starts.
   - Bracket seeding is opposite: 1st v last, 2nd v second-to-last, middle v middle. Byes go to the top seeds when the field isn't a power of two.
+  - The Bracket is seeded from the standings as they stand when it is generated.
+  - Once generated, the Bracket is set in stone: once a Bracket Match's winner is placed in the next Bracket Round (whether or not that Match has started), a score edit or delete that would change the winner is refused with a message saying why, and the Match can't be reopened. Edits that keep the same winner are still allowed.
   - Ability to edit the number of rounds in the Bracket matches at the start…I'd recommend immediately after clicking to start the Bracket. The default should be 3 rounds per match.
   - Ability to modify the number of rounds from 3 to 1…this will help if Staff are running low on time during the tournament. 
 When Pool Play is generated, collapse the player section.
@@ -135,6 +138,12 @@ For tournament events the default Format is Swiss (see Tournament below).
 ## Match scoring
 
 As a user, if I select a round, I can update the scores even if the match is finished.
+  - If the server refuses an edit (for example, it would change the winner of a Bracket Match whose winner has moved on), the scoring screen shows the server's message and goes back to the score the server has.
+
+A Match can only be finished once it is decided; the server refuses Finish until then:
+  - Every Round it needs is over: every axe thrown, or with *Out of reach* on, one Player can no longer catch up. With *Play all rounds* off, the Match needs Rounds only until one Player has won most of them.
+  - No Tie Breaker attempt is half-thrown.
+  - There is no force-finish. A Player who has to go is marked Left Early or Removed, which turns their unthrown Matches into Ghost Matches.
 
 Scores are saved so venue Wi-Fi can't duplicate, lose or misplace them:
   - The Client names each Throw and Round it creates. Sending the same one again (a retry after a lost answer) stores it once, and a Match never has two Rounds with the same number.

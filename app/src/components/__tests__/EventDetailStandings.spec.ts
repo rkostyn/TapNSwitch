@@ -7,6 +7,8 @@ vi.mock('../../api', async importOriginal => ({
   ...(await importOriginal<typeof import('../../api')>()),
   getEvent: (id: string) => getEvent(id),
   getMatchesByEvent: async () => [],
+  // Event Detail shows the live standings, not the event's stored copy
+  getStandings: async () => [standing],
 }))
 
 const { default: EventDetail } = await import('../EventDetail.vue')

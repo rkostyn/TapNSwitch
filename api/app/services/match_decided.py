@@ -1,0 +1,71 @@
+"""Whether a Match is decided, so it can be finished: every Round it needs
+is over, and no Tie Breaker attempt is half-thrown. Mirrors isRoundOver and
+isGameOver in app/src/scoring/rules.ts.
+
+Rounds and Throws are read duck-typed (``round_id``/``sequence``, and
+``round_id``/``player_id``/``points``), so models and test stand-ins both work."""
+from collections.abc import Sequence
+from typing import Any
+
+from app.models.match import Match
+from app.models.ruleset import RULESETS, Ruleset
+from app.services.throw_checks import THROWS_PER_ROUND
+from app.services.tie_breaker import attempt_points
+
+
+def _most_still_to_score(thrown: int, ruleset: Ruleset) -> int:
+    """The best axe for each axe left, the best Clutch for the last one."""
+    left = THROWS_PER_ROUND - thrown
+    if left <= 0:
+        return 0
+    rules = RULESETS[ruleset]
+    return (left - 1) * max(rules.scores) + max(rules.clutch_scores)
+
+
+def round_result(
+    axes_1: list[int], axes_2: list[int], *, out_of_reach: bool, ruleset: Ruleset
+) -> int | None:
+    """Who took a Round (1 or 2, 0 when level), or None while it isn't over:
+    over once every axe is thrown or, with Out of reach, once one Player
+    can't catch the other."""
+    total_1, total_2 = sum(axes_1), sum(axes_2)
+    complete = len(axes_1) >= THROWS_PER_ROUND and len(axes_2) >= THROWS_PER_ROUND
+    out = out_of_reach and (
+        total_1 + _most_still_to_score(len(axes_1), ruleset) < total_2
+        or total_2 + _most_still_to_score(len(axes_2), ruleset) < total_1
+    )
+    if not (complete or out):
+        return None
+    return 1 if total_1 > total_2 else 2 if total_2 > total_1 else 0
+
+
+def why_undecided(
+    match: Match,
+    rounds: Sequence[Any],
+    throws: Sequence[Any],
+    *,
+    out_of_reach: bool,
+    play_all_rounds: bool,
+) -> str | None:
+    """Why ``match`` can't be finished yet, or None once it is decided. Its
+    Rounds are needed in order until the last one, or with *Play all rounds*
+    off until one Player has won most of them."""
+    p1, p2 = match.player_1_id, match.player_2_id
+    if not (p1 and p2):
+        return None
+    round_ids = {r.sequence: r.round_id for r in rounds}
+    wins = {1: 0, 2: 0}
+    for sequence in range(1, match.rounds_per_match + 1):
+        if not play_all_rounds and max(wins.values()) > match.rounds_per_match / 2:
+            break
+        round_id = round_ids.get(sequence)
+        axes = {p: [t.points for t in throws if t.round_id == round_id and t.player_id == p] for p in (p1, p2)}
+        result = round_result(axes[p1], axes[p2], out_of_reach=out_of_reach, ruleset=match.ruleset)
+        if result is None:
+            return f"Round {sequence} is not finished yet"
+        if result:
+            wins[result] += 1
+    for number, attempt in enumerate(match.tie_breaker, start=1):
+        if attempt_points(attempt, p1, p2) is None:
+            return f"Tie Breaker attempt {number} is half-thrown: both Players throw before the Match can finish"
+    return None

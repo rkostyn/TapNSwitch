@@ -5,10 +5,13 @@
 // throw_id and round_id make a retry safe: the server stores each once.
 //
 // The scoring screen marks a Throw still in the outbox as unsaved, and a Match
-// can't be finished while it has any.
+// can't be finished while it has any. A save the server refuses is dropped,
+// with the server's reason as the Match's problem, and counted (`refusals`)
+// so the scoring screen can show what the server has instead.
 
 import { shallowRef } from 'vue'
 import {
+  apiErrorMessage,
   deleteThrow,
   editThrow,
   errorStatus,
@@ -25,6 +28,7 @@ const RETRY_MAX_MS = 30_000
 // Answers a retry can't change: the server refused this save for good
 const REFUSED = new Set([400, 404, 409, 422])
 const RETRYING = 'Scores not saved yet. Retrying…'
+const REFUSED_MESSAGE = 'The server refused a score, so it was not saved.'
 
 interface Score {
   points: number
@@ -64,6 +68,8 @@ export function createThrowOutbox() {
   const entries = shallowRef<OutboxEntry[]>(readStorage())
   // Per Match: why its saves are not going through, while they aren't
   const problems = shallowRef<Record<string, string>>({})
+  // Per Match: how many of its saves the server has refused
+  const refused = shallowRef<Record<string, number>>({})
   const running = new Set<string>()
   const timers = new Map<string, ReturnType<typeof setTimeout>>()
   const attempts = new Map<string, number>()
@@ -107,6 +113,11 @@ export function createThrowOutbox() {
   /** Why `matchId`'s saves are not going through, if they aren't. */
   function problem(matchId: string): string {
     return problems.value[matchId] ?? ''
+  }
+
+  /** How many of `matchId`'s saves the server has refused; it goes up with each one. */
+  function refusals(matchId: string): number {
+    return refused.value[matchId] ?? 0
   }
 
   /** The server's round_id for a Match's Round, creating the Round if needed. */
@@ -173,7 +184,10 @@ export function createThrowOutbox() {
             // A delete of a Throw already gone is done; anything else is lost
             console.error(`The server refused a ${next.kind} of Throw ${next.throwId}`, e)
             setEntries(entries.value.filter(x => x !== next))
-            if (next.kind !== 'delete') setProblem(matchId, 'The server refused a score, so it was not saved.')
+            if (next.kind !== 'delete' || status !== 404) {
+              setProblem(matchId, apiErrorMessage(e, REFUSED_MESSAGE))
+              refused.value = { ...refused.value, [matchId]: refusals(matchId) + 1 }
+            }
             continue
           }
           console.warn(`Could not ${next.kind} Throw ${next.throwId}; retrying`, e)
@@ -273,10 +287,11 @@ export function createThrowOutbox() {
     minted.clear()
     creating.clear()
     problems.value = {}
+    refused.value = {}
     entries.value = readStorage()
   }
 
-  return { enqueue, pending, isUnsaved, problem, roundFor, rememberRounds, resume, overlay, overlayTieBreaker, reload }
+  return { enqueue, pending, isUnsaved, problem, refusals, roundFor, rememberRounds, resume, overlay, overlayTieBreaker, reload }
 }
 
 /** The outbox this Client uses. */

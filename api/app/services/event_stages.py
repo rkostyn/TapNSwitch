@@ -326,17 +326,20 @@ async def generate_bracket(
     """Single elimination for the top ``players`` of the standings (default:
     the event's bracket_size, else everyone). Seeded opposite: 1 v N, 2 v N-1,
     so the middle meets the middle; when the field isn't a power of two the
-    top seeds get byes."""
+    top seeds get byes. Seeded from the standings as they stand now
+    (``live_standings``), never from Generate Scores' stored copy."""
     repo = EventRepository(mongo_client)
     event = await get_open_event(repo, event_id)
     if event.bracket_generated_at:
         raise ConflictError("Bracket already generated")
-    if not event.swiss_standings:
+    if event.swiss_standings is None:
         raise ConflictError("Generate swiss scores before building the bracket")
     match_repo = MatchRepository(mongo_client)
     existing = await match_repo.get_matches_by_event(event_id)
+    swiss_matches = [m for m in existing if m.match_type == "swiss"]
+    standings = await live_standings(mongo_client, event, swiss_matches)
     active = set(event.player_ids())
-    seeds = [s.player for s in event.swiss_standings if s.player in active]
+    seeds = [s["player"] for s in standings if s["player"] in active]
     size = players or event.bracket_size
     if size:
         seeds = seeds[:size]

@@ -36,6 +36,8 @@ export function useMatchSync(context: () => MatchContext | null) {
   /** Saves of this Match not yet on the server. */
   const unsavedCount = computed(() => (context() ? throwOutbox.pending(matchId.value).length : 0))
   const syncError = computed(() => localError.value || (context() ? throwOutbox.problem(matchId.value) : ''))
+  /** Saves of this Match the server refused: goes up with each, so the board can reload what the server has. */
+  const refusals = computed(() => (context() ? throwOutbox.refusals(matchId.value) : 0))
 
   /** A score whose save has not reached the server yet. */
   function isUnsaved(slot: Slot | undefined): boolean {
@@ -179,6 +181,7 @@ export function useMatchSync(context: () => MatchContext | null) {
     matchId,
     roundIdBySeq,
     syncError,
+    refusals,
     loadFailed,
     unsavedCount,
     finishing,

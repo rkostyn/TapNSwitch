@@ -15,7 +15,7 @@ from app.routes.guards import held_throw_guard, lock_holder, throw_guard
 from app.services.access import owned_event, owned_match, owned_round
 from app.services.errors import ConflictError
 from app.services.match_guards import load_scorable_match
-from app.services.match_results import update_match_winner
+from app.services.match_results import require_winner_kept, update_match_winner
 from app.services.throw_checks import TieBreakerPlace, check_throw
 
 logger = get_logger(__name__)
@@ -47,6 +47,9 @@ async def submit_throw(
     else:
         # A retried submit is checked in the place it already holds
         await check_throw(mongo_client, match, body, replacing=body.throw_id)
+        await require_winner_kept(
+            mongo_client, match, lambda throws: [t for t in throws if t.throw_id != body.throw_id] + [body],
+        )
         r = ThrowRepository(mongo_client)
         success = await r.submit_throw(body)
         if not success:
@@ -138,6 +141,9 @@ async def edit_throw(
     edited = ThrowSubmit(**{**throw.model_dump(), **body.model_dump()})
     # Checked in its own place: the Throw it replaces is not a neighbour
     await check_throw(mongo_client, match, edited, replacing=throw.throw_id)
+    await require_winner_kept(
+        mongo_client, match, lambda throws: [edited if t.throw_id == throw.throw_id else t for t in throws],
+    )
     updated = await ThrowRepository(mongo_client).edit_throw(throw.throw_id, body)
     if not updated:
         raise HTTPException(status_code=404, detail="Throw not found")
@@ -154,10 +160,14 @@ async def delete_throw(
 ):
     r = ThrowRepository(mongo_client)
     existing = await r.get_throw_by_id(ThrowGet(throw_id=throw_id))
-    if not existing or not await r.delete_throw(throw_id):
+    if not existing:
         raise HTTPException(status_code=404, detail="Throw not found")
-    # Keep the stored winner honest when scores change after the match ended
     match_repo = MatchRepository(mongo_client)
     match = await match_repo.get_match(existing.match_id)
+    if match:
+        await require_winner_kept(mongo_client, match, lambda throws: [t for t in throws if t.throw_id != throw_id])
+    if not await r.delete_throw(throw_id):
+        raise HTTPException(status_code=404, detail="Throw not found")
+    # Keep the stored winner honest when scores change after the match ended
     if match and match.is_finished:
         await update_match_winner(mongo_client, match.match_id)

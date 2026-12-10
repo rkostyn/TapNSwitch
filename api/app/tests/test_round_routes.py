@@ -1,6 +1,7 @@
 import pytest
 
 from app.db.mongo import DB_NAME
+from app.tests.helpers import decide
 
 EVENT_PAYLOAD = {"event_name": "Test Event", "players": ["Alice", "Bob"]}
 MATCH_PAYLOAD = {"player_1_id": "player_1", "player_2_id": "player_2", "sequence": 1, "rounds_per_match": 3}
@@ -157,6 +158,7 @@ def test_create_round_match_not_found(client, auth_token):
 
 def test_create_round_in_finished_match(client, auth_token):
     match_id = make_match(client, auth_token)
+    decide(client, auth_token, match_id)
     client.post(f"/match/{match_id}/finish", headers=auth_headers(auth_token))
     response = client.post("/round", json={**ROUND_PAYLOAD, "match_id": match_id}, headers=auth_headers(auth_token))
     assert response.status_code == 423

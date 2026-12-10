@@ -1,6 +1,7 @@
 import pytest
 
 from app.db.mongo import DB_NAME
+from app.tests.helpers import decide, throw_round
 
 EVENT_PAYLOAD = {"event_name": "Test Event", "players": ["Alice", "Bob"]}
 MATCH_PAYLOAD = {
@@ -14,8 +15,8 @@ def auth_headers(token):
     return {"Authorization": f"Bearer {token}"}
 
 
-def make_event(client, auth_token):
-    return client.post("/event", json=EVENT_PAYLOAD, headers=auth_headers(auth_token)).json()["event_id"]
+def make_event(client, auth_token, **options):
+    return client.post("/event", json={**EVENT_PAYLOAD, **options}, headers=auth_headers(auth_token)).json()["event_id"]
 
 
 def test_create_match(client, auth_token):
@@ -122,21 +123,95 @@ def test_unlock_match_not_found(client, auth_token):
 
 
 def test_finish_match(client, auth_token):
-    event_id = make_event(client, auth_token)
-    match_id = client.post("/match", json={**MATCH_PAYLOAD, "event_id": event_id}, headers=auth_headers(auth_token)).json()["match_id"]
-    response = client.post(f"/match/{match_id}/finish", headers=auth_headers(auth_token))
+    match = make_match(client, auth_token)
+    throw_round(client, auth_token, match, 1, [5, 3, 3, 1, 0], [3, 3, 1, 1, 0])
+    throw_round(client, auth_token, match, 2, [1, 1, 1, 1, 1], [0, 0, 0, 0, 0])
+    response = client.post(f"/match/{match['match_id']}/finish", headers=auth_headers(auth_token))
     assert response.status_code == 200
     data = response.json()
     assert data["is_finished"] is True
     assert data["finished_at"] is not None
+    assert data["winner_id"] == "player_1"
 
 
 def test_finish_match_already_finished(client, auth_token):
-    event_id = make_event(client, auth_token)
-    match_id = client.post("/match", json={**MATCH_PAYLOAD, "event_id": event_id}, headers=auth_headers(auth_token)).json()["match_id"]
-    client.post(f"/match/{match_id}/finish", headers=auth_headers(auth_token))
-    response = client.post(f"/match/{match_id}/finish", headers=auth_headers(auth_token))
+    match = make_match(client, auth_token)
+    throw_round(client, auth_token, match, 1, [5] * 5, [0] * 5)
+    throw_round(client, auth_token, match, 2, [5] * 5, [0] * 5)
+    client.post(f"/match/{match['match_id']}/finish", headers=auth_headers(auth_token))
+    response = client.post(f"/match/{match['match_id']}/finish", headers=auth_headers(auth_token))
     assert response.status_code == 423
+
+
+def test_finish_with_no_throws_is_refused(client, auth_token):
+    match = make_match(client, auth_token)
+    response = client.post(f"/match/{match['match_id']}/finish", headers=auth_headers(auth_token))
+    assert response.status_code == 409
+    assert "Round 1" in response.json()["detail"]
+    assert client.get(f"/match/{match['match_id']}", headers=auth_headers(auth_token)).json()["is_finished"] is False
+
+
+def test_finish_with_a_round_missing_is_refused(client, auth_token):
+    match = make_match(client, auth_token)
+    throw_round(client, auth_token, match, 1, [5] * 5, [0] * 5)
+    response = client.post(f"/match/{match['match_id']}/finish", headers=auth_headers(auth_token))
+    assert response.status_code == 409
+    assert "Round 2" in response.json()["detail"]
+
+
+def test_finish_with_a_round_part_thrown_is_refused(client, auth_token):
+    match = make_match(client, auth_token)
+    throw_round(client, auth_token, match, 1, [5] * 5, [0] * 5)
+    throw_round(client, auth_token, match, 2, [5, 5, 5], [0, 0])
+    response = client.post(f"/match/{match['match_id']}/finish", headers=auth_headers(auth_token))
+    assert response.status_code == 409
+    assert "Round 2" in response.json()["detail"]
+
+
+def test_finish_with_a_half_thrown_tie_breaker_attempt_is_refused(client, auth_token):
+    match = make_match(client, auth_token)
+    throw_round(client, auth_token, match, 1, [5] * 5, [0] * 5)
+    throw_round(client, auth_token, match, 2, [0] * 5, [5] * 5)
+    tie_breaker_throw = {"player_id": "player_1", "tie_breaker_attempt": 1, "match_id": match["match_id"], "points": 5}
+    assert client.post("/throw/submit", json=tie_breaker_throw, headers=auth_headers(auth_token)).status_code == 200
+    response = client.post(f"/match/{match['match_id']}/finish", headers=auth_headers(auth_token))
+    assert response.status_code == 409
+    assert "Tie Breaker attempt 1" in response.json()["detail"]
+
+
+def test_finish_once_a_majority_is_won_with_play_all_rounds_off(client, auth_token):
+    match = make_match(client, auth_token, rounds_per_match=3, event={"play_all_rounds": False})
+    throw_round(client, auth_token, match, 1, [5] * 5, [0] * 5)
+    throw_round(client, auth_token, match, 2, [5] * 5, [0] * 5)
+    response = client.post(f"/match/{match['match_id']}/finish", headers=auth_headers(auth_token))
+    assert response.status_code == 200
+    assert response.json()["winner_id"] == "player_1"
+
+
+def test_finish_before_a_majority_with_play_all_rounds_off_is_refused(client, auth_token):
+    match = make_match(client, auth_token, rounds_per_match=3, event={"play_all_rounds": False})
+    throw_round(client, auth_token, match, 1, [5] * 5, [0] * 5)
+    throw_round(client, auth_token, match, 2, [0] * 5, [5] * 5)
+    response = client.post(f"/match/{match['match_id']}/finish", headers=auth_headers(auth_token))
+    assert response.status_code == 409
+    assert "Round 3" in response.json()["detail"]
+
+
+def test_finish_when_out_of_reach_ended_the_rounds(client, auth_token):
+    match = make_match(client, auth_token, rounds_per_match=1, event={"out_of_reach": True})
+    # 15 to 0 with two axes left each: Player 2 can add at most 5 + 7
+    throw_round(client, auth_token, match, 1, [5, 5, 5], [0, 0, 0])
+    response = client.post(f"/match/{match['match_id']}/finish", headers=auth_headers(auth_token))
+    assert response.status_code == 200
+    assert response.json()["winner_id"] == "player_1"
+
+
+def test_finish_before_a_round_is_out_of_reach_is_refused(client, auth_token):
+    match = make_match(client, auth_token, rounds_per_match=1, event={"out_of_reach": True})
+    # 10 to 0 with three axes left each: Player 2 can still add 5 + 5 + 7
+    throw_round(client, auth_token, match, 1, [5, 5], [0, 0])
+    response = client.post(f"/match/{match['match_id']}/finish", headers=auth_headers(auth_token))
+    assert response.status_code == 409
 
 
 def test_finish_match_not_found(client, auth_token):
@@ -206,8 +281,9 @@ def test_create_match_nonexistent_event(client, auth_token):
 # Lock takeover, rounds update, reopen
 # ---------------------------------------------------------------------------
 
-def make_match(client, auth_token, **extra):
-    event_id = make_event(client, auth_token)
+def make_match(client, auth_token, event=None, **extra):
+    """A Match between player_1 and player_2 in a new Event with ``event``'s scoring options."""
+    event_id = make_event(client, auth_token, **(event or {}))
     return client.post(
         "/match", json={**MATCH_PAYLOAD, "event_id": event_id, **extra}, headers=auth_headers(auth_token)
     ).json()
@@ -265,6 +341,7 @@ def test_update_match_rounds_invalid(client, auth_token):
 
 def test_update_match_rounds_finished(client, auth_token):
     match = make_match(client, auth_token)
+    decide(client, auth_token, match["match_id"])
     client.post(f"/match/{match['match_id']}/finish", headers=auth_headers(auth_token))
     response = client.patch(
         f"/match/{match['match_id']}/rounds", json={"rounds_per_match": 1}, headers=auth_headers(auth_token)
@@ -274,6 +351,7 @@ def test_update_match_rounds_finished(client, auth_token):
 
 def test_reopen_match(client, auth_token):
     match = make_match(client, auth_token)
+    decide(client, auth_token, match["match_id"])
     client.post(f"/match/{match['match_id']}/finish", headers=auth_headers(auth_token))
     response = client.post(f"/match/{match['match_id']}/reopen", headers=auth_headers(auth_token))
     assert response.status_code == 200

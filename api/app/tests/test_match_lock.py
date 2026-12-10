@@ -1,5 +1,6 @@
 """Every route that changes a Match, its Rounds or its Throws is refused (423)
 for a Client while another Client holds the Match's Lock."""
+from app.tests.helpers import decide
 
 EVENT_PAYLOAD = {"event_name": "Lock Event", "players": ["Alice", "Bob"]}
 MATCH_PAYLOAD = {"player_1_id": "player_1", "player_2_id": "player_2", "sequence": 1}
@@ -70,6 +71,7 @@ def test_round_delete_is_refused_for_a_client_without_the_lock(client, auth_toke
 
 def test_match_finish_is_refused_for_a_client_without_the_lock(client, auth_token):
     match_id = make_match(client, auth_token)
+    decide(client, auth_token, match_id)
     lock(client, auth_token, match_id)
 
     refused = client.post(f"/match/{match_id}/finish", headers=as_client(auth_token, "ipad-two"))
@@ -103,6 +105,7 @@ def test_match_delete_is_refused_for_a_client_without_the_lock(client, auth_toke
 
 def finished_match(client, token):
     match_id = make_match(client, token)
+    decide(client, token, match_id)
     lock(client, token, match_id)
     assert client.post(f"/match/{match_id}/finish", headers=as_client(token, "ipad-one")).status_code == 200
     return match_id
