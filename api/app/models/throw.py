@@ -5,7 +5,8 @@ from pydantic import BaseModel, Field
 
 
 class ThrowSubmit(BaseModel):
-    throw_id: Optional[str] = None
+    # Minted by the Client so a retried submit stores one Throw (server mints one if absent)
+    throw_id: Optional[str] = Field(default=None, min_length=1, max_length=64)
     timestamp: Optional[datetime] = None
     player_id: str = Field(min_length=1, max_length=64)
     round_id: str = Field(min_length=1, max_length=64)

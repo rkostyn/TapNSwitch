@@ -213,13 +213,40 @@ def test_submit_throw_player_id_too_long(client, auth_token):
     assert response.status_code == 422
 
 
-def test_submit_throw_ignores_client_throw_id(client, auth_token):
+def test_submit_throw_keeps_the_client_minted_throw_id(client, auth_token):
     _, match_id = make_match(client, auth_token)
     round_id = make_round(client, auth_token, match_id)
-    payload = {**make_throw_payload(match_id, round_id), "throw_id": "client-chosen-id"}
+    payload = {**make_throw_payload(match_id, round_id), "throw_id": "client-minted-id"}
     response = client.post("/throw/submit", json=payload, headers=auth_headers(auth_token))
     assert response.status_code == 200
-    assert response.json()["throw_id"] != "client-chosen-id"
+    assert response.json()["throw_id"] == "client-minted-id"
+
+
+def test_a_retried_submit_stores_one_throw(client, auth_token):
+    _, match_id = make_match(client, auth_token)
+    round_id = make_round(client, auth_token, match_id)
+    payload = {**make_throw_payload(match_id, round_id), "throw_id": "retried-id"}
+    first = client.post("/throw/submit", json=payload, headers=auth_headers(auth_token))
+    second = client.post("/throw/submit", json=payload, headers=auth_headers(auth_token))
+    assert first.json() == second.json() == {"throw_id": "retried-id"}
+    throws = client.get(f"/throw/search?match_id={match_id}", headers=auth_headers(auth_token)).json()
+    assert [t["throw_id"] for t in throws] == ["retried-id"]
+
+
+def test_a_throw_id_already_used_in_another_match_is_refused(client, auth_token):
+    _, match_a = make_match(client, auth_token)
+    _, match_b = make_match(client, auth_token)
+    payload_a = {**make_throw_payload(match_a, make_round(client, auth_token, match_a)), "throw_id": "shared-id"}
+    payload_b = {**make_throw_payload(match_b, make_round(client, auth_token, match_b)), "throw_id": "shared-id"}
+    assert client.post("/throw/submit", json=payload_a, headers=auth_headers(auth_token)).status_code == 200
+    assert client.post("/throw/submit", json=payload_b, headers=auth_headers(auth_token)).status_code == 409
+
+
+def test_submit_throw_without_a_throw_id_gets_one(client, auth_token):
+    _, match_id = make_match(client, auth_token)
+    round_id = make_round(client, auth_token, match_id)
+    response = client.post("/throw/submit", json=make_throw_payload(match_id, round_id), headers=auth_headers(auth_token))
+    assert response.json()["throw_id"]
 
 
 def test_submit_throw_ignores_client_timestamp(client, auth_token):

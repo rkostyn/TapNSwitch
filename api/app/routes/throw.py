@@ -34,7 +34,7 @@ async def submit_throw(
     # only a finished event freezes them for good.
     match = await load_scorable_match(mongo_client, body.match_id, holder, allow_finished=True)
     require_valid_throw(match.ruleset, body)
-    body.throw_id = None
+    # The client-minted throw_id is kept as the idempotency key; the time is the server's
     body.timestamp = None
     r = ThrowRepository(mongo_client)
     success = await r.submit_throw(body)

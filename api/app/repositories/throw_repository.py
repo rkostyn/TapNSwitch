@@ -1,9 +1,12 @@
 import uuid
 from datetime import UTC, datetime
 
+from pymongo.errors import DuplicateKeyError
+
 from app.db.mongo import DB_NAME, MongoClient
 from app.logger import get_logger
 from app.models.throw import Throw, ThrowGet, ThrowsGet, ThrowSubmit
+from app.services.errors import ConflictError
 
 logger = get_logger(__name__)
 
@@ -16,12 +19,29 @@ class ThrowRepository:
         return await self.mongo_client.get_collection(DB_NAME, "throws")
 
     async def submit_throw(self, throw_submit: ThrowSubmit) -> dict:
+        """Store a Throw under its client-minted ``throw_id`` (one is minted if
+        absent). The ``throw_id`` is an idempotency key: submitting it again
+        stores nothing and returns the Throw already stored. A ``throw_id``
+        stored for another Match is refused (409)."""
         collection = await self._collection()
         data = throw_submit.model_dump()
-        data["throw_id"] = str(uuid.uuid4())
+        data["throw_id"] = data["throw_id"] or str(uuid.uuid4())
         if data["timestamp"] is None:
             data["timestamp"] = datetime.now(UTC)
-        await collection.insert_one(data)
+        existing = await collection.find_one({"throw_id": data["throw_id"]}, {"_id": 0})
+        if existing is None:
+            try:
+                await collection.insert_one(data)
+            except DuplicateKeyError:
+                # The same submit arrived twice at once: the unique throw_id index let one in
+                existing = await collection.find_one({"throw_id": data["throw_id"]}, {"_id": 0})
+                if existing is None:
+                    raise
+        if existing is not None:
+            if existing["match_id"] != throw_submit.match_id:
+                raise ConflictError("Throw id is already used by another Match")
+            logger.info("Throw already stored: %s", data["throw_id"])
+            return {"throw_id": existing["throw_id"]}
         logger.info("Throw submitted: %s (player=%s)", data["throw_id"], throw_submit.player_id)
         return {"throw_id": data["throw_id"]}
 
