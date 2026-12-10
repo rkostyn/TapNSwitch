@@ -3,7 +3,7 @@ import pytest
 from app.db.mongo import DB_NAME
 
 EVENT_PAYLOAD = {"event_name": "Test Event", "players": ["Alice", "Bob"]}
-MATCH_PAYLOAD = {"player_1_id": "player_1", "player_2_id": "player_2", "sequence": 1}
+MATCH_PAYLOAD = {"player_1_id": "player_1", "player_2_id": "player_2", "sequence": 1, "rounds_per_match": 3}
 ROUND_PAYLOAD = {"player_1_id": "player_1", "player_2_id": "player_2", "sequence": 1}
 
 

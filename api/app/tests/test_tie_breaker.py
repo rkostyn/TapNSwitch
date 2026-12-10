@@ -2,7 +2,7 @@
 as a Round, and the API refuses a Throw out of turn or out of phase."""
 import pytest
 
-from app.tests.helpers import headers
+from app.tests.helpers import generate, headers, play
 
 
 @pytest.fixture
@@ -214,3 +214,35 @@ def test_the_tie_breaker_decides_a_finished_match(client, auth_token, level_matc
 
     assert response.status_code == 200
     assert response.json()["winner_id"] == level_match["ben"]
+
+
+# --- Standings -------------------------------------------------------------------
+
+@pytest.mark.parametrize("pairing_style", ["swiss", "round_robin"])
+def test_a_tie_breaker_clutch_is_not_a_round_in_the_standings(client, auth_token, pairing_style):
+    # The audit's probe: Ana's best Round is 3; her Tie Breaker Clutch 7 must not replace it
+    event = client.post("/event", json={"event_name": "Probe", "players": ["Ana", "Ben"]},
+                        headers=headers(auth_token)).json()
+    event_id = event["event_id"]
+    ana, ben = (p["player_id"] for p in event["roster"])
+    config = {"swiss_matches_per_player": 1, "swiss_rounds_per_match": 2, "pairing_style": pairing_style}
+    assert client.put(f"/event/{event_id}/swiss-config", json=config, headers=headers(auth_token)).status_code == 200
+    (match,) = generate(client, auth_token, event_id)
+
+    play(client, auth_token, match, ana, [(3, 0), (0, 3)], tie_breaker=[(5, 5), (7, 0)])
+
+    standings = client.post(f"/event/{event_id}/swiss/scores", headers=headers(auth_token)).json()
+    rows = {s["player"]: s for s in standings}
+    assert (rows[ana]["match_wins"], rows[ben]["match_wins"]) == (1, 0)
+    for player in (ana, ben):
+        assert (rows[player]["rounds_won"], rows[player]["highest_round"], rows[player]["points"]) == (1, 3, 3)
+
+
+def test_no_round_past_the_matchs_last_round(client, auth_token, level_match):
+    # The Tie Breaker is thrown in attempts: a Match never grows an extra Round for it
+    body = {"match_id": level_match["match_id"], "player_1_id": level_match["ana"],
+            "player_2_id": level_match["ben"], "sequence": 2}
+    response = client.post("/round", json=body, headers=headers(auth_token))
+
+    assert response.status_code == 422
+    assert "Tie Breaker" in response.json()["detail"]

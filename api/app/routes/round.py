@@ -7,6 +7,7 @@ from app.models.round import Round, RoundCreate
 from app.repositories.round_repository import RoundRepository
 from app.routes.guards import held_round_guard, match_guard, round_guard
 from app.services.access import owned_match
+from app.services.errors import InvalidError
 from app.services.match_guards import load_scorable_match
 
 logger = get_logger(__name__)
@@ -24,7 +25,11 @@ async def create_round(
     logger.info("Creating round for match %s", body.match_id)
     holder = x_client_id or current_user
     await owned_match(mongo_client, body.match_id, current_user)
-    await load_scorable_match(mongo_client, body.match_id, holder, allow_finished=False)
+    match = await load_scorable_match(mongo_client, body.match_id, holder, allow_finished=False)
+    if body.sequence > match.rounds_per_match:
+        raise InvalidError(
+            f"This Match has {match.rounds_per_match} Rounds; a level Match goes to a Tie Breaker, not another Round"
+        )
     repo = RoundRepository(mongo_client)
     return await repo.create_round(body)
 
