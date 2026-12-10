@@ -307,6 +307,8 @@ async def admin_create_throw(
     _: str = Depends(require_admin_api),
     mongo_client=Depends(get_mongo_client),
 ):
+    if body.tie_breaker_attempt is not None:
+        return JSONResponse(status_code=422, content={"detail": "Score Tie Breaker Throws on the scoring screen"})
     match = await MatchRepository(mongo_client).get_match(body.match_id)
     ruleset = match.ruleset if match else DEFAULT_RULESET
     require_valid_throw(ruleset, body)
