@@ -1,11 +1,12 @@
 import uuid
 from datetime import UTC, datetime
 
+from pymongo import ReturnDocument
 from pymongo.errors import DuplicateKeyError
 
 from app.db.mongo import DB_NAME, MongoClient
 from app.logger import get_logger
-from app.models.throw import Throw, ThrowGet, ThrowsGet, ThrowSubmit
+from app.models.throw import Throw, ThrowEdit, ThrowGet, ThrowsGet, ThrowSubmit
 from app.services.errors import ConflictError
 
 logger = get_logger(__name__)
@@ -53,6 +54,19 @@ class ThrowRepository:
             return None
         logger.info("Throw found: %s", throw_get.throw_id)
         return Throw(**doc)
+
+    async def edit_throw(self, throw_id: str, edit: ThrowEdit) -> Throw | None:
+        """Replace a Throw's score in one write, keeping its id and timestamp."""
+        collection = await self._collection()
+        doc = await collection.find_one_and_update(
+            {"throw_id": throw_id},
+            {"$set": edit.model_dump()},
+            projection={"_id": 0},
+            return_document=ReturnDocument.AFTER,
+        )
+        if doc:
+            logger.info("Throw edited: %s", throw_id)
+        return Throw(**doc) if doc else None
 
     async def delete_throw(self, throw_id: str) -> bool:
         collection = await self._collection()

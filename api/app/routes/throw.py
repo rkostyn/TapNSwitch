@@ -3,10 +3,10 @@ from fastapi import APIRouter, Body, Depends, Header, HTTPException
 from app.db.mongo import MongoClient
 from app.dependencies import get_current_user, get_mongo_client, rate_limit
 from app.logger import get_logger
-from app.models.throw import Throw, ThrowGet, ThrowsGet, ThrowSubmit
+from app.models.throw import Throw, ThrowEdit, ThrowGet, ThrowsGet, ThrowSubmit
 from app.repositories.match_repository import MatchRepository
 from app.repositories.throw_repository import ThrowRepository
-from app.routes.guards import held_throw_guard, throw_guard
+from app.routes.guards import held_throw_guard, lock_holder, throw_guard
 from app.services.access import owned_event, owned_match, owned_round
 from app.services.match_guards import load_scorable_match, require_valid_throw
 from app.services.match_results import update_match_winner
@@ -79,6 +79,26 @@ async def get_throw_by_id(throw_id: str, mongo_client: MongoClient = Depends(get
         logger.warning("Throw not found: %s", throw_id)
         raise HTTPException(status_code=404, detail="Throw not found")
     return throw
+
+
+@router.put("/{throw_id}", response_model=Throw)
+async def edit_throw(
+    body: ThrowEdit,
+    throw: Throw = Depends(held_throw_guard),
+    holder: str = Depends(lock_holder),
+    mongo_client: MongoClient = Depends(get_mongo_client),
+):
+    """Replace a Throw's score in one write. The Throw keeps its id, Player,
+    Round and place, and the new score is checked as a submit would be."""
+    match = await load_scorable_match(mongo_client, throw.match_id, holder, allow_finished=True)
+    edited = ThrowSubmit(**{**throw.model_dump(), **body.model_dump()})
+    require_valid_throw(match.ruleset, edited)
+    updated = await ThrowRepository(mongo_client).edit_throw(throw.throw_id, body)
+    if not updated:
+        raise HTTPException(status_code=404, detail="Throw not found")
+    if match.is_finished:
+        await update_match_winner(mongo_client, match)
+    return updated
 
 
 @router.delete("/{throw_id}", status_code=204, dependencies=[Depends(held_throw_guard)])

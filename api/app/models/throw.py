@@ -19,6 +19,14 @@ class ThrowSubmit(BaseModel):
     is_drop: Optional[bool] = False
 
 
+class ThrowEdit(BaseModel):
+    """A new score for a Throw already stored: same Player, Round and place."""
+    points: int = Field(ge=0)
+    clutch_called: Optional[bool] = False
+    is_premier: Optional[bool] = False
+    is_drop: Optional[bool] = False
+
+
 # Get a single throw
 class ThrowGet(BaseModel):
     throw_id: str
