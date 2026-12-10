@@ -28,7 +28,7 @@ import {
   roundsSoFar,
   sidesSwapped as sidesSwappedFor,
   throwCount,
-  tiebreakAttempt,
+  currentAttemptNumber,
   type GhostTurn,
   type PadState,
   type PlayerSide,
@@ -187,7 +187,7 @@ export function useMatchScoring(props: ScoringProps, sync: MatchSync) {
     if (!tb) return
     const entry: ScoreEntry = { value: payload.points, clutch: !!payload.clutch, drop: !!payload.drop }
     if (!recordTiebreakThrow(tb, player, entry)) return
-    const attempt = tiebreakAttempt(tb)
+    const attempt = currentAttemptNumber(tb)
     sync.saveTiebreakThrow(entry, player, attempt)
     saveGhostAnswer(player, { tiebreak: tb }, (ghostEntry, ghost) => sync.saveTiebreakThrow(ghostEntry, ghost, attempt))
     resolveTiebreakAttempt(tb, props.ruleset)

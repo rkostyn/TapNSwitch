@@ -35,7 +35,7 @@ async def decide_match_winner(
     event = await event_of(mongo_client, match)
     return compute_match_winner(
         match.player_1_id, match.player_2_id, throws, event.tiebreakers if event else True,
-        tie_breaker=match.tie_breaker,
+        tie_breaker_attempts=match.tie_breaker,
     )
 
 

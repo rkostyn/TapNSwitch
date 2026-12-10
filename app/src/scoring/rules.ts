@@ -287,7 +287,7 @@ export function tiebreakThrown(tb: Tiebreak | null, player: PlayerSide): boolean
  * The current attempt's number (from 1): the server stores each Tie Breaker
  * attempt on the Match, not as a Round (ADR 0001).
  */
-export function tiebreakAttempt(tb: Tiebreak): number {
+export function currentAttemptNumber(tb: Tiebreak): number {
   return tb.s1.length
 }
 
