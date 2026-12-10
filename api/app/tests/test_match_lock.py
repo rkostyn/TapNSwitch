@@ -86,3 +86,32 @@ def test_match_delete_is_refused_for_a_client_without_the_lock(client, auth_toke
     assert refused.status_code == 423
     allowed = client.delete(f"/match/{match_id}", headers=as_client(auth_token, "ipad-one"))
     assert allowed.status_code == 204
+
+
+def finished_match(client, token):
+    match_id = make_match(client, token)
+    lock(client, token, match_id)
+    assert client.post(f"/match/{match_id}/finish", headers=as_client(token, "ipad-one")).status_code == 200
+    return match_id
+
+
+def test_match_reopen_is_refused_for_a_client_without_the_lock(client, auth_token):
+    match_id = finished_match(client, auth_token)
+
+    refused = client.post(f"/match/{match_id}/reopen", headers=as_client(auth_token, "ipad-two"))
+    assert refused.status_code == 423
+    allowed = client.post(f"/match/{match_id}/reopen", headers=as_client(auth_token, "ipad-one"))
+    assert allowed.status_code == 200
+    assert allowed.json()["is_finished"] is False
+
+
+def test_reopen_takes_the_lock_for_the_calling_client(client, auth_token):
+    match_id = finished_match(client, auth_token)
+    client.post(f"/match/{match_id}/unlock", headers=as_client(auth_token, "ipad-one"))
+
+    reopened = client.post(f"/match/{match_id}/reopen", headers=as_client(auth_token, "ipad-two"))
+    assert reopened.status_code == 200
+    assert reopened.json()["is_locked"] is True
+    assert reopened.json()["locked_by"] == "ipad-two"
+    other = client.post(f"/match/{match_id}/finish", headers=as_client(auth_token, "ipad-one"))
+    assert other.status_code == 423

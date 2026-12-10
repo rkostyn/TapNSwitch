@@ -8,11 +8,11 @@ from app.models.throw import ThrowsGet
 from app.repositories.event_repository import EventRepository
 from app.repositories.match_repository import MatchRepository
 from app.repositories.throw_repository import ThrowRepository
-from app.routes.guards import event_guard, held_match_guard, match_guard
+from app.routes.guards import event_guard, held_match_guard, lock_holder, match_guard
 from app.services import cascade
 from app.services.access import owned_event
 from app.services.event_stages import get_open_event
-from app.services.match_guards import get_match_or_404
+from app.services.match_guards import get_match_or_404, require_lock_holder
 from app.services.match_results import update_match_winner
 from app.services.tournament import compute_match_winner
 
@@ -99,18 +99,22 @@ async def finish_match(
     return await repo.get_match(match_id)
 
 
-@router.post("/{match_id}/reopen", response_model=Match, dependencies=[Depends(match_guard)])
+@router.post("/{match_id}/reopen", response_model=Match, dependencies=[Depends(held_match_guard)])
 async def reopen_match(
     match_id: str,
-    current_user: str = Depends(get_current_user),
+    holder: str = Depends(lock_holder),
     mongo_client: MongoClient = Depends(get_mongo_client),
 ):
+    """Reopen a finished Match; the calling Client takes its Lock, as on opening one."""
     repo = MatchRepository(mongo_client)
     existing = await get_match_or_404(repo, match_id)
     if not existing.is_finished:
         raise HTTPException(status_code=409, detail="Match is not finished")
-    result = await repo.reopen_match(match_id)
+    result = await repo.reopen_match(match_id, holder)
     if not result:
+        # Finished again or locked by another Client since the checks above
+        current = await get_match_or_404(repo, match_id)
+        require_lock_holder(current, holder)
         raise HTTPException(status_code=409, detail="Match is not finished")
     return result
 
