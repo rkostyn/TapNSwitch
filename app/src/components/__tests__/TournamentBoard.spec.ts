@@ -42,7 +42,7 @@ describe('TournamentBoard standings', () => {
       board('urban', [row('Ann', { rounds_won: 4, opponents_rounds_won: 6, rounds_lost: 2 })]),
     )
 
-    expect(headers).toEqual(['#', 'Thrower', 'W', 'Rds', 'Opp Rds', 'Lost'])
+    expect(headers).toEqual(['#', 'Player', 'W', 'Rds', 'Opp Rds', 'Lost'])
     expect(rows).toEqual([['1', 'Ann', '1', '4', '6', '2']])
     wrapper.unmount()
   })
@@ -53,7 +53,7 @@ describe('TournamentBoard standings', () => {
         board(ruleset, [row('Ann', { rounds_won: 4, highest_round: 7, points: 30, strength: 2 })]),
       )
 
-      expect(headers).toEqual(['#', 'Thrower', 'W', 'Rds', 'Best', 'Pts', 'SoB'])
+      expect(headers).toEqual(['#', 'Player', 'W', 'Rds', 'Best', 'Pts', 'SoB'])
       expect(rows).toEqual([['1', 'Ann', '1', '4', '7', '30', '2']])
       wrapper.unmount()
     }

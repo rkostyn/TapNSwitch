@@ -11,7 +11,7 @@
 
   const board = ref<EventBoard | null>(null)
   const problem = ref<'unknown' | 'offline' | null>(null)
-  // The Event's Ruleset order, after # and Thrower
+  // The Event's Ruleset order, after # and Player
   const columns = computed(() => standingsColumns(board.value?.ruleset))
   let timer: ReturnType<typeof setInterval> | null = null
 
@@ -111,7 +111,7 @@
           <table>
             <thead>
               <tr>
-                <th>#</th><th>Thrower</th>
+                <th>#</th><th>Player</th>
                 <th v-for="column in columns" :key="column.label" :title="column.title">{{ column.boardLabel }}</th>
               </tr>
             </thead>

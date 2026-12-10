@@ -42,14 +42,14 @@ describe('EventDetail standings', () => {
 
   it('shows the Urban columns for an Urban Event', async () => {
     expect(await standingsTable('urban')).toEqual({
-      headers: ['#', 'Thrower', 'Wins', 'Rounds Won', 'Opp. Rounds Won', 'Rounds Lost'],
+      headers: ['#', 'Player', 'Wins', 'Rounds Won', 'Opp. Rounds Won', 'Rounds Lost'],
       row: ['1', 'Ann', '2', '5', '3', '1'],
     })
   })
 
   it('keeps the IATF columns for an IATF Event', async () => {
     expect(await standingsTable('iatf')).toEqual({
-      headers: ['#', 'Thrower', 'Wins', 'Rounds Won', 'Best Round', 'Points', 'SoB'],
+      headers: ['#', 'Player', 'Wins', 'Rounds Won', 'Best Round', 'Points', 'SoB'],
       row: ['1', 'Ann', '2', '5', '15', '40', '1.5'],
     })
   })

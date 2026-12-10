@@ -1,4 +1,4 @@
-// The standings columns after # and Thrower: the steps of the Event's Ruleset
+// The standings columns after # and Player: the steps of the Event's Ruleset
 // order, left to right (see Standings in GLOSSARY.md). The API does the
 // ranking; the standings screen and the Board only show it.
 

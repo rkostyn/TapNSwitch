@@ -96,7 +96,7 @@
   // The bracket cut: how many of the top of the standings go through
   const bracketCut = computed(() => event.value?.bracket_size ?? null)
 
-  // The standings columns in the Event's Ruleset order, after # and Thrower
+  // The standings columns in the Event's Ruleset order, after # and Player
   const columns = computed(() => standingsColumns(event.value?.ruleset))
 
   function openBracketPrompt() {
@@ -445,7 +445,7 @@
         <table class="standings-table">
           <thead>
             <tr>
-              <th>#</th><th>Thrower</th>
+              <th>#</th><th>Player</th>
               <th v-for="column in columns" :key="column.label" :title="column.title">{{ column.label }}</th>
             </tr>
           </thead>
