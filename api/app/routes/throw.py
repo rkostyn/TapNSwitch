@@ -6,7 +6,7 @@ from app.logger import get_logger
 from app.models.throw import Throw, ThrowGet, ThrowsGet, ThrowSubmit
 from app.repositories.match_repository import MatchRepository
 from app.repositories.throw_repository import ThrowRepository
-from app.routes.guards import throw_guard
+from app.routes.guards import held_throw_guard, throw_guard
 from app.services.access import owned_event, owned_match, owned_round
 from app.services.match_guards import load_scorable_match, require_valid_throw
 from app.services.match_results import update_match_winner
@@ -81,7 +81,7 @@ async def get_throw_by_id(throw_id: str, mongo_client: MongoClient = Depends(get
     return throw
 
 
-@router.delete("/{throw_id}", status_code=204, dependencies=[Depends(throw_guard)])
+@router.delete("/{throw_id}", status_code=204, dependencies=[Depends(held_throw_guard)])
 async def delete_throw(
     throw_id: str,
     current_user: str = Depends(get_current_user),
