@@ -115,3 +115,15 @@ def test_reopen_takes_the_lock_for_the_calling_client(client, auth_token):
     assert reopened.json()["locked_by"] == "ipad-two"
     other = client.post(f"/match/{match_id}/finish", headers=as_client(auth_token, "ipad-one"))
     assert other.status_code == 423
+
+
+def test_take_over_moves_the_right_to_change_the_match(client, auth_token):
+    match_id = make_match(client, auth_token)
+    round_id = make_round(client, auth_token, match_id)
+    throw_id = make_throw(client, auth_token, match_id, round_id)
+    lock(client, auth_token, match_id)
+
+    taken = client.post(f"/match/{match_id}/lock?force=true", headers=as_client(auth_token, "ipad-two"))
+    assert taken.status_code == 200
+    assert client.delete(f"/throw/{throw_id}", headers=as_client(auth_token, "ipad-one")).status_code == 423
+    assert client.delete(f"/throw/{throw_id}", headers=as_client(auth_token, "ipad-two")).status_code == 204
