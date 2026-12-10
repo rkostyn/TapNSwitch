@@ -64,3 +64,15 @@ def test_match_finish_is_refused_for_a_client_without_the_lock(client, auth_toke
     allowed = client.post(f"/match/{match_id}/finish", headers=as_client(auth_token, "ipad-one"))
     assert allowed.status_code == 200
     assert allowed.json()["is_finished"] is True
+
+
+def test_match_rounds_update_is_refused_for_a_client_without_the_lock(client, auth_token):
+    match_id = make_match(client, auth_token)
+    lock(client, auth_token, match_id)
+    body = {"rounds_per_match": 3}
+
+    refused = client.patch(f"/match/{match_id}/rounds", json=body, headers=as_client(auth_token, "ipad-two"))
+    assert refused.status_code == 423
+    allowed = client.patch(f"/match/{match_id}/rounds", json=body, headers=as_client(auth_token, "ipad-one"))
+    assert allowed.status_code == 200
+    assert allowed.json()["rounds_per_match"] == 3

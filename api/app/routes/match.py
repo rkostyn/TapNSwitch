@@ -115,7 +115,7 @@ async def reopen_match(
     return result
 
 
-@router.patch("/{match_id}/rounds", response_model=Match, dependencies=[Depends(match_guard)])
+@router.patch("/{match_id}/rounds", response_model=Match, dependencies=[Depends(held_match_guard)])
 async def update_match_rounds(
     match_id: str,
     body: MatchRoundsUpdate,
