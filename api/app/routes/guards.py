@@ -1,5 +1,5 @@
 """FastAPI dependencies that load a path's event, match, round or throw only
-if it belongs to the signed-in account (``app.services.access``). The
+if it belongs to the signed-in User (``app.services.access``). The
 ``held_*`` guards also refuse a Client while another Client holds the Match's
 Lock: every route that changes a Match, its Rounds or its Throws uses one."""
 from fastapi import Depends, Header

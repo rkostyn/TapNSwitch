@@ -26,7 +26,7 @@ def require_lock_holder(match: Match, holder: str) -> None:
     """Only ``holder`` may change ``match`` while it holds the Lock: a Match
     locked by another Client is refused (423). An unlocked Match is open to all."""
     if match.is_locked and match.locked_by != holder:
-        raise LockedError("Match is locked by another device")
+        raise LockedError("Match is locked by another device")  # glossary-ok: unchanged API message
 
 
 async def load_scorable_match(
