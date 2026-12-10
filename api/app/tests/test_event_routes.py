@@ -1,6 +1,7 @@
 import pytest
 
 from app.db.mongo import DB_NAME
+from app.tests.helpers import play
 
 EVENT_PAYLOAD = {"event_name": "Test Event", "players": ["Alice", "Bob"]}
 
@@ -892,6 +893,29 @@ def test_bracket_winner_advances(client, auth_token):
 
     updated_final = client.get(f"/match/{final['match_id']}", headers={"Authorization": f"Bearer {auth_token}"}).json()
     assert updated_final["player_1_id"] == semi["player_1_id"]
+
+
+def test_bracket_seeds_follow_a_throw_edited_after_generate_scores(client, auth_token):
+    """Standings are live: a Pool Play Throw edited after Generate Scores
+    changes the seeds the Bracket is generated from."""
+    event = _create_event(client, auth_token, players=["Alice", "Bob"])
+    event_id = event["event_id"]
+    _set_swiss(client, auth_token, event_id, matches_per_player=1, rounds_per_match=1)
+    (match,) = client.post(f"/event/{event_id}/swiss/generate", headers=auth_headers(auth_token)).json()
+    alice, bob = _pid(client, event_id, "Alice"), _pid(client, event_id, "Bob")
+    play(client, auth_token, match, alice, [(5, 1)])
+    client.post(f"/event/{event_id}/swiss/scores", headers=auth_headers(auth_token))
+
+    # Alice's 5 was really a 0: Bob takes the Round, the Match and the top seed
+    throws = client.get("/throw/search", params={"match_id": match["match_id"]}, headers=auth_headers(auth_token)).json()
+    alices_five = next(t for t in throws if t["player_id"] == alice and t["points"] == 5)
+    edited = client.put(f"/throw/{alices_five['throw_id']}", json={"points": 0}, headers=auth_headers(auth_token))
+    assert edited.status_code == 200
+
+    response = client.post(f"/event/{event_id}/bracket/generate", json={}, headers=auth_headers(auth_token))
+    assert response.status_code == 200
+    (final,) = response.json()
+    assert (final["player_1_id"], final["player_2_id"]) == (bob, alice)
 
 
 # Ruleset: picked when the Event is created, locked after that
