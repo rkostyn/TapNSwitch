@@ -103,7 +103,7 @@ def test_a_sixth_throw_in_a_round_is_refused(client, auth_token, fresh_round):
 
 
 def test_an_edit_that_frees_the_last_axe_may_call_a_clutch(client, auth_token, fresh_round):
-    # Review and edit: the old Throw is deleted, then the new one is checked like any other
+    # The last axe is removed, then a new one is checked like any other
     match, round_id = fresh_round
     ids = [throw_into_round(client, auth_token, match, round_id, "ana", 1).json()["throw_id"] for _ in range(5)]
     assert client.delete(f"/throw/{ids[-1]}", headers=headers(auth_token)).status_code == 204
@@ -246,3 +246,31 @@ def test_no_round_past_the_matchs_last_round(client, auth_token, level_match):
 
     assert response.status_code == 422
     assert "Tie Breaker" in response.json()["detail"]
+
+
+# --- Retried submits (client-minted throw_id) ---------------------------------
+
+def test_a_retried_last_axe_is_not_refused_as_a_sixth(client, auth_token, fresh_round):
+    match, round_id = fresh_round
+    for _ in range(4):
+        throw_into_round(client, auth_token, match, round_id, "ana", 1)
+    body = {"throw_id": "ana-last", "player_id": match["ana"], "round_id": round_id, "match_id": match["match_id"],
+            "points": 7, "clutch_called": True}
+
+    for _ in range(2):
+        response = client.post("/throw/submit", json=body, headers=headers(auth_token))
+        assert response.status_code == 200
+        assert response.json()["throw_id"] == "ana-last"
+
+
+def test_a_retried_tie_breaker_throw_is_stored_once(client, auth_token, level_match):
+    body = {"throw_id": "ana-tb-1", "player_id": level_match["ana"], "match_id": level_match["match_id"],
+            "tie_breaker_attempt": 1, "points": 5}
+
+    for _ in range(2):
+        response = client.post("/throw/submit", json=body, headers=headers(auth_token))
+        assert response.status_code == 200
+        assert response.json()["throw_id"] == "ana-tb-1"
+
+    [attempt] = get_match(client, auth_token, level_match)["tie_breaker"]
+    assert [t["throw_id"] for t in attempt["throws"]] == ["ana-tb-1"]

@@ -6,11 +6,12 @@ from fastapi import APIRouter, Body, Depends, Header, HTTPException
 from app.db.mongo import MongoClient
 from app.dependencies import get_current_user, get_mongo_client, rate_limit
 from app.logger import get_logger
-from app.models.throw import Throw, ThrowGet, ThrowsGet, ThrowSubmit
+from app.models.match import Match
+from app.models.throw import Throw, ThrowEdit, ThrowGet, ThrowsGet, ThrowSubmit
 from app.models.tie_breaker import TieBreakerThrow
 from app.repositories.match_repository import MatchRepository
 from app.repositories.throw_repository import ThrowRepository
-from app.routes.guards import held_throw_guard, throw_guard
+from app.routes.guards import held_throw_guard, lock_holder, throw_guard
 from app.services.access import owned_event, owned_match, owned_round
 from app.services.errors import ConflictError
 from app.services.match_guards import load_scorable_match
@@ -39,12 +40,13 @@ async def submit_throw(
     # Finished matches stay editable so coaches can correct scoring afterwards;
     # only a finished event freezes them for good.
     match = await load_scorable_match(mongo_client, body.match_id, holder, allow_finished=True)
-    place = await check_throw(mongo_client, match, body)
-    body.throw_id = None
+    # The client-minted throw_id is kept as the idempotency key; the time is the server's
     body.timestamp = None
-    if place is not None:
-        throw_id = await _add_tie_breaker_throw(mongo_client, body, place)
+    if body.tie_breaker_attempt is not None:
+        throw_id = await _add_tie_breaker_throw(mongo_client, match, body)
     else:
+        # A retried submit is checked in the place it already holds
+        await check_throw(mongo_client, match, body, replacing=body.throw_id)
         r = ThrowRepository(mongo_client)
         success = await r.submit_throw(body)
         if not success:
@@ -57,21 +59,36 @@ async def submit_throw(
     return {"throw_id": throw_id}
 
 
-async def _add_tie_breaker_throw(mongo_client: MongoClient, body: ThrowSubmit, place: TieBreakerPlace) -> str:
+def _stored_tie_breaker_throw(match: Match, throw_id: str | None) -> str | None:
+    if throw_id is None:
+        return None
+    found = any(t.throw_id == throw_id for attempt in match.tie_breaker for t in attempt.throws)
+    return throw_id if found else None
+
+
+async def _add_tie_breaker_throw(mongo_client: MongoClient, match: Match, body: ThrowSubmit) -> str:
+    """Store a Tie Breaker Throw in its attempt on ``match``. Idempotent on the
+    client-minted ``throw_id``. When another Throw changed the Tie Breaker
+    between the check and the write (the other Player opening the attempt),
+    it is checked again against the stored Tie Breaker, once."""
     throw = TieBreakerThrow(
-        throw_id=str(uuid.uuid4()),
+        throw_id=body.throw_id or str(uuid.uuid4()),
         timestamp=datetime.now(UTC),
         player_id=body.player_id,
         points=body.points,
         clutch_called=bool(body.clutch_called),
         is_drop=bool(body.is_drop),
     )
-    added = await MatchRepository(mongo_client).add_tie_breaker_throw(
-        body.match_id, place.index, throw, phase=place.phase, opens=place.opens,
-    )
-    if not added:
-        raise ConflictError("The Tie Breaker changed while this Throw was sent; reload the Match")
-    return throw.throw_id
+    repo = MatchRepository(mongo_client)
+    for _ in range(2):
+        if stored := _stored_tie_breaker_throw(match, body.throw_id):
+            logger.info("Tie Breaker throw already stored: %s", stored)
+            return stored
+        place: TieBreakerPlace = await check_throw(mongo_client, match, body)
+        if await repo.add_tie_breaker_throw(match.match_id, place.index, throw, phase=place.phase, opens=place.opens):
+            return throw.throw_id
+        match = await repo.get_match(match.match_id) or match
+    raise ConflictError("The Tie Breaker changed while this Throw was sent; reload the Match")
 
 
 @router.get("/search", response_model=list[Throw], dependencies=[Depends(rate_limit(60))])
@@ -106,6 +123,27 @@ async def get_throw_by_id(throw_id: str, mongo_client: MongoClient = Depends(get
         logger.warning("Throw not found: %s", throw_id)
         raise HTTPException(status_code=404, detail="Throw not found")
     return throw
+
+
+@router.put("/{throw_id}", response_model=Throw)
+async def edit_throw(
+    body: ThrowEdit,
+    throw: Throw = Depends(held_throw_guard),
+    holder: str = Depends(lock_holder),
+    mongo_client: MongoClient = Depends(get_mongo_client),
+):
+    """Replace a Throw's score in one write. The Throw keeps its id, Player,
+    Round and place, and the new score is checked as a submit would be."""
+    match = await load_scorable_match(mongo_client, throw.match_id, holder, allow_finished=True)
+    edited = ThrowSubmit(**{**throw.model_dump(), **body.model_dump()})
+    # Checked in its own place: the Throw it replaces is not a neighbour
+    await check_throw(mongo_client, match, edited, replacing=throw.throw_id)
+    updated = await ThrowRepository(mongo_client).edit_throw(throw.throw_id, body)
+    if not updated:
+        raise HTTPException(status_code=404, detail="Throw not found")
+    if match.is_finished:
+        await update_match_winner(mongo_client, match.match_id)
+    return updated
 
 
 @router.delete("/{throw_id}", status_code=204, dependencies=[Depends(held_throw_guard)])

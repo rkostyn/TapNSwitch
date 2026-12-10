@@ -1,5 +1,5 @@
 import { flushPromises } from '@vue/test-utils'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { reactive } from 'vue'
 import { fakeScoringApi } from '../../__tests__/fakeScoringApi'
 import { eventMatch } from '../../__tests__/scoringFixtures'
@@ -8,6 +8,7 @@ vi.mock('../../api', async () => (await import('../../__tests__/fakeScoringApi')
 
 const { useMatchSync } = await import('../useMatchSync')
 const { useMatchScoring } = await import('../useMatchScoring')
+const { throwOutbox, RETRY_FIRST_MS } = await import('../../throwOutbox')
 
 async function openEventMatch(totalRounds = 3) {
   const props = reactive({
@@ -16,7 +17,7 @@ async function openEventMatch(totalRounds = 3) {
   const sync = useMatchSync(() => props.matchContext)
   const scoring = useMatchScoring(props, sync)
   await scoring.reset()
-  return scoring
+  return Object.assign(scoring, { sync })
 }
 
 type Scoring = Awaited<ReturnType<typeof openEventMatch>>
@@ -33,8 +34,14 @@ async function throwRound(scoring: Scoring, ana: number[], ben: number[]) {
 const savedPoints = (playerId: string) =>
   fakeScoringApi.throws.filter(t => t.player_id === playerId).map(t => t.points)
 
+const ana = (scoring: Scoring, index: number) => scoring.displayScores1.value[index] ?? null
+
 describe('useMatchScoring', () => {
-  beforeEach(() => fakeScoringApi.reset())
+  beforeEach(() => {
+    fakeScoringApi.reset()
+    localStorage.clear()
+    throwOutbox.reload()
+  })
 
   it('scores a Round: totals each Player, names the Round winner and saves every Throw', async () => {
     const scoring = await openEventMatch()
@@ -97,5 +104,180 @@ describe('useMatchScoring', () => {
       { round: 1, t1: 12, t2: 8, status: 'p1' },
       { round: 2, t1: 1, t2: 5, status: 'in-progress' },
     ])
+  })
+})
+
+describe('useMatchScoring on venue Wi-Fi', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    fakeScoringApi.reset()
+    localStorage.clear()
+    throwOutbox.reload()
+  })
+  afterEach(() => vi.useRealTimers())
+
+  // Run the outbox's next retry
+  async function retry() {
+    await vi.advanceTimersByTimeAsync(RETRY_FIRST_MS * 2)
+    await flushPromises()
+  }
+
+  it('keeps a Throw whose save failed as unsaved, and retries it until the server has it', async () => {
+    const scoring = await openEventMatch()
+    fakeScoringApi.failNext('submitThrow')
+
+    await throwRound(scoring, [5], [3])
+
+    expect(scoring.sync.isUnsaved(ana(scoring, 0))).toBe(true)
+    expect(savedPoints('p1')).toEqual([])
+    expect(savedPoints('p2')).toEqual([])
+
+    await retry()
+
+    expect(savedPoints('p1')).toEqual([5])
+    expect(savedPoints('p2')).toEqual([3])
+    expect(scoring.sync.isUnsaved(ana(scoring, 0))).toBe(false)
+  })
+
+  it('stores a Throw once when its save landed but the answer was lost', async () => {
+    const scoring = await openEventMatch()
+    fakeScoringApi.loseNextResponse('submitThrow')
+
+    await throwRound(scoring, [5], [3])
+    await retry()
+
+    expect(savedPoints('p1')).toEqual([5])
+    expect(savedPoints('p2')).toEqual([3])
+    expect(scoring.sync.unsavedCount.value).toBe(0)
+  })
+
+  it('edits a saved Throw in place: same Throw, new score', async () => {
+    const scoring = await openEventMatch()
+    await throwRound(scoring, [5], [3])
+    const [saved] = fakeScoringApi.throws
+
+    scoring.selectScore(1, 0)
+    scoring.score(1, { points: 1, clutch: false })
+    await flushPromises()
+
+    expect(fakeScoringApi.throws.filter(t => t.player_id === 'p1')).toEqual([{ ...saved, points: 1 }])
+    expect(fakeScoringApi.endpoints.deleteThrow).not.toHaveBeenCalled()
+  })
+
+  it('leaves exactly one Throw when a slot is re-edited while its first save is still failing', async () => {
+    const scoring = await openEventMatch()
+    fakeScoringApi.failNext('submitThrow')
+    await throwRound(scoring, [5], [3])
+
+    scoring.selectScore(1, 0)
+    scoring.score(1, { points: 1, clutch: false })
+    scoring.selectScore(1, 0)
+    scoring.score(1, { points: 3, clutch: false })
+    await retry()
+
+    expect(savedPoints('p1')).toEqual([3])
+    expect(ana(scoring, 0)?.value).toBe(3)
+    expect(scoring.sync.unsavedCount.value).toBe(0)
+  })
+
+  it('keeps unsaved Throws through a reload, shows them, and delivers them', async () => {
+    const first = await openEventMatch()
+    await throwRound(first, [5], [3])
+    fakeScoringApi.failNext('submitThrow', 100)
+    await throwRound(first, [1], [0])
+
+    throwOutbox.reload()
+    fakeScoringApi.reset()
+    // The server still has what was saved before the reload
+    const round = fakeScoringApi.seedRound('match-1', 1)
+    fakeScoringApi.seedThrow({ player_id: 'p1', round_id: round.round_id, match_id: 'match-1', points: 5 })
+    fakeScoringApi.seedThrow({ player_id: 'p2', round_id: round.round_id, match_id: 'match-1', points: 3 })
+    fakeScoringApi.failNext('submitThrow')
+    const reopened = await openEventMatch()
+
+    expect(reopened.displayScores1.value.map(s => s?.value ?? null)).toEqual([5, 1, null, null, null])
+    expect(reopened.displayScores2.value.map(s => s?.value ?? null)).toEqual([3, 0, null, null, null])
+    expect(reopened.sync.isUnsaved(ana(reopened, 0))).toBe(false)
+    expect(reopened.sync.isUnsaved(ana(reopened, 1))).toBe(true)
+
+    await retry()
+
+    expect(savedPoints('p1')).toEqual([5, 1])
+    expect(savedPoints('p2')).toEqual([3, 0])
+    expect(reopened.sync.unsavedCount.value).toBe(0)
+  })
+
+  it('refuses to finish while a Throw is unsaved', async () => {
+    const scoring = await openEventMatch(1)
+    fakeScoringApi.failNext('submitThrow')
+    await throwRound(scoring, [5, 3, 3, 1, 0], [3, 3, 1, 1, 0])
+
+    expect(await scoring.sync.finish()).toBe(false)
+    expect(fakeScoringApi.finished).toEqual([])
+
+    await retry()
+
+    expect(await scoring.sync.finish()).toBe(true)
+    expect(fakeScoringApi.finished).toEqual(['match-1'])
+  })
+
+  it('leaves the board unscorable when the Match fails to load', async () => {
+    fakeScoringApi.failNext('getRoundsByMatch')
+    const scoring = await openEventMatch()
+
+    expect(scoring.sync.loadFailed.value).toBe(true)
+    expect(scoring.padDisabled(1)).toBe(true)
+    scoring.score(1, { points: 5, clutch: false })
+    await flushPromises()
+    expect(ana(scoring, 0)).toBeNull()
+    expect(fakeScoringApi.throws).toEqual([])
+  })
+
+  describe('in the Tie Breaker', () => {
+    /** A one-Round Match thrown level, its Tie Breaker started. */
+    async function levelMatchInTieBreaker() {
+      const scoring = await openEventMatch(1)
+      await throwRound(scoring, [1, 1, 1, 1, 1], [1, 1, 1, 1, 1])
+      scoring.startTiebreak()
+      return scoring
+    }
+
+    const attemptThrows = () =>
+      fakeScoringApi.tieBreaker('match-1').map(a => a.throws.map(t => [t.player_id, t.points]))
+
+    it('stores a Tie Breaker Throw once when its save landed but the answer was lost', async () => {
+      const scoring = await levelMatchInTieBreaker()
+      fakeScoringApi.loseNextResponse('submitThrow')
+
+      await throwRound(scoring, [5], [5])
+      await retry()
+
+      expect(attemptThrows()).toEqual([[['p1', 5], ['p2', 5]]])
+      expect(scoring.sync.unsavedCount.value).toBe(0)
+    })
+
+    it('keeps unsaved Tie Breaker Throws through a reload, shows them, and delivers them in order', async () => {
+      const first = await levelMatchInTieBreaker()
+      await throwRound(first, [5], [5])
+      fakeScoringApi.failNext('submitThrow', 100)
+      await throwRound(first, [0], [0])
+      first.score(1, { points: 7, clutch: true })
+      await flushPromises()
+
+      throwOutbox.reload()
+      const reopened = await openEventMatch(1)
+
+      expect(reopened.tiebreak.value?.s1.map(s => s?.value ?? null)).toEqual([5, 0, 7])
+      expect(reopened.tiebreak.value?.s2.map(s => s?.value ?? null)).toEqual([5, 0, null])
+      expect(reopened.tiebreak.value?.phase).toBe('clutch')
+      expect(reopened.sync.isUnsaved(reopened.tiebreak.value?.s1[0])).toBe(false)
+      expect(reopened.sync.isUnsaved(reopened.tiebreak.value?.s1[2])).toBe(true)
+
+      fakeScoringApi.stopFailing('submitThrow')
+      await retry()
+
+      expect(attemptThrows()).toEqual([[['p1', 5], ['p2', 5]], [['p1', 0], ['p2', 0]], [['p1', 7]]])
+      expect(reopened.sync.unsavedCount.value).toBe(0)
+    })
   })
 })

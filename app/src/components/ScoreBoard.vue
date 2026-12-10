@@ -22,7 +22,7 @@
   }>()
 
   const sync = useMatchSync(() => props.matchContext)
-  const { syncError, finishing } = sync
+  const { syncError, finishing, loadFailed, unsavedCount, isUnsaved } = sync
   const scoring = useMatchScoring(props, sync)
   const {
     currentRound,
@@ -140,6 +140,7 @@
   <div class="scoreboard-root">
     <div v-if="syncError" class="round-bar">
       <span class="sync-error">{{ syncError }}</span>
+      <button v-if="loadFailed" type="button" class="retry-load-btn" @click="resetGame">Try again</button>
     </div>
 
     <div class="tab-bar">
@@ -178,7 +179,9 @@
                     :class="{ selected: isSelected(sidesSwapped ? 2 : 1, i-1) }"
                     @click="isSelected(sidesSwapped ? 2 : 1, i-1) ? confirmReset() : selectScore(sidesSwapped ? 2 : 1, i-1)"
                   >
-                    {{ leftScores[i-1]?.value }}<sup v-if="leftScores[i-1]?.drop" class="drop-marker">d</sup>
+                    {{ leftScores[i-1]?.value }}<sup v-if="leftScores[i-1]?.drop" class="drop-marker">d</sup><span
+                      v-if="isUnsaved(leftScores[i-1])" class="unsaved-marker" role="img" aria-label="Unsaved" title="Not saved yet"
+                    >•</span>
                   </button>
                   <button
                     v-if="isSelected(sidesSwapped ? 2 : 1, i-1)"
@@ -202,7 +205,9 @@
                     :class="{ selected: isSelected(sidesSwapped ? 1 : 2, i-1) }"
                     @click="isSelected(sidesSwapped ? 1 : 2, i-1) ? confirmReset() : selectScore(sidesSwapped ? 1 : 2, i-1)"
                   >
-                    {{ rightScores[i-1]?.value }}<sup v-if="rightScores[i-1]?.drop" class="drop-marker">d</sup>
+                    {{ rightScores[i-1]?.value }}<sup v-if="rightScores[i-1]?.drop" class="drop-marker">d</sup><span
+                      v-if="isUnsaved(rightScores[i-1])" class="unsaved-marker" role="img" aria-label="Unsaved" title="Not saved yet"
+                    >•</span>
                   </button>
                   <button
                     v-if="isSelected(sidesSwapped ? 1 : 2, i-1)"
@@ -240,13 +245,14 @@
           <button v-else-if="roundComplete && !gameOver && !matchContext?.isFinished" class="next-round-btn" @click="nextRound">
             Round {{ currentRound }} complete — Start Round {{ currentRound + 1 }}
           </button>
-          <!-- An event match ends here too, in the Next Round button's place (hidden while drawn: the tie breaker comes first) -->
+          <!-- An event match ends here too, in the Next Round button's place (hidden while drawn: the tie breaker comes first).
+               It waits for every score to be saved. -->
           <button
             v-else-if="gameOver && matchContext && !matchContext.isFinished && !tieUnresolved"
             class="next-round-btn"
-            :disabled="finishing"
+            :disabled="finishing || unsavedCount > 0"
             @click="finishEventMatch"
-          >{{ finishing ? 'Finishing…' : gameWinner ? 'Finish Match' : 'Finish Match — Drawn' }}</button>
+          >{{ unsavedCount > 0 ? 'Saving scores…' : finishing ? 'Finishing…' : gameWinner ? 'Finish Match' : 'Finish Match — Drawn' }}</button>
           <button v-else-if="gameOver && !matchContext && !tieUnresolved" class="new-game-btn" @click="emit('requestConfig')">
             {{ gameWinner ? `${gameWinner} wins — New Game` : 'New Game' }}
           </button>
@@ -392,6 +398,18 @@
   background: #3b1212;
   padding: 4px 12px;
   border-radius: 8px;
+}
+
+.retry-load-btn {
+  font-size: 0.95rem;
+  font-weight: bold;
+  color: #e2e8f0;
+  background: #1e293b;
+  border: 1px solid #475569;
+  border-radius: 8px;
+  padding: 10px 20px;
+  min-height: 44px;
+  cursor: pointer;
 }
 
 .editing-banner {
@@ -624,6 +642,14 @@
   font-size: 0.55rem;
   font-weight: bold;
   vertical-align: super;
+}
+
+/* A score the outbox has not delivered to the server yet */
+.unsaved-marker {
+  font-size: 0.9rem;
+  color: #f59e0b;
+  vertical-align: super;
+  margin-left: 1px;
 }
 
 .round-num {

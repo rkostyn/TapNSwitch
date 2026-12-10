@@ -171,7 +171,8 @@ export function useMatchScoring(props: ScoringProps, sync: MatchSync) {
     throws1: throws1.value,
     throws2: throws2.value,
   }))
-  const padDisabled = (player: PlayerSide) => isPadDisabled(player, padState.value)
+  // A Match that failed to load can't be scored: its board isn't what the server has
+  const padDisabled = (player: PlayerSide) => sync.loadFailed.value || isPadDisabled(player, padState.value)
   const clutchAvailable = (player: PlayerSide) => isClutchAvailable(player, padState.value)
 
   // --- Actions --------------------------------------------------------------
@@ -218,6 +219,7 @@ export function useMatchScoring(props: ScoringProps, sync: MatchSync) {
   // The score panels do double duty: during a tie breaker they record the
   // sudden-death throws; otherwise they score the round on display.
   function score(player: PlayerSide, payload: ScorePayload) {
+    if (sync.loadFailed.value) return
     if (tiebreakActive.value && !viewedRound.value && !selected.value) tiebreakScore(player, payload)
     else applyScore(player, payload)
   }

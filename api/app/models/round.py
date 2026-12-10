@@ -5,6 +5,8 @@ from pydantic import BaseModel, Field
 
 
 class RoundCreate(BaseModel):
+    # Minted by the Client so a retried create makes no twin (server mints one if absent)
+    round_id: Optional[str] = Field(default=None, min_length=1, max_length=64)
     match_id: str = Field(min_length=1, max_length=64)
     player_1_id: str = Field(min_length=1, max_length=64)
     player_2_id: str = Field(min_length=1, max_length=64)
