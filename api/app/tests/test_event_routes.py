@@ -892,6 +892,67 @@ def test_bracket_winner_advances(client, auth_token):
     assert updated_final["player_1_id"] == semi["player_1_id"]
 
 
+def _advanced_semi(client, auth_token):
+    """A one-Round semifinal won 3 to 1 by Player 1, who has gone through to
+    the final. Returns the semi, the final, and the semi's Throws by points."""
+    event_id = _event_through_swiss(client, auth_token, ["Alice", "Bob", "Carol", "Dan"])
+    bracket = client.post(f"/event/{event_id}/bracket/generate", json={"rounds_per_match": 1},
+                          headers=auth_headers(auth_token)).json()
+    semi = next(m for m in bracket if m["bracket_round"] == 1 and m["bracket_slot"] == 0)
+    final = next(m for m in bracket if m["bracket_round"] == 2)
+    play(client, auth_token, semi, semi["player_1_id"], [(3, 1)])
+    throws = client.get("/throw/search", params={"match_id": semi["match_id"]}, headers=auth_headers(auth_token)).json()
+    by_points = {(t["player_id"] == semi["player_1_id"], t["points"]): t["throw_id"] for t in throws}
+    return semi, final, by_points
+
+
+def _get_match(client, auth_token, match):
+    return client.get(f"/match/{match['match_id']}", headers=auth_headers(auth_token)).json()
+
+
+def test_an_edit_that_would_change_an_advanced_bracket_winner_is_refused(client, auth_token):
+    semi, final, throws = _advanced_semi(client, auth_token)
+
+    # Player 2's 1 becomes a 5: Player 2 would take the semi
+    response = client.put(f"/throw/{throws[(False, 1)]}", json={"points": 5}, headers=auth_headers(auth_token))
+
+    assert response.status_code == 409
+    assert "next Bracket Round" in response.json()["detail"]
+    assert _get_match(client, auth_token, semi)["winner_id"] == semi["player_1_id"]
+    assert _get_match(client, auth_token, final)["player_1_id"] == semi["player_1_id"]
+    stored = client.get(f"/throw/{throws[(False, 1)]}", headers=auth_headers(auth_token)).json()
+    assert stored["points"] == 1
+
+
+def test_a_delete_that_would_change_an_advanced_bracket_winner_is_refused(client, auth_token):
+    semi, _final, throws = _advanced_semi(client, auth_token)
+
+    # Without Player 1's 3, Player 2 would take the semi 1 to 0
+    response = client.delete(f"/throw/{throws[(True, 3)]}", headers=auth_headers(auth_token))
+
+    assert response.status_code == 409
+    assert "next Bracket Round" in response.json()["detail"]
+    assert client.get(f"/throw/{throws[(True, 3)]}", headers=auth_headers(auth_token)).status_code == 200
+
+
+def test_an_edit_that_keeps_an_advanced_bracket_winner_is_allowed(client, auth_token):
+    semi, _final, throws = _advanced_semi(client, auth_token)
+
+    response = client.put(f"/throw/{throws[(False, 1)]}", json={"points": 0}, headers=auth_headers(auth_token))
+
+    assert response.status_code == 200
+    assert _get_match(client, auth_token, semi)["winner_id"] == semi["player_1_id"]
+
+
+def test_an_advanced_bracket_match_cannot_be_reopened(client, auth_token):
+    semi, _final, _throws = _advanced_semi(client, auth_token)
+
+    response = client.post(f"/match/{semi['match_id']}/reopen", headers=auth_headers(auth_token))
+
+    assert response.status_code == 409
+    assert _get_match(client, auth_token, semi)["is_finished"] is True
+
+
 def test_bracket_seeds_follow_a_throw_edited_after_generate_scores(client, auth_token):
     """Standings are live: a Pool Play Throw edited after Generate Scores
     changes the seeds the Bracket is generated from."""

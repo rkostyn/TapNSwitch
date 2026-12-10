@@ -11,7 +11,13 @@ from app.services import cascade
 from app.services.access import owned_event
 from app.services.event_stages import get_open_event
 from app.services.match_guards import get_match_or_404, require_lock_holder
-from app.services.match_results import decide_match_winner, require_decided, update_match_winner
+from app.services.errors import ConflictError
+from app.services.match_results import (
+    decide_match_winner,
+    require_decided,
+    update_match_winner,
+    winner_moved_on,
+)
 
 logger = get_logger(__name__)
 
@@ -103,6 +109,11 @@ async def reopen_match(
     existing = await get_match_or_404(repo, match_id)
     if not existing.is_finished:
         raise HTTPException(status_code=409, detail="Match is not finished")
+    if await winner_moved_on(mongo_client, existing):
+        raise ConflictError(
+            "The winner of this Bracket Match has already gone through to the next Bracket Round, "
+            "so the Match can't be reopened"
+        )
     result = await repo.reopen_match(match_id, holder)
     if not result:
         # Finished again or locked by another Client since the checks above
