@@ -4,6 +4,7 @@ IATF Events keep their own order."""
 from types import SimpleNamespace
 
 from app.services.tournament import compute_swiss_standings
+from app.tests.helpers import generate, headers, play
 
 
 def _match(match_id, p1, p2, winner):
@@ -87,3 +88,62 @@ def test_name_settles_a_tie_on_every_step():
     names = {"p1": "Zoe", "p2": "Amy", "x": "Xavi", "y": "Yan"}
 
     assert _order(["p1", "p2", "x", "y"], matches, throws, names=names)[:2] == ["p2", "p1"]
+
+
+def _one_swiss_round_played(client, token, ruleset):
+    """Four Players, one Swiss Round of 3-Round Matches, Tie Breaker off.
+    ``p`` beats ``q`` 3-0, 3-0, 0-5; ``r`` beats ``s`` 5-0, 5-0, 0-0. Urban
+    ranks p first (its opponent won a Round); IATF ranks r first (best Round
+    5 to p's 3). Returns the event id and the Players by role."""
+    body = {"event_name": "Urban Night", "event_type": "tournament", "players": ["Ann", "Ben", "Cat", "Dov"],
+            "tiebreakers": False, "ruleset": ruleset}
+    event_id = client.post("/event", json=body, headers=headers(token)).json()["event_id"]
+    config = {"swiss_matches_per_player": 1, "swiss_rounds_per_match": 3, "pairing_style": "swiss"}
+    assert client.put(f"/event/{event_id}/swiss-config", json=config, headers=headers(token)).status_code == 200
+    first, second = generate(client, token, event_id)
+    roles = {
+        "p": first["player_1_id"], "q": first["player_2_id"],
+        "r": second["player_1_id"], "s": second["player_2_id"],
+    }
+    play(client, token, first, roles["p"], [(3, 0), (3, 0), (0, 5)])
+    play(client, token, second, roles["r"], [(5, 0), (5, 0), (0, 0)])
+    return event_id, roles
+
+
+def _scores(client, token, event_id):
+    response = client.post(f"/event/{event_id}/swiss/scores", headers=headers(token))
+    assert response.status_code == 200
+    return response.json()
+
+
+def _bracket_pairs(client, token, event_id):
+    """Who meets whom in the Bracket's first Bracket Round."""
+    response = client.post(f"/event/{event_id}/bracket/generate", json={}, headers=headers(token))
+    assert response.status_code == 200
+    return {frozenset((m["player_1_id"], m["player_2_id"])) for m in response.json() if m["bracket_round"] == 1}
+
+
+def test_urban_event_standings_and_bracket_seeding_follow_the_urban_order(client, auth_token):
+    event_id, roles = _one_swiss_round_played(client, auth_token, "urban")
+    by_role = {player: role for role, player in roles.items()}
+
+    standings = _scores(client, auth_token, event_id)
+
+    assert [by_role[s["player"]] for s in standings] == ["p", "r", "q", "s"]
+    rows = {by_role[s["player"]]: s for s in standings}
+    assert (rows["p"]["rounds_lost"], rows["p"]["opponents_rounds_won"]) == (1, 1)
+    assert (rows["r"]["rounds_lost"], rows["r"]["opponents_rounds_won"]) == (0, 0)
+    # Seeded 1 v 4, 2 v 3
+    assert _bracket_pairs(client, auth_token, event_id) == {
+        frozenset((roles["p"], roles["s"])), frozenset((roles["r"], roles["q"])),
+    }
+
+
+def test_iatf_event_keeps_the_iatf_order(client, auth_token):
+    event_id, roles = _one_swiss_round_played(client, auth_token, "iatf")
+    by_role = {player: role for role, player in roles.items()}
+
+    assert [by_role[s["player"]] for s in _scores(client, auth_token, event_id)] == ["r", "p", "q", "s"]
+    assert _bracket_pairs(client, auth_token, event_id) == {
+        frozenset((roles["r"], roles["s"])), frozenset((roles["p"], roles["q"])),
+    }
