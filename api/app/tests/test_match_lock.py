@@ -1,0 +1,44 @@
+"""Every route that changes a Match, its Rounds or its Throws is refused (423)
+for a Client while another Client holds the Match's Lock."""
+
+EVENT_PAYLOAD = {"event_name": "Lock Event", "players": ["Alice", "Bob"]}
+MATCH_PAYLOAD = {"player_1_id": "player_1", "player_2_id": "player_2", "sequence": 1}
+ROUND_PAYLOAD = {"player_1_id": "player_1", "player_2_id": "player_2", "sequence": 1}
+
+
+def as_client(token, client_id):
+    return {"Authorization": f"Bearer {token}", "X-Client-ID": client_id}
+
+
+def make_match(client, token):
+    headers = as_client(token, "ipad-one")
+    event_id = client.post("/event", json=EVENT_PAYLOAD, headers=headers).json()["event_id"]
+    return client.post("/match", json={**MATCH_PAYLOAD, "event_id": event_id}, headers=headers).json()["match_id"]
+
+
+def make_round(client, token, match_id):
+    return client.post(
+        "/round", json={**ROUND_PAYLOAD, "match_id": match_id}, headers=as_client(token, "ipad-one"),
+    ).json()["round_id"]
+
+
+def make_throw(client, token, match_id, round_id):
+    payload = {"player_id": "player_1", "round_id": round_id, "match_id": match_id, "points": 3}
+    return client.post("/throw/submit", json=payload, headers=as_client(token, "ipad-one")).json()["throw_id"]
+
+
+def lock(client, token, match_id, client_id="ipad-one"):
+    response = client.post(f"/match/{match_id}/lock", headers=as_client(token, client_id))
+    assert response.status_code == 200
+
+
+def test_throw_delete_is_refused_for_a_client_without_the_lock(client, auth_token):
+    match_id = make_match(client, auth_token)
+    round_id = make_round(client, auth_token, match_id)
+    throw_id = make_throw(client, auth_token, match_id, round_id)
+    lock(client, auth_token, match_id)
+
+    refused = client.delete(f"/throw/{throw_id}", headers=as_client(auth_token, "ipad-two"))
+    assert refused.status_code == 423
+    allowed = client.delete(f"/throw/{throw_id}", headers=as_client(auth_token, "ipad-one"))
+    assert allowed.status_code == 204
