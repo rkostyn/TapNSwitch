@@ -9,19 +9,31 @@
 //   beforeEach(() => fakeScoringApi.reset())
 //
 // Then read what was saved (fakeScoringApi.throws, .rounds), seed a Match
-// before loading it (seedRound, seedThrow), or make the next call to an
-// endpoint fail (failNext('submitThrow')).
+// before loading it (seedRound, seedThrow), make the next call to an endpoint
+// fail (failNext('submitThrow')), or let it land but lose its answer, as on
+// venue Wi-Fi (loseNextResponse('submitThrow')).
+//
+// Like the server, a client-minted throw_id or round_id (or a Round's Match
+// and sequence) already stored returns what is stored instead of a twin.
 
 import { vi } from 'vitest'
 import type { ApiRound, ApiThrow } from '../api'
 
-type Endpoint = 'startRound' | 'getRoundsByMatch' | 'submitThrow' | 'getThrows' | 'deleteThrow' | 'finishMatch'
+type Endpoint = 'startRound' | 'getRoundsByMatch' | 'submitThrow' | 'editThrow' | 'getThrows' | 'deleteThrow' | 'finishMatch'
+
+/** A failed request, with the HTTP status the server answered (if any). */
+export class FakeApiError extends Error {
+  constructor(message: string, readonly status?: number) {
+    super(message)
+  }
+}
 
 function createFakeScoringApi() {
   let rounds: ApiRound[] = []
   let throws: ApiThrow[] = []
   let finished: string[] = []
   let failures: Partial<Record<Endpoint, number>> = {}
+  let lost: Partial<Record<Endpoint, number>> = {}
   let ids = 0
   const nextId = (prefix: string) => `${prefix}-${++ids}`
 
@@ -30,19 +42,29 @@ function createFakeScoringApi() {
     const left = failures[name] ?? 0
     if (!left) return null
     failures[name] = left - 1
-    return new Error(`fake ${name} failed`)
+    return new FakeApiError(`fake ${name} failed`)
+  }
+
+  // The answer to a request that landed, unless `loseNextResponse` dropped it
+  function answer<T>(name: Endpoint, value: T): T {
+    const left = lost[name] ?? 0
+    if (!left) return value
+    lost[name] = left - 1
+    throw new FakeApiError(`fake ${name} answer lost`)
   }
 
   const endpoints = {
-    startRound: vi.fn(async (matchId: string, player1Id: string, player2Id: string, sequence: number): Promise<ApiRound> => {
+    startRound: vi.fn(async (matchId: string, player1Id: string, player2Id: string, sequence: number, roundId?: string): Promise<ApiRound> => {
       const err = failure('startRound')
       if (err) throw err
+      const existing = rounds.find(r => (roundId && r.round_id === roundId) || (r.match_id === matchId && r.sequence === sequence))
+      if (existing) return answer('startRound', existing)
       const round = {
-        round_id: nextId('round'), match_id: matchId, player_1_id: player1Id, player_2_id: player2Id,
+        round_id: roundId ?? nextId('round'), match_id: matchId, player_1_id: player1Id, player_2_id: player2Id,
         sequence, timestamp: new Date().toISOString(),
       }
       rounds.push(round)
-      return round
+      return answer('startRound', round)
     }),
     getRoundsByMatch: vi.fn(async (matchId: string): Promise<ApiRound[]> => {
       const err = failure('getRoundsByMatch')
@@ -50,16 +72,26 @@ function createFakeScoringApi() {
       return rounds.filter(r => r.match_id === matchId)
     }),
     submitThrow: vi.fn(async (input: {
-      playerId: string; roundId: string; matchId: string; eventId?: string | null
+      throwId?: string; playerId: string; roundId: string; matchId: string; eventId?: string | null
       points: number; isDrop?: boolean; clutchCalled?: boolean
     }): Promise<string> => {
       const err = failure('submitThrow')
       if (err) throw err
+      const existing = input.throwId ? throws.find(t => t.throw_id === input.throwId) : undefined
+      if (existing) return answer('submitThrow', existing.throw_id)
       const t = seedThrow({
         player_id: input.playerId, round_id: input.roundId, match_id: input.matchId, event_id: input.eventId ?? null,
         points: input.points, is_drop: input.isDrop ?? false, clutch_called: input.clutchCalled ?? false,
-      })
-      return t.throw_id
+      }, input.throwId)
+      return answer('submitThrow', t.throw_id)
+    }),
+    editThrow: vi.fn(async (throwId: string, edit: { points: number; isDrop?: boolean; clutchCalled?: boolean }): Promise<ApiThrow> => {
+      const err = failure('editThrow')
+      if (err) throw err
+      const stored = throws.find(t => t.throw_id === throwId)
+      if (!stored) throw new FakeApiError('Throw not found', 404)
+      Object.assign(stored, { points: edit.points, is_drop: edit.isDrop ?? false, clutch_called: edit.clutchCalled ?? false })
+      return answer('editThrow', { ...stored })
     }),
     getThrows: vi.fn(async (criteria: { matchId?: string; roundId?: string }): Promise<ApiThrow[]> => {
       const err = failure('getThrows')
@@ -71,6 +103,7 @@ function createFakeScoringApi() {
       const err = failure('deleteThrow')
       if (err) throw err
       throws = throws.filter(t => t.throw_id !== throwId)
+      answer('deleteThrow', undefined)
     }),
     finishMatch: vi.fn(async (matchId: string) => {
       const err = failure('finishMatch')
@@ -91,9 +124,9 @@ function createFakeScoringApi() {
   }
 
   /** Store a Throw as if a Client had submitted it. */
-  function seedThrow(t: Omit<ApiThrow, 'throw_id' | 'timestamp'>): ApiThrow {
+  function seedThrow(t: Omit<ApiThrow, 'throw_id' | 'timestamp'>, throwId?: string): ApiThrow {
     // Strictly increasing timestamps keep the Throws in the order they were made
-    const stored = { ...t, throw_id: nextId('throw'), timestamp: new Date(Date.UTC(2026, 0, 1) + ids * 1000).toISOString() }
+    const stored = { ...t, throw_id: throwId ?? nextId('throw'), timestamp: new Date(Date.UTC(2026, 0, 1) + ids * 1000).toISOString() }
     throws.push(stored)
     return stored
   }
@@ -109,11 +142,16 @@ function createFakeScoringApi() {
     failNext(name: Endpoint, times = 1) {
       failures[name] = (failures[name] ?? 0) + times
     },
+    /** Let the next `times` calls to `name` land, then fail as if the answer was lost. */
+    loseNextResponse(name: Endpoint, times = 1) {
+      lost[name] = (lost[name] ?? 0) + times
+    },
     reset() {
       rounds = []
       throws = []
       finished = []
       failures = {}
+      lost = {}
       ids = 0
       for (const fn of Object.values(endpoints)) fn.mockClear()
     },
@@ -131,7 +169,7 @@ export function fakeApiModule() {
   return {
     ...fakeScoringApi.endpoints,
     apiErrorMessage: (_e: unknown, fallback: string) => fallback,
-    errorStatus: () => undefined,
+    errorStatus: (e: unknown) => (e instanceof FakeApiError ? e.status : undefined),
     errorDetail: () => undefined,
     lockMatch: vi.fn(async (matchId: string) => ({ match_id: matchId, is_locked: true })),
     unlockMatch: vi.fn(async (matchId: string) => ({ match_id: matchId, is_locked: false })),

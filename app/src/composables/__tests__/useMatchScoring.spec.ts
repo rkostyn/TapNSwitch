@@ -1,5 +1,5 @@
 import { flushPromises } from '@vue/test-utils'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { reactive } from 'vue'
 import { fakeScoringApi } from '../../__tests__/fakeScoringApi'
 import { eventMatch } from '../../__tests__/scoringFixtures'
@@ -8,6 +8,7 @@ vi.mock('../../api', async () => (await import('../../__tests__/fakeScoringApi')
 
 const { useMatchSync } = await import('../useMatchSync')
 const { useMatchScoring } = await import('../useMatchScoring')
+const { throwOutbox, RETRY_FIRST_MS } = await import('../../throwOutbox')
 
 async function openEventMatch(totalRounds = 3) {
   const props = reactive({
@@ -16,7 +17,7 @@ async function openEventMatch(totalRounds = 3) {
   const sync = useMatchSync(() => props.matchContext)
   const scoring = useMatchScoring(props, sync)
   await scoring.reset()
-  return scoring
+  return Object.assign(scoring, { sync })
 }
 
 type Scoring = Awaited<ReturnType<typeof openEventMatch>>
@@ -33,8 +34,14 @@ async function throwRound(scoring: Scoring, ana: number[], ben: number[]) {
 const savedPoints = (playerId: string) =>
   fakeScoringApi.throws.filter(t => t.player_id === playerId).map(t => t.points)
 
+const ana = (scoring: Scoring, index: number) => scoring.displayScores1.value[index] ?? null
+
 describe('useMatchScoring', () => {
-  beforeEach(() => fakeScoringApi.reset())
+  beforeEach(() => {
+    fakeScoringApi.reset()
+    localStorage.clear()
+    throwOutbox.reload()
+  })
 
   it('scores a Round: totals each Player, names the Round winner and saves every Throw', async () => {
     const scoring = await openEventMatch()
@@ -97,5 +104,38 @@ describe('useMatchScoring', () => {
       { round: 1, t1: 12, t2: 8, status: 'p1' },
       { round: 2, t1: 1, t2: 5, status: 'in-progress' },
     ])
+  })
+})
+
+describe('useMatchScoring on venue Wi-Fi', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    fakeScoringApi.reset()
+    localStorage.clear()
+    throwOutbox.reload()
+  })
+  afterEach(() => vi.useRealTimers())
+
+  // Run the outbox's next retry
+  async function retry() {
+    await vi.advanceTimersByTimeAsync(RETRY_FIRST_MS * 2)
+    await flushPromises()
+  }
+
+  it('keeps a Throw whose save failed as unsaved, and retries it until the server has it', async () => {
+    const scoring = await openEventMatch()
+    fakeScoringApi.failNext('submitThrow')
+
+    await throwRound(scoring, [5], [3])
+
+    expect(scoring.sync.isUnsaved(ana(scoring, 0))).toBe(true)
+    expect(savedPoints('p1')).toEqual([])
+    expect(savedPoints('p2')).toEqual([])
+
+    await retry()
+
+    expect(savedPoints('p1')).toEqual([5])
+    expect(savedPoints('p2')).toEqual([3])
+    expect(scoring.sync.isUnsaved(ana(scoring, 0))).toBe(false)
   })
 })
