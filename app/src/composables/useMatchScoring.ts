@@ -3,7 +3,7 @@
 // breaker. Rules come from scoring/rules; every change is handed to the
 // server sync, which ignores it for casual matches.
 
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { GHOST_PLAYER_ID } from '../config'
 import type { MatchContext } from '../match'
 import {
@@ -294,6 +294,16 @@ export function useMatchScoring(props: ScoringProps, sync: MatchSync) {
       return currentRound.value
     })
   }
+
+  // The server refused a save (say, an edit that would change the winner of a
+  // Bracket Match whose winner has moved on): show its scores, not the refused
+  // edit, staying on the Round being edited. The refusal stays in the banner.
+  watch(sync.refusals, async (now, before) => {
+    if (now <= before) return
+    const viewing = viewedRound.value
+    await reset()
+    if (viewing && viewing < currentRound.value) viewedRound.value = viewing
+  })
 
   return {
     // state

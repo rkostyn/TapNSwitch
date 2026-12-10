@@ -10,8 +10,9 @@
 //
 // Then read what was saved (fakeScoringApi.throws, .rounds, .tieBreaker(matchId)),
 // seed a Match before loading it (seedRound, seedThrow), make the next call to
-// an endpoint fail (failNext('submitThrow')), or let it land but lose its
-// answer, as on venue Wi-Fi (loseNextResponse('submitThrow')).
+// an endpoint fail (failNext('submitThrow')), refuse it with the server's
+// status and message (refuseNext('editThrow', 409, message)), or let it land
+// but lose its answer, as on venue Wi-Fi (loseNextResponse('submitThrow')).
 //
 // Like the server, a client-minted throw_id or round_id (or a Round's Match
 // and sequence) already stored returns what is stored instead of a twin.
@@ -24,7 +25,8 @@ type Endpoint =
 
 /** A failed request, with the HTTP status the server answered (if any). */
 export class FakeApiError extends Error {
-  constructor(message: string, readonly status?: number) {
+  /** `detail`: the message the server sent back, if any */
+  constructor(message: string, readonly status?: number, readonly detail?: string) {
     super(message)
   }
 }
@@ -57,12 +59,18 @@ function createFakeScoringApi() {
   let tieBreakers: Record<string, ApiTieBreakerAttempt[]> = {}
   let finished: string[] = []
   let failures: Partial<Record<Endpoint, number>> = {}
+  let refusals: Partial<Record<Endpoint, FakeApiError>> = {}
   let lost: Partial<Record<Endpoint, number>> = {}
   let ids = 0
   const nextId = (prefix: string) => `${prefix}-${++ids}`
 
   // A rejected promise for the next `failNext` call to `name`, if any
   function failure(name: Endpoint): Error | null {
+    const refusal = refusals[name]
+    if (refusal) {
+      delete refusals[name]
+      return refusal
+    }
     const left = failures[name] ?? 0
     if (!left) return null
     failures[name] = left - 1
@@ -201,6 +209,10 @@ function createFakeScoringApi() {
     failNext(name: Endpoint, times = 1) {
       failures[name] = (failures[name] ?? 0) + times
     },
+    /** Refuse the next call to `name` as the server would: nothing is stored, and it answers `status` with `detail`. */
+    refuseNext(name: Endpoint, status: number, detail: string) {
+      refusals[name] = new FakeApiError(`fake ${name} refused`, status, detail)
+    },
     /** Let calls to `name` succeed again, however many `failNext` had left. */
     stopFailing(name: Endpoint) {
       failures[name] = 0
@@ -215,6 +227,7 @@ function createFakeScoringApi() {
       tieBreakers = {}
       finished = []
       failures = {}
+      refusals = {}
       lost = {}
       ids = 0
       for (const fn of Object.values(endpoints)) fn.mockClear()
@@ -232,7 +245,7 @@ export const fakeScoringApi = createFakeScoringApi()
 export function fakeApiModule() {
   return {
     ...fakeScoringApi.endpoints,
-    apiErrorMessage: (_e: unknown, fallback: string) => fallback,
+    apiErrorMessage: (e: unknown, fallback: string) => (e instanceof FakeApiError && e.detail) || fallback,
     errorStatus: (e: unknown) => (e instanceof FakeApiError ? e.status : undefined),
     errorDetail: () => undefined,
     lockMatch: vi.fn(async (matchId: string) => ({ match_id: matchId, is_locked: true })),

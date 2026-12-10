@@ -1,6 +1,7 @@
 import { flushPromises, type VueWrapper } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fakeScoringApi } from '../../__tests__/fakeScoringApi'
+import { eventMatch } from '../../__tests__/scoringFixtures'
 import { buttonWithText, mountScoreBoard, roundTotals, tap, throwRound, unmountScoreBoards } from './scoreBoardHarness'
 
 vi.mock('../../api', async () => (await import('../../__tests__/fakeScoringApi')).fakeApiModule())
@@ -86,6 +87,61 @@ describe('ScoreBoard', () => {
       expect(tieBreakerHint(second)).toContain('Sudden death — Bulls')
       expect(fakeScoringApi.tieBreaker('match-1').map(a => a.phase)).toEqual(['bull', 'clutch', 'clutch', 'clutch'])
     })
+  })
+})
+
+describe('ScoreBoard editing a finished Bracket Match', () => {
+  const WINNER_MOVED_ON = 'The winner of this Bracket Match has already gone through to the next Bracket Round, '
+    + 'so a score change that would change the winner is refused'
+
+  beforeEach(() => {
+    fakeScoringApi.reset()
+    localStorage.clear()
+    throwOutbox.reload()
+  })
+  afterEach(() => unmountScoreBoards())
+
+  /** A one-Round Bracket Match Ana won 3 to 1, finished, open for editing. */
+  async function finishedSemi() {
+    const round = fakeScoringApi.seedRound('match-1', 1)
+    for (const [player, axes] of [['p1', [3, 0, 0, 0, 0]], ['p2', [1, 0, 0, 0, 0]]] as const) {
+      for (const points of axes) {
+        fakeScoringApi.seedThrow({
+          player_id: player, round_id: round.round_id, match_id: 'match-1', event_id: 'event-1',
+          points, clutch_called: false, is_drop: false,
+        })
+      }
+    }
+    return mountScoreBoard({ totalRounds: 1, matchContext: eventMatch({ bracket: true, isFinished: true }) })
+  }
+
+  it('shows the server’s refusal and its score, not the refused edit', async () => {
+    const board = await finishedSemi()
+    fakeScoringApi.refuseNext('editThrow', 409, WINNER_MOVED_ON)
+
+    // Ben's 1 becomes a 5, which would make him the winner
+    await board.findAll('.score-btn')[1]!.trigger('click')
+    await tap(board, 'Ben', 'Score 5')
+    await flushPromises()
+
+    expect(board.text()).toContain(WINNER_MOVED_ON)
+    expect(roundTotals(board, 'Ben')).toEqual(['1'])
+    expect(board.findAll('.score-btn')[1]!.text()).toBe('1')
+    expect(fakeScoringApi.throws.filter(t => t.player_id === 'p2').map(t => t.points)).toEqual([1, 0, 0, 0, 0])
+  })
+
+  it('puts back a score whose delete the server refused', async () => {
+    const board = await finishedSemi()
+    fakeScoringApi.refuseNext('deleteThrow', 409, WINNER_MOVED_ON)
+
+    // Without Ana's 3, Ben would win
+    await board.findAll('.score-btn')[0]!.trigger('click')
+    await board.find('[aria-label="Delete score"]').trigger('click')
+    await flushPromises()
+
+    expect(board.text()).toContain(WINNER_MOVED_ON)
+    expect(roundTotals(board, 'Ana')).toEqual(['3'])
+    expect(fakeScoringApi.throws.filter(t => t.player_id === 'p1')).toHaveLength(5)
   })
 })
 
