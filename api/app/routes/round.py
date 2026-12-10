@@ -1,13 +1,16 @@
-from fastapi import APIRouter, Depends, Header, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 
 from app.db.mongo import MongoClient
 from app.dependencies import get_current_user, get_mongo_client, rate_limit
 from app.logger import get_logger
 from app.models.round import Round, RoundCreate
+from app.repositories.match_repository import MatchRepository
 from app.repositories.round_repository import RoundRepository
-from app.routes.guards import match_guard, round_guard
+from app.routes.guards import held_round_guard, lock_holder, match_guard, round_guard
 from app.services.access import owned_match
+from app.services.errors import InvalidError
 from app.services.match_guards import load_scorable_match
+from app.services.match_results import require_winner_kept
 
 logger = get_logger(__name__)
 
@@ -19,12 +22,15 @@ async def create_round(
     body: RoundCreate,
     current_user: str = Depends(get_current_user),
     mongo_client: MongoClient = Depends(get_mongo_client),
-    x_client_id: str | None = Header(default=None, alias="X-Client-ID", max_length=64),
+    holder: str = Depends(lock_holder),
 ):
     logger.info("Creating round for match %s", body.match_id)
-    holder = x_client_id or current_user
     await owned_match(mongo_client, body.match_id, current_user)
-    await load_scorable_match(mongo_client, body.match_id, holder, allow_finished=False)
+    match = await load_scorable_match(mongo_client, body.match_id, holder, allow_finished=False)
+    if body.sequence > match.rounds_per_match:
+        raise InvalidError(
+            f"This Match has {match.rounds_per_match} Rounds; a level Match goes to a Tie Breaker, not another Round"
+        )
     repo = RoundRepository(mongo_client)
     return await repo.create_round(body)
 
@@ -52,12 +58,15 @@ async def get_round(
     return result
 
 
-@router.delete("/{round_id}", status_code=204, dependencies=[Depends(round_guard)])
+@router.delete("/{round_id}", status_code=204)
 async def delete_round(
     round_id: str,
-    current_user: str = Depends(get_current_user),
+    round_: Round = Depends(held_round_guard),
     mongo_client: MongoClient = Depends(get_mongo_client),
 ):
+    match = await MatchRepository(mongo_client).get_match(round_.match_id)
+    if match:
+        await require_winner_kept(mongo_client, match, lambda throws: [t for t in throws if t.round_id != round_id])
     repo = RoundRepository(mongo_client)
     if not await repo.delete_round(round_id):
         raise HTTPException(status_code=404, detail="Round not found")

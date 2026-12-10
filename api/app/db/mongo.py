@@ -49,9 +49,11 @@ class MongoClient:
         await db.drop_collection(collection_name)
 
     async def create_index(self, db_name: str, collection_name: str, keys: list, unique: bool = False,
-                           expire_after_seconds: int | None = None):
+                           expire_after_seconds: int | None = None, partial_filter: dict | None = None):
         collection = await self.get_collection(db_name, collection_name)
         kwargs = {"unique": unique}
         if expire_after_seconds is not None:
             kwargs["expireAfterSeconds"] = expire_after_seconds
+        if partial_filter is not None:
+            kwargs["partialFilterExpression"] = partial_filter
         await collection.create_index(keys, **kwargs)

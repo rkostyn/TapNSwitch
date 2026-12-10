@@ -76,9 +76,23 @@ def test_tie_breaker_hit_against_the_ghost_is_a_match_win(client, auth_token):
     player = _real(ghost_match)
 
     # Level on Rounds, a missed Tie Breaker attempt, then a hit
-    play(client, auth_token, ghost_match, player, [(0, 0), (0, 0), (0, 0), (1, 0)])
+    play(client, auth_token, ghost_match, player, [(0, 0), (0, 0)], tie_breaker=[(0, 0), (1, 0)])
 
     assert _standings(client, auth_token, event_id)[player]["match_wins"] == 1
+
+
+def test_tie_breaker_throws_against_the_ghost_are_not_rounds_in_the_standings(client, auth_token):
+    # The Player scores 0 in every Round, then wins the Tie Breaker at the bull
+    event_id, _ = _event(client, auth_token, ["Alice", "Bob", "Carol"], tiebreakers=True)
+    _swiss(client, auth_token, event_id)
+    ghost_match = _ghost_match(generate(client, auth_token, event_id))
+    player = _real(ghost_match)
+
+    play(client, auth_token, ghost_match, player, [(0, 0), (0, 0)], tie_breaker=[(5, 0)])
+
+    row = _standings(client, auth_token, event_id)[player]
+    assert row["match_wins"] == 1
+    assert (row["rounds_won"], row["highest_round"], row["points"]) == (0, 0, 0)
 
 
 def test_rounds_won_highest_round_and_points_from_a_ghost_match_count(client, auth_token):

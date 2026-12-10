@@ -1,9 +1,10 @@
 import pytest
 
 from app.db.mongo import DB_NAME
+from app.tests.helpers import decide
 
 EVENT_PAYLOAD = {"event_name": "Test Event", "players": ["Alice", "Bob"]}
-MATCH_PAYLOAD = {"player_1_id": "player_1", "player_2_id": "player_2", "sequence": 1}
+MATCH_PAYLOAD = {"player_1_id": "player_1", "player_2_id": "player_2", "sequence": 1, "rounds_per_match": 3}
 ROUND_PAYLOAD = {"player_1_id": "player_1", "player_2_id": "player_2", "sequence": 1}
 
 
@@ -26,6 +27,45 @@ def test_create_round(client, auth_token):
     assert data["player_1_id"] == ROUND_PAYLOAD["player_1_id"]
     assert data["sequence"] == ROUND_PAYLOAD["sequence"]
     assert data["is_locked"] is False
+
+
+def test_create_round_keeps_the_client_minted_round_id(client, auth_token):
+    match_id = make_match(client, auth_token)
+    body = {**ROUND_PAYLOAD, "match_id": match_id, "round_id": "client-round"}
+    response = client.post("/round", json=body, headers=auth_headers(auth_token))
+    assert response.status_code == 200
+    assert response.json()["round_id"] == "client-round"
+
+
+def test_a_retried_round_create_returns_the_round_it_made(client, auth_token):
+    match_id = make_match(client, auth_token)
+    body = {**ROUND_PAYLOAD, "match_id": match_id, "round_id": "retried-round"}
+    first = client.post("/round", json=body, headers=auth_headers(auth_token)).json()
+    second = client.post("/round", json=body, headers=auth_headers(auth_token)).json()
+    assert second == first
+    rounds = client.get(f"/round/match/{match_id}", headers=auth_headers(auth_token)).json()
+    assert [r["round_id"] for r in rounds] == ["retried-round"]
+
+
+def test_creating_a_round_at_a_taken_sequence_returns_the_existing_round(client, auth_token):
+    # Another Client, or a retry without a round_id, asks for the same Round
+    match_id = make_match(client, auth_token)
+    first = client.post("/round", json={**ROUND_PAYLOAD, "match_id": match_id}, headers=auth_headers(auth_token)).json()
+    second = client.post(
+        "/round", json={**ROUND_PAYLOAD, "match_id": match_id, "round_id": "another-id"}, headers=auth_headers(auth_token),
+    ).json()
+    assert second["round_id"] == first["round_id"]
+    assert len(client.get(f"/round/match/{match_id}", headers=auth_headers(auth_token)).json()) == 1
+
+
+def test_a_round_id_used_by_another_match_is_refused(client, auth_token):
+    match_a = make_match(client, auth_token)
+    match_b = make_match(client, auth_token)
+    client.post("/round", json={**ROUND_PAYLOAD, "match_id": match_a, "round_id": "shared"}, headers=auth_headers(auth_token))
+    response = client.post(
+        "/round", json={**ROUND_PAYLOAD, "match_id": match_b, "round_id": "shared"}, headers=auth_headers(auth_token),
+    )
+    assert response.status_code == 409
 
 
 def test_create_round_unauthenticated(client, auth_token):
@@ -118,6 +158,7 @@ def test_create_round_match_not_found(client, auth_token):
 
 def test_create_round_in_finished_match(client, auth_token):
     match_id = make_match(client, auth_token)
+    decide(client, auth_token, match_id)
     client.post(f"/match/{match_id}/finish", headers=auth_headers(auth_token))
     response = client.post("/round", json={**ROUND_PAYLOAD, "match_id": match_id}, headers=auth_headers(auth_token))
     assert response.status_code == 423

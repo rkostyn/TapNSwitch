@@ -29,6 +29,12 @@ def _get_path(doc, path: str):
             cur = cur[part]
         elif isinstance(cur, list) and part.isdigit() and int(part) < len(cur):
             cur = cur[int(part)]
+        elif isinstance(cur, list) and not part.isdigit():
+            # An array of documents: the field's value in each one that has it
+            found = [e[part] for e in cur if isinstance(e, dict) and part in e]
+            if not found:
+                return _MISSING
+            cur = found
         else:
             return _MISSING
     return cur
@@ -183,7 +189,12 @@ def _array_field(doc: dict, key: str, op: str) -> list:
     """The array at ``key``, created empty if missing; non-arrays are an error,
     as in MongoDB."""
     if "." in key:
-        raise UnsupportedQueryOperator(f"Fake Mongo does not implement dotted paths in {op}")
+        # A path through embedded documents and array positions, e.g. "a.0.b"
+        head, _, rest = key.rpartition(".")
+        parent = _get_path(doc, head)
+        if not isinstance(parent, dict):
+            raise UnsupportedQueryOperator(f"Fake Mongo can only {op} into an existing document at {head!r}")
+        return _array_field(parent, rest, op)
     if key not in doc:
         doc[key] = []
     if not isinstance(doc[key], list):
@@ -386,11 +397,14 @@ class FakeCollection:
                 return _apply_projection(copy.deepcopy(result), projection)
         return None
 
-    async def update_one(self, filter_query, update):
+    async def update_one(self, filter_query, update, upsert=False):
         for doc in self._docs:
             if _matches_filter(doc, filter_query):
                 _apply_update(doc, update)
                 return _UpdateResult(1, 1)
+        if upsert:
+            seed = {k: v for k, v in filter_query.items() if not k.startswith("$") and not _is_operator_expr(v)}
+            self._docs.append(_apply_update(copy.deepcopy(seed), update))
         return _UpdateResult(0, 0)
 
     async def delete_one(self, filter_query):
@@ -456,7 +470,7 @@ class FakeMongoClient:
             self._collections[key]._docs.clear()
 
     async def create_index(self, db_name: str, collection_name: str, keys: list, unique: bool = False,
-                           expire_after_seconds: int | None = None):
+                           expire_after_seconds: int | None = None, partial_filter: dict | None = None):
         pass
 
 

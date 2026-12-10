@@ -37,6 +37,7 @@ As a user I want a Lane TV that shows only the match (names on the correct sides
   - Staff can still AirPlay the iPad, so Lanes, Events, and bookings stay behind Menu.
   - The booking search and Sync only show in Menu for a Venue with Checkfront set up.
   - A Lane TV is a deep link locked to one Lane by the Lane's UUID (`/#/tv/{lane uuid}`); it waits for the API to push the Lane's state.
+  - Editing the Floor leaves the links and TVs of the Lanes it keeps untouched; a Lane TV only shows "link was replaced" when its link is regenerated or its Lane removed, not after a momentary failed lookup.
   - The Lane TV has its own style, legible from 10-15 ft: the score only, no scoring buttons.
   - Both the Lane TV and the scoring screen show what is On Deck on that Lane.
   - When an Event is put on one or more Arenas, its matches are dealt onto those Arenas' Lanes, so each Lane has a fixed Lane Queue.
@@ -74,15 +75,26 @@ As a user I want Pool Play built automatically for the Event's Players:
   - If a Player is Late, shuffle their matches to the bottom but before the completed matches.
   - Ability to go back to previously played matches and rounds within those matches to adjust scoring
   - Users have a manual button to generate final Pool Play scores to allow Staff to go back and edit, if needed
-  - Following the end of Pool Play, a screen should show all Players with their scores, ranked by:
-    - First, match wins (2-0 above 1-1; a level match counts half; a Ghost Match counts like any other match)
-    - Then the number of rounds won
-    - Then the highest single round
-    - Then total axe points
-    - Lastly, Strength of Schedule (the opponents' match wins added up)
+    - Standings are always worked out live from the Matches and Throws. Generate Scores marks Pool Play as done; the standings on Event Detail and on the Board, and the Bracket's seeds, follow any score edited after it.
+  - Following the end of Pool Play, a screen should show all Players with their scores, ranked in the Event's Ruleset order (Round Robin and Swiss alike). Tie Breaker attempts count toward none of these. The standings screen and the Board show the columns of that order.
+    - IATF:
+      - First, match wins (2-0 above 1-1; a level match counts half; a Ghost Match counts like any other match)
+      - Then the number of rounds won
+      - Then the highest single round
+      - Then total axe points
+      - Lastly, Strength of Schedule (the opponents' match wins added up)
+    - Urban (Urban Axes' published order):
+      - First, match wins (as for IATF)
+      - Then the number of rounds won
+      - Then Opponents' Rounds Won (the rounds won by the Player's Pool Play opponents, added up), more is better
+      - Lastly, rounds lost, fewer is better (a level round is neither won nor lost)
+    - Then by name, so the order is always stable
+  - The Bracket is seeded in the same order.
   - A manual button to generate the single elimination Bracket
   - When creating a tournament, choose how many of the top of the Pool Play standings advance to the Bracket (blank: everyone); it can be changed when the Bracket starts.
   - Bracket seeding is opposite: 1st v last, 2nd v second-to-last, middle v middle. Byes go to the top seeds when the field isn't a power of two.
+  - The Bracket is seeded from the standings as they stand when it is generated.
+  - Once generated, the Bracket is set in stone: once a Bracket Match's winner is placed in the next Bracket Round (whether or not that Match has started), a score edit or delete that would change the winner is refused with a message saying why, and the Match can't be reopened. Edits that keep the same winner are still allowed.
   - Ability to edit the number of rounds in the Bracket matches at the start…I'd recommend immediately after clicking to start the Bracket. The default should be 3 rounds per match.
   - Ability to modify the number of rounds from 3 to 1…this will help if Staff are running low on time during the tournament. 
 When Pool Play is generated, collapse the player section.
@@ -93,6 +105,7 @@ If a match selected is already Locked by a different Client, a notice should be 
   - A match is locked by client_id not user in this case.
     - Any match in progress is assumed to be locked.  There is no need to tell what client_id has the lock. 
     - It is helpful to know if the Client you are on has the lock.  ( I just don't need to know the UUID ).
+  - While a Client holds a match's Lock, no other Client can change the match, its Rounds or its Throws (submit, edit or delete a Throw, add or delete a Round, finish, reopen, change its rounds or delete it) until it takes the match over. Reopening a finished match takes its Lock, as opening one does.
 If a user is playing an event match, when the match is complete show the events page instead of a new match.
 The event name in the header links back to the event. A refresh returns to the event or match that was on screen.
 While scoring an event match, the header shows the event name and the Lane. The status line under the scores shows who is On Deck on the Lane in place of "Match in Progress" / "Waiting for …"; those stay for Casual Matches or when nothing is queued.
@@ -112,6 +125,10 @@ Baltimore Floor (keep this simple):
   - Booking size hints how many Arenas they need: 1–6 → 1, 7–10 → 2, 11–20 → 3
   - If Checkfront's item name mentions a color, that Arena is suggested
   - Closing an event frees its Arenas so the next Event can use them
+  - A Booking cancelled in Checkfront (by webhook or Sync) after it became an Event flags that Event as Booking cancelled. The flag shows on the Event, in the Events list and on the Lanes. The Event stays open until Staff close it; nothing closes it automatically.
+    - If no Throw has been recorded in the Event yet, it is also taken off its Arenas, freeing them. Once Players have thrown, it stays on its Arenas so no Match in play disappears from a Lane.
+    - When several Bookings were merged into one Event (one session), the Event is flagged only once every one of them is cancelled; until then it carries on with the Bookings still booked.
+    - A cancellation for a Booking that never became an Event is ignored.
   - The Events list shows about 5 events, then scrolls.
   - The Lanes waiting list is searchable and scrolls after 5 Bookings; the selected Booking stays in it until another is picked. Arena cards keep one size.
   - An Event on an Arena shows as a card inside that Arena, with a link to open the event.
@@ -122,6 +139,19 @@ For tournament events the default Format is Swiss (see Tournament below).
 ## Match scoring
 
 As a user, if I select a round, I can update the scores even if the match is finished.
+  - If the server refuses an edit (for example, it would change the winner of a Bracket Match whose winner has moved on), the scoring screen shows the server's message and goes back to the score the server has.
+
+A Match can only be finished once it is decided; the server refuses Finish until then:
+  - Every Round it needs is over: every axe thrown, or with *Out of reach* on, one Player can no longer catch up. With *Play all rounds* off, the Match needs Rounds only until one Player has won most of them.
+  - No Tie Breaker attempt is half-thrown.
+  - There is no force-finish. A Player who has to go is marked Left Early or Removed, which turns their unthrown Matches into Ghost Matches.
+
+Scores are saved so venue Wi-Fi can't duplicate, lose or misplace them:
+  - The Client names each Throw and Round it creates. Sending the same one again (a retry after a lost answer) stores it once, and a Match never has two Rounds with the same number.
+  - Editing a score replaces that Throw's points in one step; it keeps its place, and is checked like a new Throw.
+  - A score that could not be saved is kept on the Client, survives a reload, and is retried in order until the server has it. It shows an "unsaved" mark until then, and the Match can't be finished while any score is unsaved.
+  - The Lane TV shows scores as they are entered, saved or not.
+  - A Match that fails to load shows an error and a Try again button, not an empty board that can be scored.
 
 
 A match is considered a draw if there are equal rounds taken between Players.  Ties do no count for either Player.

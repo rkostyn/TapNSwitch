@@ -16,6 +16,7 @@ from app.db.mongo import DB_NAME
 from app.dependencies import get_mongo_client, get_redis_client  # noqa: E402
 from app.main import app  # noqa: E402
 from app.tests.fakes import FakeMongoClient, FakeRedisClient  # noqa: E402
+from app.tests.real_mongo import close_real_mongo, open_real_mongo, test_mongodb_uri  # noqa: E402
 
 # ---------------------------------------------------------------------------
 # Shared fake instances — single instances used for the entire test session
@@ -46,6 +47,16 @@ def _seed_test_data():
 
 
 _seed_test_data()
+
+
+def pytest_collection_modifyitems(config, items):
+    """Skip ``mongo`` tests when no real MongoDB is configured."""
+    if test_mongodb_uri():
+        return
+    skip = pytest.mark.skip(reason="needs a real MongoDB: set TEST_MONGODB_URI")
+    for item in items:
+        if "mongo" in item.keywords:
+            item.add_marker(skip)
 
 
 # ---------------------------------------------------------------------------
@@ -85,3 +96,17 @@ def auth_token(client):
     response = client.post("/auth/login", json={"credentials": credentials})
     assert response.status_code == 200, f"auth_token login failed: {response.text}"
     return response.json()["access_token"]
+
+
+@pytest.fixture
+async def real_mongo():
+    """The app's MongoClient against a real MongoDB, in a fresh database with
+    every index from indexes.json. Use it in tests marked ``mongo``."""
+    uri = test_mongodb_uri()
+    if not uri:
+        pytest.skip("needs a real MongoDB: set TEST_MONGODB_URI")
+    client = await open_real_mongo(uri)
+    try:
+        yield client
+    finally:
+        await close_real_mongo(client)

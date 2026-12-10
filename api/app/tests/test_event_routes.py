@@ -1,6 +1,7 @@
 import pytest
 
 from app.db.mongo import DB_NAME
+from app.tests.helpers import open_match, play
 
 EVENT_PAYLOAD = {"event_name": "Test Event", "players": ["Alice", "Bob"]}
 
@@ -798,9 +799,7 @@ def test_swiss_scores_and_standings(client, auth_token):
             assert response.status_code == 200
             matches = [m for m in response.json() if m["swiss_round"] == 2]
         (match,) = matches
-        a_first = match["player_1_id"] == alice
-        _submit_round_throws(client, auth_token, match, 1, 5 if a_first else 1, 1 if a_first else 5)
-        assert client.post(f"/match/{match['match_id']}/finish", headers=auth_headers(auth_token)).status_code == 200
+        play(client, auth_token, match, alice, [(5, 1)])
 
     response = client.post(f"/event/{event_id}/swiss/scores", headers=auth_headers(auth_token))
     assert response.status_code == 200
@@ -885,13 +884,130 @@ def test_bracket_winner_advances(client, auth_token):
     semi = next(m for m in bracket if m["bracket_round"] == 1 and m["bracket_slot"] == 0)
     final = next(m for m in bracket if m["bracket_round"] == 2)
 
-    _submit_round_throws(client, auth_token, semi, 1, 5, 0)
-    response = client.post(f"/match/{semi['match_id']}/finish", headers=auth_headers(auth_token))
-    assert response.status_code == 200
+    play(client, auth_token, semi, semi["player_1_id"], [(5, 0)])
+    response = client.get(f"/match/{semi['match_id']}", headers=auth_headers(auth_token))
     assert response.json()["winner_id"] == semi["player_1_id"]
 
     updated_final = client.get(f"/match/{final['match_id']}", headers={"Authorization": f"Bearer {auth_token}"}).json()
     assert updated_final["player_1_id"] == semi["player_1_id"]
+
+
+def _advanced_semi(client, auth_token):
+    """A one-Round semifinal won 3 to 1 by Player 1, who has gone through to
+    the final, open again for editing its scores. Returns the semi, the
+    final, and the semi's Throws by points."""
+    event_id = _event_through_swiss(client, auth_token, ["Alice", "Bob", "Carol", "Dan"])
+    bracket = client.post(f"/event/{event_id}/bracket/generate", json={"rounds_per_match": 1},
+                          headers=auth_headers(auth_token)).json()
+    semi = next(m for m in bracket if m["bracket_round"] == 1 and m["bracket_slot"] == 0)
+    final = next(m for m in bracket if m["bracket_round"] == 2)
+    play(client, auth_token, semi, semi["player_1_id"], [(3, 1)])
+    open_match(client, auth_token, semi["match_id"])
+    throws = client.get("/throw/search", params={"match_id": semi["match_id"]}, headers=auth_headers(auth_token)).json()
+    by_points = {(t["player_id"] == semi["player_1_id"], t["points"]): t["throw_id"] for t in throws}
+    return semi, final, by_points
+
+
+def _get_match(client, auth_token, match):
+    return client.get(f"/match/{match['match_id']}", headers=auth_headers(auth_token)).json()
+
+
+def test_an_edit_that_would_change_an_advanced_bracket_winner_is_refused(client, auth_token):
+    semi, final, throws = _advanced_semi(client, auth_token)
+
+    # Player 2's 1 becomes a 5: Player 2 would take the semi
+    response = client.put(f"/throw/{throws[(False, 1)]}", json={"points": 5}, headers=auth_headers(auth_token))
+
+    assert response.status_code == 409
+    assert "next Bracket Round" in response.json()["detail"]
+    assert _get_match(client, auth_token, semi)["winner_id"] == semi["player_1_id"]
+    assert _get_match(client, auth_token, final)["player_1_id"] == semi["player_1_id"]
+    stored = client.get(f"/throw/{throws[(False, 1)]}", headers=auth_headers(auth_token)).json()
+    assert stored["points"] == 1
+
+
+def test_a_delete_that_would_change_an_advanced_bracket_winner_is_refused(client, auth_token):
+    semi, _final, throws = _advanced_semi(client, auth_token)
+
+    # Without Player 1's 3, Player 2 would take the semi 1 to 0
+    response = client.delete(f"/throw/{throws[(True, 3)]}", headers=auth_headers(auth_token))
+
+    assert response.status_code == 409
+    assert "next Bracket Round" in response.json()["detail"]
+    assert client.get(f"/throw/{throws[(True, 3)]}", headers=auth_headers(auth_token)).status_code == 200
+
+
+def test_an_edit_that_keeps_an_advanced_bracket_winner_is_allowed(client, auth_token):
+    semi, _final, throws = _advanced_semi(client, auth_token)
+
+    response = client.put(f"/throw/{throws[(False, 1)]}", json={"points": 0}, headers=auth_headers(auth_token))
+
+    assert response.status_code == 200
+    assert _get_match(client, auth_token, semi)["winner_id"] == semi["player_1_id"]
+
+
+def test_an_advanced_bracket_match_cannot_be_reopened(client, auth_token):
+    semi, _final, _throws = _advanced_semi(client, auth_token)
+
+    response = client.post(f"/match/{semi['match_id']}/reopen", headers=auth_headers(auth_token))
+
+    assert response.status_code == 409
+    assert _get_match(client, auth_token, semi)["is_finished"] is True
+
+
+def test_deleting_a_round_that_would_change_an_advanced_bracket_winner_is_refused(client, auth_token):
+    semi, _final, throws = _advanced_semi(client, auth_token)
+    round_id = client.get(f"/throw/{throws[(True, 3)]}", headers=auth_headers(auth_token)).json()["round_id"]
+
+    response = client.delete(f"/round/{round_id}", headers=auth_headers(auth_token))
+
+    assert response.status_code == 409
+    assert "next Bracket Round" in response.json()["detail"]
+    assert client.get(f"/round/{round_id}", headers=auth_headers(auth_token)).status_code == 200
+
+
+def test_an_advanced_bracket_match_cannot_be_deleted(client, auth_token):
+    semi, _final, _throws = _advanced_semi(client, auth_token)
+
+    response = client.delete(f"/match/{semi['match_id']}", headers=auth_headers(auth_token))
+
+    assert response.status_code == 409
+    assert "next Bracket Round" in response.json()["detail"]
+    assert _get_match(client, auth_token, semi)["winner_id"] == semi["player_1_id"]
+
+
+def test_an_advanced_bracket_match_keeps_its_rounds(client, auth_token):
+    semi, _final, _throws = _advanced_semi(client, auth_token)
+
+    response = client.patch(f"/match/{semi['match_id']}/rounds", json={"rounds_per_match": 3},
+                            headers=auth_headers(auth_token))
+
+    assert response.status_code in (409, 423)
+    assert _get_match(client, auth_token, semi)["rounds_per_match"] == 1
+
+
+def test_bracket_seeds_follow_a_throw_edited_after_generate_scores(client, auth_token):
+    """Standings are live: a Pool Play Throw edited after Generate Scores
+    changes the seeds the Bracket is generated from."""
+    event = _create_event(client, auth_token, players=["Alice", "Bob"])
+    event_id = event["event_id"]
+    _set_swiss(client, auth_token, event_id, matches_per_player=1, rounds_per_match=1)
+    (match,) = client.post(f"/event/{event_id}/swiss/generate", headers=auth_headers(auth_token)).json()
+    alice, bob = _pid(client, event_id, "Alice"), _pid(client, event_id, "Bob")
+    play(client, auth_token, match, alice, [(5, 1)])
+    client.post(f"/event/{event_id}/swiss/scores", headers=auth_headers(auth_token))
+
+    # Alice's 5 was really a 0: Bob takes the Round, the Match and the top seed
+    open_match(client, auth_token, match["match_id"])
+    throws = client.get("/throw/search", params={"match_id": match["match_id"]}, headers=auth_headers(auth_token)).json()
+    alices_five = next(t for t in throws if t["player_id"] == alice and t["points"] == 5)
+    edited = client.put(f"/throw/{alices_five['throw_id']}", json={"points": 0}, headers=auth_headers(auth_token))
+    assert edited.status_code == 200
+
+    response = client.post(f"/event/{event_id}/bracket/generate", json={}, headers=auth_headers(auth_token))
+    assert response.status_code == 200
+    (final,) = response.json()
+    assert (final["player_1_id"], final["player_2_id"]) == (bob, alice)
 
 
 # Ruleset: picked when the Event is created, locked after that
@@ -938,8 +1054,7 @@ def test_swiss_rounds_get_the_events_ruleset(client, auth_token):
     event_id = _tournament(client, auth_token, ruleset="urban")["event_id"]
     first_round = client.post(f"/event/{event_id}/swiss/generate", headers=auth_headers(auth_token)).json()
     for match in first_round:
-        _submit_round_throws(client, auth_token, match, 1, 5, 1)
-        client.post(f"/match/{match['match_id']}/finish", headers=auth_headers(auth_token))
+        play(client, auth_token, match, match["player_1_id"], [(5, 1)])
     both_rounds = client.post(f"/event/{event_id}/swiss/next-round", headers=auth_headers(auth_token)).json()
     assert {m["swiss_round"] for m in both_rounds} == {1, 2}
     assert _rulesets(both_rounds) == {"urban"}

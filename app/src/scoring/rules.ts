@@ -1,11 +1,12 @@
 // Pure scoring rules for one match: round and match totals, best-of clinching,
 // turn order, clutch availability, the sudden-death tie breaker, and rebuilding
-// a match from the throws saved on the server. No Vue, no network.
+// a match (its Rounds and its Tie Breaker) from what the server saved. No Vue,
+// no network.
 //
 // Player numbers (1/2) are fixed for the match; which side of the screen a
 // player is on is a view concern (see `sidesSwapped`).
 
-import type { ApiThrow } from '../api'
+import type { ApiThrow, ApiTieBreakerAttempt } from '../api'
 import type { PlayerSide, RoundScores, ScoreEntry, Slot } from './types'
 
 export type { PlayerSide, RoundScores, ScoreEntry, ScorePayload, Slot } from './types'
@@ -283,11 +284,11 @@ export function tiebreakThrown(tb: Tiebreak | null, player: PlayerSide): boolean
 }
 
 /**
- * Each attempt is its own one-slot round on the server, sequenced after the
- * regular rounds.
+ * The current attempt's number (from 1): the server stores each Tie Breaker
+ * attempt on the Match, not as a Round (ADR 0001).
  */
-export function tiebreakSequence(totalRounds: number, tb: Tiebreak | null): number {
-  return totalRounds + (tb?.s1.length ?? 0)
+export function currentAttemptNumber(tb: Tiebreak): number {
+  return tb.s1.length
 }
 
 /**
@@ -385,16 +386,46 @@ export function isPadDisabled(player: PlayerSide, s: PadState): boolean {
   return player === 1 ? s.throws1 > s.throws2 : s.throws2 > s.throws1
 }
 
-/** Clutch can be called on a side's final throw of a round, or in the tie breaker's clutch phase. */
+/**
+ * Clutch can be called on a side's final throw of a round, or in the tie
+ * breaker's clutch phase. Reviewing a past round, only when re-entering that
+ * side's final throw: the API refuses a Clutch anywhere else.
+ */
 export function isClutchAvailable(player: PlayerSide, s: PadState): boolean {
-  if (s.reviewing) return true
-  if (isTiebreakActive(s.tiebreak)) return s.tiebreak.phase === 'clutch'
   // Replacing the last and final throw? Clutch is still on the table.
-  if (s.selected?.player === player && s.selected.index === THROWS - 1) return true
+  const replacingLast = s.selected?.player === player && s.selected.index === THROWS - 1
+  if (s.reviewing) return replacingLast
+  if (isTiebreakActive(s.tiebreak)) return s.tiebreak.phase === 'clutch'
+  if (replacingLast) return true
   return (player === 1 ? s.throws1 : s.throws2) === THROWS - 1
 }
 
 // --- Restoring from the server -------------------------------------------------
+
+/**
+ * Rebuild the Tie Breaker from the Match's saved attempts by replaying them,
+ * so its phase, missed-clutch count and winner come out as they were thrown.
+ * A level, fully thrown last attempt leaves the next one open; a half-thrown
+ * one stays current. Null when the Match has no Tie Breaker.
+ */
+export function restoreTiebreak(
+  attempts: ApiTieBreakerAttempt[],
+  player1Id: string,
+  player2Id: string,
+  ruleset: Ruleset = DEFAULT_RULESET,
+): Tiebreak | null {
+  if (!attempts.length) return null
+  const tb = newTiebreak()
+  for (const attempt of attempts) {
+    for (const t of attempt.throws) {
+      const side: PlayerSide | null = t.player_id === player1Id ? 1 : t.player_id === player2Id ? 2 : null
+      if (side === null) continue
+      recordTiebreakThrow(tb, side, { value: t.points, clutch: !!t.clutch_called, drop: !!t.is_drop, throwId: t.throw_id })
+    }
+    resolveTiebreakAttempt(tb, ruleset)
+  }
+  return tb
+}
 
 export interface RestoredMatch {
   completed: RoundScores[]
@@ -407,8 +438,8 @@ export interface RestoredMatch {
  * Rebuild a match's regular rounds from its saved rounds and throws. Throws
  * fill each player's slots in timestamp order. Leading complete rounds become
  * completed rounds; the first incomplete (or missing) round — or the last
- * scheduled round, even when complete — becomes the live round. Tie-break
- * rounds (sequence past `totalRounds`) are not restored.
+ * scheduled round, even when complete — becomes the live round. The Tie
+ * Breaker is not a Round: see `restoreTiebreak`.
  */
 export function restoreMatch(
   roundIdBySeq: Record<number, string>,

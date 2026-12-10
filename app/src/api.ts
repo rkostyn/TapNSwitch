@@ -84,8 +84,13 @@ export interface SwissStanding {
   rounds_won: number
   highest_round: number
   matches_played: number
-  /** Strength of bracket: opponents' match wins added up (the last tiebreak); null as above */
+  /** Strength of Schedule: opponents' match wins added up (the last IATF tiebreak); null as above */
   strength: number | null
+  /** Rounds the opponent took (a level Round is neither won nor lost): the last Urban tiebreak.
+   *  Missing on standings saved before it existed. */
+  rounds_lost?: number
+  /** Opponents' Rounds Won: the Rounds won by the Player's Pool Play opponents, added up. Missing as above. */
+  opponents_rounds_won?: number
 }
 
 /** 'standard' (everyday floor group) or 'tournament'. Missing on older events means standard. */
@@ -110,6 +115,8 @@ export interface ApiEvent {
   timestamp: string
   source?: 'manual' | 'checkfront'
   checkfront_booking_code?: string | null
+  /** Set when the Booking was cancelled in Checkfront (Booking cancelled) */
+  booking_cancelled_at?: string | null
   start_timestamp?: string | null
   checkfront_qty?: number
   suggested_arena_count?: number
@@ -160,6 +167,24 @@ export interface ApiMatch {
   is_locked: boolean
   locked_by: string | null
   is_finished: boolean
+  /** The Tie Breaker's attempts in order; empty (or missing) unless the Match went to one */
+  tie_breaker?: ApiTieBreakerAttempt[]
+}
+
+/** A Throw in a Tie Breaker attempt; it belongs to no Round. */
+export interface ApiTieBreakerThrow {
+  throw_id: string
+  timestamp: string
+  player_id: string
+  points: number
+  clutch_called: boolean
+  is_drop: boolean
+}
+
+/** One Throw each in the Tie Breaker, at the bull or at clutch. Not a Round (ADR 0001). */
+export interface ApiTieBreakerAttempt {
+  phase: 'bull' | 'clutch'
+  throws: ApiTieBreakerThrow[]
 }
 
 export interface ApiRound {
@@ -302,6 +327,7 @@ export interface LaneGroup {
   roster: RosterPlayer[]
   source: string
   checkfront_booking_code: string | null
+  booking_cancelled_at?: string | null
   start_timestamp: string | null
   checkfront_qty: number
   suggested_arena_count: number
@@ -482,8 +508,13 @@ export async function updateMatchRounds(matchId: string, roundsPerMatch: number)
 
 // --- Rounds & throws --------------------------------------------------------
 
-export async function startRound(matchId: string, player1Id: string, player2Id: string, sequence: number): Promise<ApiRound> {
+/**
+ * Create a Round, or get the one already stored for `roundId` or for this
+ * Match and sequence: a retry with the same client-minted `roundId` makes no twin.
+ */
+export async function startRound(matchId: string, player1Id: string, player2Id: string, sequence: number, roundId?: string): Promise<ApiRound> {
   const { data } = await http.post('/round', {
+    ...(roundId ? { round_id: roundId } : {}),
     match_id: matchId,
     player_1_id: player1Id,
     player_2_id: player2Id,
@@ -497,9 +528,16 @@ export async function getRoundsByMatch(matchId: string): Promise<ApiRound[]> {
   return data
 }
 
+/**
+ * Save a Throw in a Round (`roundId`) or in a Tie Breaker attempt
+ * (`tieBreakerAttempt`, from 1). A retry with the same client-minted `throwId`
+ * stores it once.
+ */
 export async function submitThrow(input: {
+  throwId?: string
   playerId: string
-  roundId: string
+  roundId?: string
+  tieBreakerAttempt?: number
   matchId: string
   eventId?: string | null
   points: number
@@ -507,8 +545,9 @@ export async function submitThrow(input: {
   clutchCalled?: boolean
 }): Promise<string> {
   const { data } = await http.post('/throw/submit', {
+    ...(input.throwId ? { throw_id: input.throwId } : {}),
     player_id: input.playerId,
-    round_id: input.roundId,
+    ...(input.tieBreakerAttempt ? { tie_breaker_attempt: input.tieBreakerAttempt } : { round_id: input.roundId }),
     match_id: input.matchId,
     event_id: input.eventId ?? null,
     points: input.points,
@@ -537,6 +576,16 @@ export async function getThrows(criteria: { matchId?: string; roundId?: string; 
       round_id: criteria.roundId,
       event_id: criteria.eventId,
     },
+  })
+  return data
+}
+
+/** Replace a saved Throw's score in one write; it keeps its id and place. */
+export async function editThrow(throwId: string, edit: { points: number; isDrop?: boolean; clutchCalled?: boolean }): Promise<ApiThrow> {
+  const { data } = await http.put(`/throw/${throwId}`, {
+    points: edit.points,
+    is_drop: edit.isDrop ?? false,
+    clutch_called: edit.clutchCalled ?? false,
   })
   return data
 }
@@ -601,6 +650,8 @@ export interface EventBoard {
   event_id: string
   event_name: string | null
   event_type: EventType
+  /** The Ruleset the standings are ranked by (missing: IATF; read with rulesetOrDefault) */
+  ruleset?: string | null
   is_finished: boolean
   lanes: BoardLane[]
   standings: BoardStanding[]

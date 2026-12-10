@@ -73,6 +73,8 @@ async def event_board(mongo_client: MongoClient, redis_client: RedisClient, even
         "bracket": bracket,
         "event_name": event.event_name,
         "event_type": event.event_type,
+        # Which order the standings are ranked in, and so which columns show
+        "ruleset": event.ruleset,
         "is_finished": event.is_finished,
         "lanes": lanes,
         "standings": standings,

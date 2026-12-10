@@ -1,9 +1,11 @@
 """Pure tournament logic: swiss pairing, standings and single-elimination brackets."""
+from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
 
 from app.logger import get_logger
-from app.models.ruleset import Ruleset
+from app.models.ruleset import DEFAULT_RULESET, Ruleset
 from app.repositories.documents import new_match_document
+from app.services.tie_breaker import tie_breaker_winner
 
 logger = get_logger(__name__)
 
@@ -158,24 +160,35 @@ def build_late_entry_pairings(
     return new_pairs
 
 
+# How each Ruleset ranks its Standings, best first (see Standings in
+# GLOSSARY.md); the Player's name always comes last, so the order is stable
+_STANDINGS_ORDER: dict[Ruleset, Callable[[dict], tuple]] = {
+    "iatf": lambda s: (-s["match_wins"], -s["rounds_won"], -s["highest_round"], -s["points"], -s["strength"]),
+    "urban": lambda s: (-s["match_wins"], -s["rounds_won"], -s["opponents_rounds_won"], s["rounds_lost"]),
+}
+
+
 def compute_swiss_standings(
     players: list[str],
     swiss_matches,
     throws,
     names: dict[str, str] | None = None,
+    ruleset: Ruleset = DEFAULT_RULESET,
 ) -> list[dict]:
-    """Group-stage standings, ranked by match wins, then rounds won, then the
-    best single round, then total axe points, then strength of bracket (the
-    opponents' match wins added up); name last, for a stable order."""
-    from app.services.swiss import match_wins, strength_of_bracket
+    """Pool Play Standings, ranked in ``ruleset``'s order. IATF: match wins,
+    Rounds won, the best single Round, total points, then Strength of Schedule
+    (the opponents' match wins added up). Urban: match wins, Rounds won,
+    Opponents' Rounds Won, then fewest Rounds lost (a level Round is neither
+    won nor lost). Name last, for a stable order."""
+    from app.services.swiss import match_wins, opponents, strength_of_bracket
 
     swiss_match_ids = {m.match_id for m in swiss_matches}
     wins = match_wins(players, swiss_matches)
     strength = strength_of_bracket(players, swiss_matches, wins)
     stats = {
         p: {
-            "player": p, "match_wins": wins[p], "points": 0, "rounds_won": 0,
-            "highest_round": 0, "matches_played": 0, "strength": strength[p],
+            "player": p, "match_wins": wins[p], "points": 0, "rounds_won": 0, "rounds_lost": 0,
+            "highest_round": 0, "matches_played": 0, "strength": strength[p], "opponents_rounds_won": 0,
         }
         for p in players
     }
@@ -195,20 +208,23 @@ def compute_swiss_standings(
             stats[player]["highest_round"] = max(stats[player]["highest_round"], total)
             matches_played.setdefault(player, set()).add(match_id)
         ranked = sorted(totals.items(), key=lambda kv: kv[1], reverse=True)
-        if len(ranked) >= 2 and ranked[0][1] > ranked[1][1] and ranked[0][0] in stats:
-            stats[ranked[0][0]]["rounds_won"] += 1
+        if len(ranked) >= 2 and ranked[0][1] > ranked[1][1]:
+            if ranked[0][0] in stats:
+                stats[ranked[0][0]]["rounds_won"] += 1
+            for loser, _total in ranked[1:]:
+                if loser in stats:
+                    stats[loser]["rounds_lost"] += 1
 
     for player, match_ids in matches_played.items():
         if player in stats:
             stats[player]["matches_played"] = len(match_ids)
 
-    return sorted(
-        stats.values(),
-        key=lambda s: (
-            -s["match_wins"], -s["rounds_won"], -s["highest_round"], -s["points"], -s["strength"],
-            (names or {}).get(s["player"], s["player"]),
-        ),
-    )
+    met = opponents(swiss_matches)
+    for player, row in stats.items():
+        row["opponents_rounds_won"] = sum(stats[o]["rounds_won"] for o in met.get(player, []) if o in stats)
+
+    order = _STANDINGS_ORDER[ruleset]
+    return sorted(stats.values(), key=lambda s: (*order(s), (names or {}).get(s["player"], s["player"])))
 
 
 def _seed_order(size: int) -> list[int]:
@@ -299,13 +315,18 @@ def build_bracket_matches(
 
 
 def compute_match_winner(
-    player_1_id: str | None, player_2_id: str | None, throws, tiebreakers: bool = True,
+    player_1_id: str | None,
+    player_2_id: str | None,
+    throws,
+    tiebreakers: bool = True,
+    *,
+    tie_breaker_attempts: Sequence = (),
 ) -> str | None:
-    """Winner of a match from its throws: whoever takes more rounds. Tied
-    rounds count for neither player. Equal rounds taken: with tie breakers,
-    a draw (None) settled on the lanes by tie-breaker throws, which arrive
-    here as extra rounds; without, the higher total score, and level totals
-    are a draw."""
+    """Winner of a Match: whoever takes more Rounds (from ``throws``; a level
+    Round counts for neither). Equal Rounds taken: with the Tie breaker setting
+    (``tiebreakers``) off, the higher total score. Still level: whoever won the
+    Tie Breaker (``tie_breaker_attempts``, the Match's), else a draw (None).
+    Tie Breaker attempts are never counted as Rounds."""
     players = [p for p in (player_1_id, player_2_id) if p]
     if len(players) == 1:
         return players[0]
@@ -335,4 +356,4 @@ def compute_match_winner(
         total2 = sum(t.get(p2, 0) for t in totals_by_round.values())
         if total1 != total2:
             return p1 if total1 > total2 else p2
-    return None
+    return tie_breaker_winner(tie_breaker_attempts, p1, p2)

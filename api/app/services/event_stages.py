@@ -280,15 +280,17 @@ async def pair_next_swiss_round(mongo_client: MongoClient, event_id: str, force:
 async def live_standings(mongo_client: MongoClient, event: Event, swiss_matches: list[Match]) -> list[dict]:
     """Standings worked out from the Matches and Throws as they stand. The one
     place standings are computed: the standings route, Generate Scores and the
-    Board all read them through here, never from a stored copy."""
+    Board all read them through here, never from a stored copy. Ranked in the
+    Event's Ruleset order, so Bracket seeding follows it too."""
     if not swiss_matches:
-        return compute_swiss_standings(event.player_ids("active", "left"), [], [])
+        return compute_swiss_standings(event.player_ids("active", "left"), [], [], ruleset=event.ruleset)
     throws = await ThrowRepository(mongo_client).get_throws_by_criteria(ThrowsGet(event_id=event.event_id))
     return compute_swiss_standings(
         event.player_ids("active", "left"),
         swiss_matches,
         throws,
         {p.player_id: p.name for p in event.roster},
+        ruleset=event.ruleset,
     )
 
 
@@ -324,7 +326,8 @@ async def generate_bracket(
     """Single elimination for the top ``players`` of the standings (default:
     the event's bracket_size, else everyone). Seeded opposite: 1 v N, 2 v N-1,
     so the middle meets the middle; when the field isn't a power of two the
-    top seeds get byes."""
+    top seeds get byes. Seeded from the standings as they stand now
+    (``live_standings``), never from Generate Scores' stored copy."""
     repo = EventRepository(mongo_client)
     event = await get_open_event(repo, event_id)
     if event.bracket_generated_at:
@@ -333,8 +336,10 @@ async def generate_bracket(
         raise ConflictError("Generate swiss scores before building the bracket")
     match_repo = MatchRepository(mongo_client)
     existing = await match_repo.get_matches_by_event(event_id)
+    swiss_matches = [m for m in existing if m.match_type == "swiss"]
+    standings = await live_standings(mongo_client, event, swiss_matches)
     active = set(event.player_ids())
-    seeds = [s.player for s in event.swiss_standings if s.player in active]
+    seeds = [s["player"] for s in standings if s["player"] in active]
     size = players or event.bracket_size
     if size:
         seeds = seeds[:size]

@@ -93,6 +93,20 @@ def test_push_keeps_duplicates():
     assert doc["a"] == ["x", "x", "y", "z"]
 
 
+def test_push_into_an_array_position():
+    doc = {"a": [{"b": ["x"]}, {"b": []}]}
+    _apply_update(doc, {"$push": {"a.1.b": "y"}})
+    assert doc == {"a": [{"b": ["x"]}, {"b": ["y"]}]}
+
+
+def test_field_paths_through_arrays_of_documents():
+    doc = {"a": [{"b": [{"p": "x"}, {"p": "y"}]}]}
+    assert _matches_filter(doc, {"a.0.b.p": "y"})
+    assert not _matches_filter(doc, {"a.0.b.p": {"$ne": "y"}})
+    assert _matches_filter(doc, {"a.0.b.p": {"$ne": "z"}})
+    assert _matches_filter(doc, {"a.1": {"$exists": False}})
+
+
 def test_pull():
     doc = {"a": ["x", "y", "x"], "n": [1, 5, 9]}
     _apply_update(doc, {"$pull": {"a": "x", "missing": "x", "n": {"$gte": 5}}})

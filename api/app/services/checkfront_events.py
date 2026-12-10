@@ -1,13 +1,16 @@
+from datetime import UTC, datetime
+
 from app.integrations.checkfront.models import CheckfrontBooking
 from app.logger import get_logger
 from app.models.event import Event, EventCreate
 from app.models.floor import Floor
 from app.repositories.event_repository import EventRepository
+from app.repositories.throw_repository import ThrowRepository
 from app.repositories.user_repository import UserRepository
 from app.services.event_filters import is_placeholder_event_doc
 from app.services.floors import get_floor
 from app.services.roster_edits import merge_imported
-from app.settings import get_settings
+from app.settings import CANCELLED_STATUSES, get_settings
 from app.venue import default_floor, suggested_arena_count
 
 logger = get_logger(__name__)
@@ -46,6 +49,48 @@ async def _update_imported(
     return await repo.update_event_fields(event.event_id, {**fields, **_lane_hints(booking, merged.players, floor)})
 
 
+async def _imported_event(repo: EventRepository, booking: CheckfrontBooking, owner: str | None) -> Event | None:
+    """The Event a Booking was imported into, if any."""
+    event = await repo.get_event_by_checkfront_booking_id(booking.booking_id, owner)
+    if event is None and booking.session_key and _group_mode() != "booking":
+        event = await repo.get_event_by_checkfront_session_key(booking.session_key, owner)
+        if event is not None and booking.booking_id not in event.checkfront_booking_ids:
+            event = None
+    return event
+
+
+async def cancel_checkfront_booking(
+    repo: EventRepository, booking: CheckfrontBooking, owner: str | None = None
+) -> Event | None:
+    """Flag the Event of a Booking cancelled in Checkfront, once every Booking
+    merged into it (one session's) is cancelled. While no Throw is in it,
+    it is also taken off its Arenas then. It stays open until Staff close it.
+    A Booking that never became an Event: None."""
+    event = await _imported_event(repo, booking, owner)
+    if event is None:
+        logger.info("Ignoring cancelled Checkfront booking %s: never imported", booking.code)
+        return None
+    if event.is_finished:
+        return event
+    fields: dict = {}
+    cancelled = list(event.checkfront_cancelled_booking_ids)
+    if booking.booking_id not in cancelled:
+        cancelled.append(booking.booking_id)
+        fields["checkfront_cancelled_booking_ids"] = cancelled
+    merged = set(event.checkfront_booking_ids or [event.checkfront_booking_id])
+    if not merged <= set(cancelled):
+        logger.info("Checkfront booking %s cancelled; event %s keeps other bookings", booking.code, event.event_id)
+        return await repo.update_event_fields(event.event_id, fields) if fields else event
+    if event.booking_cancelled_at is None:
+        fields["booking_cancelled_at"] = datetime.now(UTC)
+    if event.arena_ids and not await ThrowRepository(repo.mongo_client).event_has_throws(event.event_id):
+        fields["arena_ids"] = []
+    if not fields:
+        return event
+    logger.info("Checkfront booking %s cancelled: flagging event %s", booking.code, event.event_id)
+    return await repo.update_event_fields(event.event_id, fields)
+
+
 def is_placeholder_booking(booking: CheckfrontBooking) -> bool:
     return is_placeholder_event_doc(
         {
@@ -64,6 +109,9 @@ async def sync_checkfront_booking(
     if is_placeholder_booking(booking):
         logger.info("Skipping Checkfront booking %s: placeholder item", booking.code)
         return None
+
+    if booking.status in CANCELLED_STATUSES:
+        return await cancel_checkfront_booking(repo, booking, owner)
 
     if booking.status and booking.status not in _configured_statuses():
         logger.info("Skipping Checkfront booking %s: status %s", booking.code, booking.status)

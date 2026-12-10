@@ -11,6 +11,7 @@
   import type { SelectMatchPayload } from '../match'
   import { laneLabel } from '../venue'
   import { rulesetTag } from '../scoring/rules'
+  import { standingsColumns } from '../standingsColumns'
   import { useEventDetail } from '../composables/useEventDetail'
   import BracketView from './BracketView.vue'
   import ArenaChips from './ArenaChips.vue'
@@ -94,6 +95,9 @@
 
   // The bracket cut: how many of the top of the standings go through
   const bracketCut = computed(() => event.value?.bracket_size ?? null)
+
+  // The standings columns in the Event's Ruleset order, after # and Player
+  const columns = computed(() => standingsColumns(event.value?.ruleset))
 
   function openBracketPrompt() {
     bracketRounds.value = 3
@@ -185,6 +189,7 @@
         <ArenaChips :arenaIds="event?.arena_ids" />
         <span v-if="event" class="type-badge" :class="eventType">{{ eventType === 'tournament' ? 'Tournament' : 'Standard' }}</span>
         <span v-if="event && rulesetTag(event.ruleset)" class="type-badge ruleset">{{ rulesetTag(event.ruleset) }}</span>
+        <span v-if="event?.booking_cancelled_at" class="type-badge cancelled">Booking cancelled</span>
       </h2>
       <button class="modal-cancel back-btn" @click="emit('back')">Back</button>
     </div>
@@ -197,6 +202,10 @@
         <button class="outline-pill-btn board-btn" @click="copyBoardLink">{{ boardCopied ? 'Copied' : 'Copy Board Link' }}</button>
         <span class="style-hint">Lanes, who is on deck, and standings, for a TV or phones.</span>
       </div>
+      <p v-if="event.booking_cancelled_at" class="cancelled-note">
+        This Booking was cancelled in Checkfront<span v-if="event.checkfront_booking_code"> ({{ event.checkfront_booking_code }})</span>.
+        The event stays open: close it once no one is playing.
+      </p>
       <p v-if="!event.arena_ids?.length && !event.is_finished" class="lane-note">Not on a lane yet. Open Lanes to put this group on a color; its matches are then dealt onto that color's lanes.</p>
       <p v-if="error" class="modal-error">{{ error }}</p>
 
@@ -436,8 +445,8 @@
         <table class="standings-table">
           <thead>
             <tr>
-              <th>#</th><th>Thrower</th><th title="Match wins">Wins</th><th>Rounds Won</th>
-              <th>Best Round</th><th>Points</th><th title="Strength of bracket: opponents' wins added up">SoB</th>
+              <th>#</th><th>Player</th>
+              <th v-for="column in columns" :key="column.label" :title="column.title">{{ column.label }}</th>
             </tr>
           </thead>
           <tbody>
@@ -448,11 +457,7 @@
             >
               <td>{{ i + 1 }}</td>
               <td>{{ nameOf(s.player) }}</td>
-              <td>{{ s.match_wins ?? '–' }}</td>
-              <td>{{ s.rounds_won }}</td>
-              <td>{{ s.highest_round }}</td>
-              <td>{{ s.points }}</td>
-              <td>{{ s.strength ?? '–' }}</td>
+              <td v-for="column in columns" :key="column.label">{{ column.value(s) }}</td>
             </tr>
           </tbody>
         </table>
@@ -923,6 +928,13 @@
   font-size: 0.8rem;
   padding: 8px 14px;
   text-decoration: none;
+}
+
+.cancelled-note {
+  margin: 0;
+  font-size: 0.8rem;
+  font-weight: bold;
+  color: #f87171;
 }
 
 .lane-note {

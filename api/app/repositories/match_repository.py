@@ -6,6 +6,7 @@ from app.db.mongo import DB_NAME, MongoClient
 from app.logger import get_logger
 from app.models.event import Event
 from app.models.match import Match, MatchCreate
+from app.models.tie_breaker import TieBreakerPhase, TieBreakerThrow
 from app.repositories.documents import new_match_document
 
 logger = get_logger(__name__)
@@ -130,11 +131,20 @@ class MatchRepository:
             logger.info("Match lock taken over: %s by %s", match_id, user_id)
         return Match(**doc) if doc else None
 
-    async def reopen_match(self, match_id: str) -> Match | None:
+    async def reopen_match(self, match_id: str, holder: str) -> Match | None:
+        """Reopen a finished Match and give its Lock to ``holder``, unless
+        another Client holds the Lock (then nothing changes and None)."""
         collection = await self._collection()
         doc = await collection.find_one_and_update(
-            {"match_id": match_id, "is_finished": True},
-            {"$set": {"is_finished": False, "finished_at": None, "winner_id": None}},
+            {
+                "match_id": match_id,
+                "is_finished": True,
+                "$or": [{"is_locked": False}, {"locked_by": holder}],
+            },
+            {"$set": {
+                "is_finished": False, "finished_at": None, "winner_id": None,
+                "is_locked": True, "locked_by": holder, "locked_at": datetime.now(UTC),
+            }},
             projection={"_id": 0},
             return_document=ReturnDocument.AFTER,
         )
@@ -200,3 +210,30 @@ class MatchRepository:
         if doc:
             logger.info("Match unlocked: %s", match_id)
         return Match(**doc) if doc else None
+
+    async def add_tie_breaker_throw(
+        self, match_id: str, index: int, throw: TieBreakerThrow, *, phase: TieBreakerPhase, opens: bool,
+    ) -> bool:
+        """Put ``throw`` into Tie Breaker attempt ``index`` (from 0), opening that
+        attempt in ``phase`` when ``opens``. False, with nothing written, when the
+        Tie Breaker has moved on since it was read: the attempt was already
+        opened, a later one exists, or the Player has already thrown in it."""
+        collection = await self._collection()
+        doc = throw.model_dump()
+        if opens:
+            query: dict = {"match_id": match_id, f"tie_breaker.{index}": {"$exists": False}}
+            if index:
+                query[f"tie_breaker.{index - 1}"] = {"$exists": True}
+            update = {"$push": {"tie_breaker": {"phase": phase, "throws": [doc]}}}
+        else:
+            query = {
+                "match_id": match_id,
+                f"tie_breaker.{index}": {"$exists": True},
+                f"tie_breaker.{index + 1}": {"$exists": False},
+                f"tie_breaker.{index}.throws.player_id": {"$ne": throw.player_id},
+            }
+            update = {"$push": {f"tie_breaker.{index}.throws": doc}}
+        result = await collection.update_one(query, update)
+        if result.modified_count:
+            logger.info("Tie Breaker throw %s in attempt %d of match %s", throw.throw_id, index + 1, match_id)
+        return bool(result.modified_count)
