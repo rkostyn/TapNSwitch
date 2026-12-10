@@ -84,8 +84,13 @@ export interface SwissStanding {
   rounds_won: number
   highest_round: number
   matches_played: number
-  /** Strength of bracket: opponents' match wins added up (the last tiebreak); null as above */
+  /** Strength of Schedule: opponents' match wins added up (the last IATF tiebreak); null as above */
   strength: number | null
+  /** Rounds the opponent took (a level Round is neither won nor lost): the last Urban tiebreak.
+   *  Missing on standings saved before it existed. */
+  rounds_lost?: number
+  /** Opponents' Rounds Won: the Rounds won by the Player's Pool Play opponents, added up. Missing as above. */
+  opponents_rounds_won?: number
 }
 
 /** 'standard' (everyday floor group) or 'tournament'. Missing on older events means standard. */
@@ -645,6 +650,8 @@ export interface EventBoard {
   event_id: string
   event_name: string | null
   event_type: EventType
+  /** The Ruleset the standings are ranked by (missing: IATF; read with rulesetOrDefault) */
+  ruleset?: string | null
   is_finished: boolean
   lanes: BoardLane[]
   standings: BoardStanding[]

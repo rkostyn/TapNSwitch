@@ -84,8 +84,12 @@ class SwissStanding(BaseModel):
     rounds_won: int = 0
     highest_round: int = 0
     matches_played: int = 0
-    # Opponents' match wins added up (the last tiebreak); None as for match_wins
+    # Opponents' match wins added up (the last IATF tiebreak); None as for match_wins
     strength: Optional[float] = None
+    # Rounds the opponent took (a level Round is neither won nor lost); the last Urban tiebreak
+    rounds_lost: int = 0
+    # Opponents' Rounds Won: the Rounds won by the Player's Pool Play opponents, added up
+    opponents_rounds_won: int = 0
 
 
 class BracketGenerate(BaseModel):

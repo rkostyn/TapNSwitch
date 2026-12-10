@@ -76,12 +76,20 @@ As a user I want Pool Play built automatically for the Event's Players:
   - Ability to go back to previously played matches and rounds within those matches to adjust scoring
   - Users have a manual button to generate final Pool Play scores to allow Staff to go back and edit, if needed
     - Standings are always worked out live from the Matches and Throws. Generate Scores marks Pool Play as done; the standings Event Detail and the Board show, and the Bracket's seeds, follow any score edited after it.
-  - Following the end of Pool Play, a screen should show all Players with their scores, ranked by:
-    - First, match wins (2-0 above 1-1; a level match counts half; a Ghost Match counts like any other match)
-    - Then the number of rounds won
-    - Then the highest single round
-    - Then total axe points
-    - Lastly, Strength of Schedule (the opponents' match wins added up)
+  - Following the end of Pool Play, a screen should show all Players with their scores, ranked in the Event's Ruleset order (Round Robin and Swiss alike). Tie Breaker attempts count toward none of these. The standings screen and the Board show the columns of that order.
+    - IATF:
+      - First, match wins (2-0 above 1-1; a level match counts half; a Ghost Match counts like any other match)
+      - Then the number of rounds won
+      - Then the highest single round
+      - Then total axe points
+      - Lastly, Strength of Schedule (the opponents' match wins added up)
+    - Urban (Urban Axes' published order):
+      - First, match wins (as for IATF)
+      - Then the number of rounds won
+      - Then Opponents' Rounds Won (the rounds won by the Player's Pool Play opponents, added up), more is better
+      - Lastly, rounds lost, fewer is better (a level round is neither won nor lost)
+    - Then by name, so the order is always stable
+  - The Bracket is seeded in the same order.
   - A manual button to generate the single elimination Bracket
   - When creating a tournament, choose how many of the top of the Pool Play standings advance to the Bracket (blank: everyone); it can be changed when the Bracket starts.
   - Bracket seeding is opposite: 1st v last, 2nd v second-to-last, middle v middle. Byes go to the top seeds when the field isn't a power of two.

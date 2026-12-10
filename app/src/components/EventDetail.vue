@@ -11,6 +11,7 @@
   import type { SelectMatchPayload } from '../match'
   import { laneLabel } from '../venue'
   import { rulesetTag } from '../scoring/rules'
+  import { standingsColumns } from '../standingsColumns'
   import { useEventDetail } from '../composables/useEventDetail'
   import BracketView from './BracketView.vue'
   import ArenaChips from './ArenaChips.vue'
@@ -94,6 +95,9 @@
 
   // The bracket cut: how many of the top of the standings go through
   const bracketCut = computed(() => event.value?.bracket_size ?? null)
+
+  // The standings columns in the Event's Ruleset order, after # and Player
+  const columns = computed(() => standingsColumns(event.value?.ruleset))
 
   function openBracketPrompt() {
     bracketRounds.value = 3
@@ -441,8 +445,8 @@
         <table class="standings-table">
           <thead>
             <tr>
-              <th>#</th><th>Thrower</th><th title="Match wins">Wins</th><th>Rounds Won</th>
-              <th>Best Round</th><th>Points</th><th title="Strength of bracket: opponents' wins added up">SoB</th>
+              <th>#</th><th>Player</th>
+              <th v-for="column in columns" :key="column.label" :title="column.title">{{ column.label }}</th>
             </tr>
           </thead>
           <tbody>
@@ -453,11 +457,7 @@
             >
               <td>{{ i + 1 }}</td>
               <td>{{ nameOf(s.player) }}</td>
-              <td>{{ s.match_wins ?? '–' }}</td>
-              <td>{{ s.rounds_won }}</td>
-              <td>{{ s.highest_round }}</td>
-              <td>{{ s.points }}</td>
-              <td>{{ s.strength ?? '–' }}</td>
+              <td v-for="column in columns" :key="column.label">{{ column.value(s) }}</td>
             </tr>
           </tbody>
         </table>

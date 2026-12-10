@@ -280,15 +280,17 @@ async def pair_next_swiss_round(mongo_client: MongoClient, event_id: str, force:
 async def live_standings(mongo_client: MongoClient, event: Event, swiss_matches: list[Match]) -> list[dict]:
     """Standings worked out from the Matches and Throws as they stand. The one
     place standings are computed: the standings route, Generate Scores and the
-    Board all read them through here, never from a stored copy."""
+    Board all read them through here, never from a stored copy. Ranked in the
+    Event's Ruleset order, so Bracket seeding follows it too."""
     if not swiss_matches:
-        return compute_swiss_standings(event.player_ids("active", "left"), [], [])
+        return compute_swiss_standings(event.player_ids("active", "left"), [], [], ruleset=event.ruleset)
     throws = await ThrowRepository(mongo_client).get_throws_by_criteria(ThrowsGet(event_id=event.event_id))
     return compute_swiss_standings(
         event.player_ids("active", "left"),
         swiss_matches,
         throws,
         {p.player_id: p.name for p in event.roster},
+        ruleset=event.ruleset,
     )
 
 
