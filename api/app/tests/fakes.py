@@ -456,7 +456,7 @@ class FakeMongoClient:
             self._collections[key]._docs.clear()
 
     async def create_index(self, db_name: str, collection_name: str, keys: list, unique: bool = False,
-                           expire_after_seconds: int | None = None):
+                           expire_after_seconds: int | None = None, partial_filter: dict | None = None):
         pass
 
 
