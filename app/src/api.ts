@@ -162,6 +162,24 @@ export interface ApiMatch {
   is_locked: boolean
   locked_by: string | null
   is_finished: boolean
+  /** The Tie Breaker's attempts in order; empty (or missing) unless the Match went to one */
+  tie_breaker?: ApiTieBreakerAttempt[]
+}
+
+/** A Throw in a Tie Breaker attempt; it belongs to no Round. */
+export interface ApiTieBreakerThrow {
+  throw_id: string
+  timestamp: string
+  player_id: string
+  points: number
+  clutch_called: boolean
+  is_drop: boolean
+}
+
+/** One Throw each in the Tie Breaker, at the bull or at clutch. Not a Round (ADR 0001). */
+export interface ApiTieBreakerAttempt {
+  phase: 'bull' | 'clutch'
+  throws: ApiTieBreakerThrow[]
 }
 
 export interface ApiRound {
@@ -500,9 +518,11 @@ export async function getRoundsByMatch(matchId: string): Promise<ApiRound[]> {
   return data
 }
 
+/** Save a Throw in a Round (`roundId`) or in a Tie Breaker attempt (`tieBreakerAttempt`, from 1). */
 export async function submitThrow(input: {
   playerId: string
-  roundId: string
+  roundId?: string
+  tieBreakerAttempt?: number
   matchId: string
   eventId?: string | null
   points: number
@@ -511,7 +531,7 @@ export async function submitThrow(input: {
 }): Promise<string> {
   const { data } = await http.post('/throw/submit', {
     player_id: input.playerId,
-    round_id: input.roundId,
+    ...(input.tieBreakerAttempt ? { tie_breaker_attempt: input.tieBreakerAttempt } : { round_id: input.roundId }),
     match_id: input.matchId,
     event_id: input.eventId ?? null,
     points: input.points,

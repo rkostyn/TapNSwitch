@@ -23,11 +23,12 @@ import {
   recordTiebreakThrow,
   resolveTiebreakAttempt,
   restoreMatch,
+  restoreTiebreak,
   roundRows,
   roundsSoFar,
   sidesSwapped as sidesSwappedFor,
   throwCount,
-  tiebreakSequence,
+  tiebreakAttempt,
   type GhostTurn,
   type PadState,
   type PlayerSide,
@@ -174,11 +175,10 @@ export function useMatchScoring(props: ScoringProps, sync: MatchSync) {
   const clutchAvailable = (player: PlayerSide) => isClutchAvailable(player, padState.value)
 
   // --- Actions --------------------------------------------------------------
-  const TIEBREAK_ROUND_ERROR = 'Could not start the tie-breaker round on the server.'
-
+  // A Tie Breaker restored from the server carries on where it was: its next
+  // throw goes into its current attempt, never an old one
   function startTiebreak() {
-    tiebreak.value = newTiebreak()
-    sync.startRoundInBackground(tiebreakSequence(props.totalRounds, tiebreak.value), TIEBREAK_ROUND_ERROR)
+    if (!tiebreak.value) tiebreak.value = newTiebreak()
   }
 
   function tiebreakScore(player: PlayerSide, payload: ScorePayload) {
@@ -186,12 +186,10 @@ export function useMatchScoring(props: ScoringProps, sync: MatchSync) {
     if (!tb) return
     const entry: ScoreEntry = { value: payload.points, clutch: !!payload.clutch, drop: !!payload.drop }
     if (!recordTiebreakThrow(tb, player, entry)) return
-    const sequence = tiebreakSequence(props.totalRounds, tb)
-    sync.saveThrow(entry, player, null, sequence)
-    saveGhostAnswer(player, { tiebreak: tb }, sequence)
-    if (resolveTiebreakAttempt(tb, props.ruleset) === 'next') {
-      sync.startRoundInBackground(tiebreakSequence(props.totalRounds, tb), TIEBREAK_ROUND_ERROR)
-    }
+    const attempt = tiebreakAttempt(tb)
+    sync.saveTiebreakThrow(entry, player, attempt)
+    saveGhostAnswer(player, { tiebreak: tb }, (ghostEntry, ghost) => sync.saveTiebreakThrow(ghostEntry, ghost, attempt))
+    resolveTiebreakAttempt(tb, props.ruleset)
   }
 
   function applyScore(player: PlayerSide, payload: ScorePayload) {
@@ -202,18 +200,19 @@ export function useMatchScoring(props: ScoringProps, sync: MatchSync) {
     const placed = placeScore(arr, entry, replacing)
     if (!placed) return
     if (replacing !== null) selected.value = null
-    sync.saveThrow(entry, player, placed.previous, displayRound.value)
-    const round = { scores1: displayScores1.value, scores2: displayScores2.value }
-    saveGhostAnswer(player, { round, index: placed.index }, displayRound.value)
+    const round = displayRound.value
+    sync.saveThrow(entry, player, placed.previous, round)
+    const scores = { scores1: displayScores1.value, scores2: displayScores2.value }
+    saveGhostAnswer(player, { round: scores, index: placed.index }, (ghostEntry, ghost) => sync.saveThrow(ghostEntry, ghost, null, round))
   }
 
   // In a Ghost Match the Ghost answers each Player throw with a 0, saved to
   // the server like any other throw, so the round or attempt can settle.
-  function saveGhostAnswer(player: PlayerSide, turn: GhostTurn, sequence: number) {
+  function saveGhostAnswer(player: PlayerSide, turn: GhostTurn, save: (entry: ScoreEntry, ghost: PlayerSide) => void) {
     const g = ghostSide.value
     if (g === null || player === g) return
     const entry = ghostAnswers(g, turn)
-    if (entry) sync.saveThrow(entry, g, null, sequence)
+    if (entry) save(entry, g)
   }
 
   // The score panels do double duty: during a tie breaker they record the
@@ -283,12 +282,13 @@ export function useMatchScoring(props: ScoringProps, sync: MatchSync) {
       return
     }
     sync.matchId.value = ctx.matchId
-    await sync.load(ctx, (throws, roundIdBySeq) => {
+    await sync.load(ctx, (throws, roundIdBySeq, tieBreaker) => {
       const restored = restoreMatch(roundIdBySeq, throws, ctx.player1Id, ctx.player2Id, props.totalRounds, ctx.options, props.ruleset)
       completedRounds.value = restored.completed
       currentRound.value = restored.currentRound
       scores1.value = restored.scores1
       scores2.value = restored.scores2
+      tiebreak.value = restoreTiebreak(tieBreaker, ctx.player1Id, ctx.player2Id, props.ruleset)
       return currentRound.value
     })
   }
