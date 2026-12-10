@@ -22,6 +22,13 @@ async def get_match_or_404(repo: MatchRepository, match_id: str) -> Match:
     return match
 
 
+def require_lock_holder(match: Match, holder: str) -> None:
+    """Only ``holder`` may change ``match`` while it holds the Lock: a Match
+    locked by another Client is refused (423). An unlocked Match is open to all."""
+    if match.is_locked and match.locked_by != holder:
+        raise LockedError("Match is locked by another device")  # glossary-ok: unchanged API message
+
+
 async def load_scorable_match(
     mongo_client: MongoClient,
     match_id: str,
@@ -38,8 +45,7 @@ async def load_scorable_match(
     match = await get_match_or_404(MatchRepository(mongo_client), match_id)
     if not allow_finished and match.is_finished:
         raise LockedError("Match is finished")
-    if match.is_locked and match.locked_by != holder:
-        raise LockedError("Match is locked by another device")
+    require_lock_holder(match, holder)
     if match.event_id:
         event = await EventRepository(mongo_client).get_event(match.event_id)
         if event and event.is_finished:

@@ -37,6 +37,7 @@ As a user I want a Lane TV that shows only the match (names on the correct sides
   - Staff can still AirPlay the iPad, so Lanes, Events, and bookings stay behind Menu.
   - The booking search and Sync only show in Menu for a Venue with Checkfront set up.
   - A Lane TV is a deep link locked to one Lane by the Lane's UUID (`/#/tv/{lane uuid}`); it waits for the API to push the Lane's state.
+  - Editing the Floor leaves the links and TVs of the Lanes it keeps untouched; a Lane TV only shows "link was replaced" when its link is regenerated or its Lane removed, not after a momentary failed lookup.
   - The Lane TV has its own style, legible from 10-15 ft: the score only, no scoring buttons.
   - Both the Lane TV and the scoring screen show what is On Deck on that Lane.
   - When an Event is put on one or more Arenas, its matches are dealt onto those Arenas' Lanes, so each Lane has a fixed Lane Queue.
@@ -93,6 +94,7 @@ If a match selected is already Locked by a different Client, a notice should be 
   - A match is locked by client_id not user in this case.
     - Any match in progress is assumed to be locked.  There is no need to tell what client_id has the lock. 
     - It is helpful to know if the Client you are on has the lock.  ( I just don't need to know the UUID ).
+  - While a Client holds a match's Lock, no other Client can change the match, its Rounds or its Throws (submit, edit or delete a Throw, add or delete a Round, finish, reopen, change its rounds or delete it) until it takes the match over. Reopening a finished match takes its Lock, as opening one does.
 If a user is playing an event match, when the match is complete show the events page instead of a new match.
 The event name in the header links back to the event. A refresh returns to the event or match that was on screen.
 While scoring an event match, the header shows the event name and the Lane. The status line under the scores shows who is On Deck on the Lane in place of "Match in Progress" / "Waiting for …"; those stay for Casual Matches or when nothing is queued.
@@ -112,6 +114,9 @@ Baltimore Floor (keep this simple):
   - Booking size hints how many Arenas they need: 1–6 → 1, 7–10 → 2, 11–20 → 3
   - If Checkfront's item name mentions a color, that Arena is suggested
   - Closing an event frees its Arenas so the next Event can use them
+  - A Booking cancelled in Checkfront (by webhook or Sync) after it became an Event flags that Event as Booking cancelled. The flag shows on the Event, in the Events list and on the Lanes. The Event stays open until Staff close it; nothing closes it automatically.
+    - If no Throw has been recorded in the Event yet, it is also taken off its Arenas, freeing them. Once Players have thrown, it stays on its Arenas so no Match in play disappears from a Lane.
+    - A cancellation for a Booking that never became an Event is ignored.
   - The Events list shows about 5 events, then scrolls.
   - The Lanes waiting list is searchable and scrolls after 5 Bookings; the selected Booking stays in it until another is picked. Arena cards keep one size.
   - An Event on an Arena shows as a card inside that Arena, with a link to open the event.

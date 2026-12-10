@@ -130,11 +130,20 @@ class MatchRepository:
             logger.info("Match lock taken over: %s by %s", match_id, user_id)
         return Match(**doc) if doc else None
 
-    async def reopen_match(self, match_id: str) -> Match | None:
+    async def reopen_match(self, match_id: str, holder: str) -> Match | None:
+        """Reopen a finished Match and give its Lock to ``holder``, unless
+        another Client holds the Lock (then nothing changes and None)."""
         collection = await self._collection()
         doc = await collection.find_one_and_update(
-            {"match_id": match_id, "is_finished": True},
-            {"$set": {"is_finished": False, "finished_at": None, "winner_id": None}},
+            {
+                "match_id": match_id,
+                "is_finished": True,
+                "$or": [{"is_locked": False}, {"locked_by": holder}],
+            },
+            {"$set": {
+                "is_finished": False, "finished_at": None, "winner_id": None,
+                "is_locked": True, "locked_by": holder, "locked_at": datetime.now(UTC),
+            }},
             projection={"_id": 0},
             return_document=ReturnDocument.AFTER,
         )

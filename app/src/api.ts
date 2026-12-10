@@ -110,6 +110,8 @@ export interface ApiEvent {
   timestamp: string
   source?: 'manual' | 'checkfront'
   checkfront_booking_code?: string | null
+  /** Set when the Booking was cancelled in Checkfront (Booking cancelled) */
+  booking_cancelled_at?: string | null
   start_timestamp?: string | null
   checkfront_qty?: number
   suggested_arena_count?: number
@@ -302,6 +304,7 @@ export interface LaneGroup {
   roster: RosterPlayer[]
   source: string
   checkfront_booking_code: string | null
+  booking_cancelled_at?: string | null
   start_timestamp: string | null
   checkfront_qty: number
   suggested_arena_count: number

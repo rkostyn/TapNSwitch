@@ -5,7 +5,7 @@ from app.dependencies import get_current_user, get_mongo_client, rate_limit
 from app.logger import get_logger
 from app.models.round import Round, RoundCreate
 from app.repositories.round_repository import RoundRepository
-from app.routes.guards import match_guard, round_guard
+from app.routes.guards import held_round_guard, match_guard, round_guard
 from app.services.access import owned_match
 from app.services.match_guards import load_scorable_match
 
@@ -52,7 +52,7 @@ async def get_round(
     return result
 
 
-@router.delete("/{round_id}", status_code=204, dependencies=[Depends(round_guard)])
+@router.delete("/{round_id}", status_code=204, dependencies=[Depends(held_round_guard)])
 async def delete_round(
     round_id: str,
     current_user: str = Depends(get_current_user),

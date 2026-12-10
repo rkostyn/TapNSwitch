@@ -185,6 +185,7 @@
         <ArenaChips :arenaIds="event?.arena_ids" />
         <span v-if="event" class="type-badge" :class="eventType">{{ eventType === 'tournament' ? 'Tournament' : 'Standard' }}</span>
         <span v-if="event && rulesetTag(event.ruleset)" class="type-badge ruleset">{{ rulesetTag(event.ruleset) }}</span>
+        <span v-if="event?.booking_cancelled_at" class="type-badge cancelled">Booking cancelled</span>
       </h2>
       <button class="modal-cancel back-btn" @click="emit('back')">Back</button>
     </div>
@@ -197,6 +198,10 @@
         <button class="outline-pill-btn board-btn" @click="copyBoardLink">{{ boardCopied ? 'Copied' : 'Copy Board Link' }}</button>
         <span class="style-hint">Lanes, who is on deck, and standings, for a TV or phones.</span>
       </div>
+      <p v-if="event.booking_cancelled_at" class="cancelled-note">
+        This Booking was cancelled in Checkfront<span v-if="event.checkfront_booking_code"> ({{ event.checkfront_booking_code }})</span>.
+        The event stays open: close it once no one is playing.
+      </p>
       <p v-if="!event.arena_ids?.length && !event.is_finished" class="lane-note">Not on a lane yet. Open Lanes to put this group on a color; its matches are then dealt onto that color's lanes.</p>
       <p v-if="error" class="modal-error">{{ error }}</p>
 
@@ -923,6 +928,13 @@
   font-size: 0.8rem;
   padding: 8px 14px;
   text-decoration: none;
+}
+
+.cancelled-note {
+  margin: 0;
+  font-size: 0.8rem;
+  font-weight: bold;
+  color: #f87171;
 }
 
 .lane-note {

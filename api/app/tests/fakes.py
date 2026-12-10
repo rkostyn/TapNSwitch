@@ -386,11 +386,14 @@ class FakeCollection:
                 return _apply_projection(copy.deepcopy(result), projection)
         return None
 
-    async def update_one(self, filter_query, update):
+    async def update_one(self, filter_query, update, upsert=False):
         for doc in self._docs:
             if _matches_filter(doc, filter_query):
                 _apply_update(doc, update)
                 return _UpdateResult(1, 1)
+        if upsert:
+            seed = {k: v for k, v in filter_query.items() if not k.startswith("$") and not _is_operator_expr(v)}
+            self._docs.append(_apply_update(copy.deepcopy(seed), update))
         return _UpdateResult(0, 0)
 
     async def delete_one(self, filter_query):
