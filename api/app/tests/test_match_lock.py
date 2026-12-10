@@ -42,3 +42,14 @@ def test_throw_delete_is_refused_for_a_client_without_the_lock(client, auth_toke
     assert refused.status_code == 423
     allowed = client.delete(f"/throw/{throw_id}", headers=as_client(auth_token, "ipad-one"))
     assert allowed.status_code == 204
+
+
+def test_round_delete_is_refused_for_a_client_without_the_lock(client, auth_token):
+    match_id = make_match(client, auth_token)
+    round_id = make_round(client, auth_token, match_id)
+    lock(client, auth_token, match_id)
+
+    refused = client.delete(f"/round/{round_id}", headers=as_client(auth_token, "ipad-two"))
+    assert refused.status_code == 423
+    allowed = client.delete(f"/round/{round_id}", headers=as_client(auth_token, "ipad-one"))
+    assert allowed.status_code == 204
