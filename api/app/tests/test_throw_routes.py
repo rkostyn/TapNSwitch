@@ -1,6 +1,7 @@
 import pytest
 
 from app.db.mongo import DB_NAME
+from app.tests.helpers import throw_round
 
 EVENT_PAYLOAD = {"event_name": "Test Event", "players": ["Alice", "Bob"]}
 MATCH_PAYLOAD = {"player_1_id": "player_1", "player_2_id": "player_2", "sequence": 1}
@@ -52,51 +53,48 @@ def test_submit_throw_match_not_found(client, auth_token):
     assert response.status_code == 404
 
 
+def finished_one_round_match(client, auth_token, axes_1, axes_2, ruleset="iatf", **event_options):
+    """A one-Round Match in a new Event, thrown as ``axes_1`` v ``axes_2`` and finished."""
+    event = {**EVENT_PAYLOAD, "ruleset": ruleset, **event_options}
+    event_id = client.post("/event", json=event, headers=auth_headers(auth_token)).json()["event_id"]
+    match = client.post("/match", json={**MATCH_PAYLOAD, "event_id": event_id, "rounds_per_match": 1},
+                        headers=auth_headers(auth_token)).json()
+    round_id = throw_round(client, auth_token, match, 1, axes_1, axes_2)
+    finished = client.post(f"/match/{match['match_id']}/finish", headers=auth_headers(auth_token))
+    assert finished.status_code == 200, finished.text
+    return match["match_id"], round_id
+
+
+def winner(client, auth_token, match_id):
+    return client.get(f"/match/{match_id}", headers=auth_headers(auth_token)).json()["winner_id"]
+
+
 def test_submit_throw_to_finished_match_allowed(client, auth_token):
-    # Coaches can adjust scoring after a match is finished
-    _, match_id = make_match(client, auth_token)
-    round_id = make_round(client, auth_token, match_id)
-    client.post(f"/match/{match_id}/finish", headers=auth_headers(auth_token))
-    response = client.post("/throw/submit", json=make_throw_payload(match_id, round_id), headers=auth_headers(auth_token))
+    # Coaches can adjust scoring after a match is finished: here the axes
+    # left unthrown when the Round went out of reach
+    match_id, round_id = finished_one_round_match(client, auth_token, [5, 5, 5], [0, 0, 0], out_of_reach=True)
+    response = client.post("/throw/submit", json={**make_throw_payload(match_id, round_id), "player_id": "player_2", "points": 0},
+                           headers=auth_headers(auth_token))
     assert response.status_code == 200
 
 
 def test_finished_match_winner_recomputed_on_edit(client, auth_token):
-    _, match_id = make_match(client, auth_token)
-    round_id = make_round(client, auth_token, match_id)
-    def submit(player, points, clutch=False):
-        return client.post(
-            "/throw/submit",
-            json={**make_throw_payload(match_id, round_id), "player_id": player, "points": points, "clutch_called": clutch},
-            headers=auth_headers(auth_token),
-        )
-    submit("player_1", 5)
-    submit("player_2", 1)
-    client.post(f"/match/{match_id}/finish", headers=auth_headers(auth_token))
-    assert client.get(f"/match/{match_id}", headers={"Authorization": f"Bearer {auth_token}"}).json()["winner_id"] == "player_1"
+    match_id, _ = finished_one_round_match(client, auth_token, [5, 0, 0, 0, 0], [1, 0, 0, 0, 0])
+    assert winner(client, auth_token, match_id) == "player_1"
 
     # A post-finish correction flips the round — winner updates automatically
-    submit("player_2", 5)
-    assert client.get(f"/match/{match_id}", headers={"Authorization": f"Bearer {auth_token}"}).json()["winner_id"] == "player_2"
+    p2_zero = next(t for t in match_throws(client, auth_token, match_id) if t["player_id"] == "player_2" and t["points"] == 0)
+    assert edit_points(client, auth_token, p2_zero["throw_id"], 5).status_code == 200
+    assert winner(client, auth_token, match_id) == "player_2"
 
 
 def test_delete_throw_recomputes_finished_winner(client, auth_token):
-    _, match_id = make_match(client, auth_token)
-    round_id = make_round(client, auth_token, match_id)
-    def submit(player, points):
-        return client.post(
-            "/throw/submit",
-            json={**make_throw_payload(match_id, round_id), "player_id": player, "points": points},
-            headers=auth_headers(auth_token),
-        )
-    winning_throw = submit("player_1", 5).json()["throw_id"]
-    submit("player_1", 1)
-    submit("player_2", 3)
-    client.post(f"/match/{match_id}/finish", headers=auth_headers(auth_token))
-    assert client.get(f"/match/{match_id}", headers={"Authorization": f"Bearer {auth_token}"}).json()["winner_id"] == "player_1"
+    match_id, _ = finished_one_round_match(client, auth_token, [5, 1, 0, 0, 0], [3, 0, 0, 0, 0])
+    assert winner(client, auth_token, match_id) == "player_1"
 
-    client.delete(f"/throw/{winning_throw}", headers=auth_headers(auth_token))
-    assert client.get(f"/match/{match_id}", headers={"Authorization": f"Bearer {auth_token}"}).json()["winner_id"] == "player_2"
+    winning_throw = next(t for t in match_throws(client, auth_token, match_id) if t["points"] == 5)
+    client.delete(f"/throw/{winning_throw['throw_id']}", headers=auth_headers(auth_token))
+    assert winner(client, auth_token, match_id) == "player_2"
 
 
 def test_submit_throw_to_locked_match_by_owner(client, auth_token):
@@ -349,11 +347,10 @@ def test_iatf_accepts_a_drop_scoring_0(client, auth_token, clutch):
 
 
 def test_an_edit_to_a_finished_match_is_checked_against_its_ruleset(client, auth_token):
-    match_id, round_id = make_casual_match(client, auth_token, "urban")
-    assert submit_points(client, auth_token, match_id, round_id, 4).status_code == 200
-    assert client.post(f"/match/{match_id}/finish", headers=auth_headers(auth_token)).status_code == 200
-    assert submit_points(client, auth_token, match_id, round_id, 3, clutch=True).status_code == 422
-    assert submit_points(client, auth_token, match_id, round_id, 2).status_code == 200
+    match_id, _ = finished_one_round_match(client, auth_token, [4, 0, 0, 0, 0], [0, 0, 0, 0, 0], ruleset="urban")
+    last_axe = match_throws(client, auth_token, match_id)[-1]["throw_id"]
+    assert edit_points(client, auth_token, last_axe, 3, clutch=True).status_code == 422
+    assert edit_points(client, auth_token, last_axe, 2).status_code == 200
 
 
 @pytest.mark.asyncio
@@ -448,20 +445,13 @@ def test_editing_an_unknown_throw_is_not_found(client, auth_token):
 
 
 def test_an_edit_after_finish_recomputes_the_winner(client, auth_token):
-    match_id, round_id = make_casual_match(client, auth_token, "iatf")
+    match_id, _ = finished_one_round_match(client, auth_token, [5, 0, 0, 0, 0], [3, 0, 0, 0, 0])
+    assert winner(client, auth_token, match_id) == "player_1"
 
-    def throw(player, points):
-        payload = {**make_throw_payload(match_id, round_id), "player_id": player, "points": points}
-        return client.post("/throw/submit", json=payload, headers=auth_headers(auth_token)).json()["throw_id"]
+    first = next(t for t in match_throws(client, auth_token, match_id) if t["points"] == 5)
+    edit_points(client, auth_token, first["throw_id"], 1)
 
-    first = throw("player_1", 5)
-    throw("player_2", 3)
-    client.post(f"/match/{match_id}/finish", headers=auth_headers(auth_token))
-    assert client.get(f"/match/{match_id}", headers=auth_headers(auth_token)).json()["winner_id"] == "player_1"
-
-    edit_points(client, auth_token, first, 1)
-
-    assert client.get(f"/match/{match_id}", headers=auth_headers(auth_token)).json()["winner_id"] == "player_2"
+    assert winner(client, auth_token, match_id) == "player_2"
 
 
 def test_an_edit_in_a_finished_event_is_refused(client, auth_token):

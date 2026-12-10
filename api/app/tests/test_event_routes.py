@@ -799,9 +799,7 @@ def test_swiss_scores_and_standings(client, auth_token):
             assert response.status_code == 200
             matches = [m for m in response.json() if m["swiss_round"] == 2]
         (match,) = matches
-        a_first = match["player_1_id"] == alice
-        _submit_round_throws(client, auth_token, match, 1, 5 if a_first else 1, 1 if a_first else 5)
-        assert client.post(f"/match/{match['match_id']}/finish", headers=auth_headers(auth_token)).status_code == 200
+        play(client, auth_token, match, alice, [(5, 1)])
 
     response = client.post(f"/event/{event_id}/swiss/scores", headers=auth_headers(auth_token))
     assert response.status_code == 200
@@ -886,9 +884,8 @@ def test_bracket_winner_advances(client, auth_token):
     semi = next(m for m in bracket if m["bracket_round"] == 1 and m["bracket_slot"] == 0)
     final = next(m for m in bracket if m["bracket_round"] == 2)
 
-    _submit_round_throws(client, auth_token, semi, 1, 5, 0)
-    response = client.post(f"/match/{semi['match_id']}/finish", headers=auth_headers(auth_token))
-    assert response.status_code == 200
+    play(client, auth_token, semi, semi["player_1_id"], [(5, 0)])
+    response = client.get(f"/match/{semi['match_id']}", headers=auth_headers(auth_token))
     assert response.json()["winner_id"] == semi["player_1_id"]
 
     updated_final = client.get(f"/match/{final['match_id']}", headers={"Authorization": f"Bearer {auth_token}"}).json()
@@ -962,8 +959,7 @@ def test_swiss_rounds_get_the_events_ruleset(client, auth_token):
     event_id = _tournament(client, auth_token, ruleset="urban")["event_id"]
     first_round = client.post(f"/event/{event_id}/swiss/generate", headers=auth_headers(auth_token)).json()
     for match in first_round:
-        _submit_round_throws(client, auth_token, match, 1, 5, 1)
-        client.post(f"/match/{match['match_id']}/finish", headers=auth_headers(auth_token))
+        play(client, auth_token, match, match["player_1_id"], [(5, 1)])
     both_rounds = client.post(f"/event/{event_id}/swiss/next-round", headers=auth_headers(auth_token)).json()
     assert {m["swiss_round"] for m in both_rounds} == {1, 2}
     assert _rulesets(both_rounds) == {"urban"}

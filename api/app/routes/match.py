@@ -11,7 +11,7 @@ from app.services import cascade
 from app.services.access import owned_event
 from app.services.event_stages import get_open_event
 from app.services.match_guards import get_match_or_404, require_lock_holder
-from app.services.match_results import decide_match_winner, update_match_winner
+from app.services.match_results import decide_match_winner, require_decided, update_match_winner
 
 logger = get_logger(__name__)
 
@@ -80,6 +80,7 @@ async def finish_match(
     if existing.is_finished:
         raise HTTPException(status_code=423, detail="Match is already finished")
 
+    await require_decided(mongo_client, existing)
     winner = await decide_match_winner(mongo_client, existing)
     if existing.match_type == "bracket" and winner is None:
         raise HTTPException(status_code=409, detail="Match is tied — adjust scoring before finishing")

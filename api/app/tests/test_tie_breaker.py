@@ -2,7 +2,7 @@
 as a Round, and the API refuses a Throw out of turn or out of phase."""
 import pytest
 
-from app.tests.helpers import generate, headers, play
+from app.tests.helpers import generate, headers, play, throw_round
 
 
 @pytest.fixture
@@ -15,11 +15,7 @@ def level_match(client, auth_token):
                                         "sequence": 1, "rounds_per_match": 1},
                         headers=headers(auth_token)).json()
     match_id = match["match_id"]
-    round_id = client.post("/round", json={"match_id": match_id, "player_1_id": ana, "player_2_id": ben,
-                                           "sequence": 1}, headers=headers(auth_token)).json()["round_id"]
-    for player in (ana, ben):
-        body = {"player_id": player, "round_id": round_id, "match_id": match_id, "points": 5}
-        assert client.post("/throw/submit", json=body, headers=headers(auth_token)).status_code == 200
+    throw_round(client, auth_token, match, 1, [5, 0, 0, 0, 0], [5, 0, 0, 0, 0])
     return {"match_id": match_id, "ana": ana, "ben": ben, "event_id": event["event_id"]}
 
 
@@ -46,7 +42,7 @@ def test_a_tie_breaker_attempt_is_stored_on_the_match_not_as_a_round(client, aut
     assert [r["sequence"] for r in rounds] == [1]
     throws = client.get("/throw/search", params={"match_id": level_match["match_id"]},
                         headers=headers(auth_token)).json()
-    assert len(throws) == 2
+    assert len(throws) == 10
 
 
 def throw_into_round(client, token, match, round_id, player, points, clutch=False):

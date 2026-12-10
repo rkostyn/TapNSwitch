@@ -6,7 +6,10 @@ from app.models.match import Match
 from app.models.throw import ThrowsGet
 from app.repositories.event_repository import EventRepository
 from app.repositories.match_repository import MatchRepository
+from app.repositories.round_repository import RoundRepository
 from app.repositories.throw_repository import ThrowRepository
+from app.services.errors import ConflictError
+from app.services.match_decided import why_undecided
 from app.services.tournament import compute_match_winner
 
 logger = get_logger(__name__)
@@ -22,6 +25,21 @@ async def decide_match_winner(mongo_client: MongoClient, match: Match) -> str | 
         match.player_1_id, match.player_2_id, throws, event.tiebreakers if event else True,
         tie_breaker=match.tie_breaker,
     )
+
+
+async def require_decided(mongo_client: MongoClient, match: Match) -> None:
+    """Refuse to finish ``match`` (409) until it is decided (``why_undecided``),
+    under its Event's Out of reach and Play all rounds settings."""
+    rounds = await RoundRepository(mongo_client).get_rounds_by_match(match.match_id)
+    throws = await ThrowRepository(mongo_client).get_throws_by_criteria(ThrowsGet(match_id=match.match_id))
+    event = await EventRepository(mongo_client).get_event(match.event_id) if match.event_id else None
+    reason = why_undecided(
+        match, rounds, throws,
+        out_of_reach=event.out_of_reach if event else False,
+        play_all_rounds=event.play_all_rounds if event else True,
+    )
+    if reason:
+        raise ConflictError(reason)
 
 
 async def update_match_winner(mongo_client: MongoClient, match_id: str) -> str | None:
