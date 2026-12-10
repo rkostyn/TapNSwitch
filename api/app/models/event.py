@@ -119,8 +119,11 @@ class Event(BaseModel):
     checkfront_booking_ids: list[str] = []
     checkfront_item_skus: list[str] = []
     checkfront_qty: int = 1
-    # Set when the Event's Booking is cancelled in Checkfront (Booking cancelled)
+    # Set when the Event's Booking is cancelled in Checkfront (Booking cancelled);
+    # for Bookings merged into one Event, once every one of them is cancelled
     booking_cancelled_at: Optional[datetime] = None
+    # Which of the Bookings merged into the Event are cancelled in Checkfront
+    checkfront_cancelled_booking_ids: list[str] = []
     suggested_arena_count: int = 1
     suggested_arena_ids: list[str] = []
     arena_ids: list[str] = []

@@ -75,7 +75,7 @@ As a user I want Pool Play built automatically for the Event's Players:
   - If a Player is Late, shuffle their matches to the bottom but before the completed matches.
   - Ability to go back to previously played matches and rounds within those matches to adjust scoring
   - Users have a manual button to generate final Pool Play scores to allow Staff to go back and edit, if needed
-    - Standings are always worked out live from the Matches and Throws. Generate Scores marks Pool Play as done; the standings Event Detail and the Board show, and the Bracket's seeds, follow any score edited after it.
+    - Standings are always worked out live from the Matches and Throws. Generate Scores marks Pool Play as done; the standings on Event Detail and on the Board, and the Bracket's seeds, follow any score edited after it.
   - Following the end of Pool Play, a screen should show all Players with their scores, ranked in the Event's Ruleset order (Round Robin and Swiss alike). Tie Breaker attempts count toward none of these. The standings screen and the Board show the columns of that order.
     - IATF:
       - First, match wins (2-0 above 1-1; a level match counts half; a Ghost Match counts like any other match)
@@ -127,6 +127,7 @@ Baltimore Floor (keep this simple):
   - Closing an event frees its Arenas so the next Event can use them
   - A Booking cancelled in Checkfront (by webhook or Sync) after it became an Event flags that Event as Booking cancelled. The flag shows on the Event, in the Events list and on the Lanes. The Event stays open until Staff close it; nothing closes it automatically.
     - If no Throw has been recorded in the Event yet, it is also taken off its Arenas, freeing them. Once Players have thrown, it stays on its Arenas so no Match in play disappears from a Lane.
+    - When several Bookings were merged into one Event (one session), the Event is flagged only once every one of them is cancelled; until then it carries on with the Bookings still booked.
     - A cancellation for a Booking that never became an Event is ignored.
   - The Events list shows about 5 events, then scrolls.
   - The Lanes waiting list is searchable and scrolls after 5 Bookings; the selected Booking stays in it until another is picked. Arena cards keep one size.

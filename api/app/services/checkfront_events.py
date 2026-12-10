@@ -62,8 +62,9 @@ async def _imported_event(repo: EventRepository, booking: CheckfrontBooking, own
 async def cancel_checkfront_booking(
     repo: EventRepository, booking: CheckfrontBooking, owner: str | None = None
 ) -> Event | None:
-    """Flag the Event of a Booking cancelled in Checkfront. While no Throw is
-    in it, it is also taken off its Arenas. It stays open until Staff close it.
+    """Flag the Event of a Booking cancelled in Checkfront, once every Booking
+    merged into it (session group mode) is cancelled. While no Throw is in it,
+    it is also taken off its Arenas then. It stays open until Staff close it.
     A Booking that never became an Event: None."""
     event = await _imported_event(repo, booking, owner)
     if event is None:
@@ -72,6 +73,14 @@ async def cancel_checkfront_booking(
     if event.is_finished:
         return event
     fields: dict = {}
+    cancelled = list(event.checkfront_cancelled_booking_ids)
+    if booking.booking_id not in cancelled:
+        cancelled.append(booking.booking_id)
+        fields["checkfront_cancelled_booking_ids"] = cancelled
+    merged = set(event.checkfront_booking_ids or [event.checkfront_booking_id])
+    if not merged <= set(cancelled):
+        logger.info("Checkfront booking %s cancelled; event %s keeps other bookings", booking.code, event.event_id)
+        return await repo.update_event_fields(event.event_id, fields) if fields else event
     if event.booking_cancelled_at is None:
         fields["booking_cancelled_at"] = datetime.now(UTC)
     if event.arena_ids and not await ThrowRepository(repo.mongo_client).event_has_throws(event.event_id):
