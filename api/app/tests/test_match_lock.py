@@ -1,5 +1,7 @@
 """Every route that changes a Match, its Rounds or its Throws is refused (423)
-for a Client while another Client holds the Match's Lock."""
+for a Client while another Client holds the Match's Lock. The refusal names
+the holder (``detail.locked_by``), so a Client can tell it lost the Match
+from any other 423."""
 from app.tests.helpers import as_client, decide, finished_match, lock, new_match, new_round, new_throw
 
 
@@ -11,6 +13,7 @@ def test_throw_delete_is_refused_for_a_client_without_the_lock(client, auth_toke
 
     refused = client.delete(f"/throw/{throw_id}", headers=as_client(auth_token, "ipad-two"))
     assert refused.status_code == 423
+    assert refused.json()["detail"]["locked_by"] == "ipad-one"
     allowed = client.delete(f"/throw/{throw_id}", headers=as_client(auth_token, "ipad-one"))
     assert allowed.status_code == 204
 
@@ -156,5 +159,6 @@ def test_a_stale_save_from_a_client_that_lost_the_match_never_lands(client, auth
     stale = client.put(f"/throw/{throw['throw_id']}", json={"points": 0}, headers=as_client(auth_token, "ipad-one"))
 
     assert stale.status_code == 423
+    assert stale.json()["detail"]["locked_by"] is None
     stored = client.get(f"/throw/{throw['throw_id']}", headers=as_client(auth_token, "ipad-two")).json()
     assert stored["points"] == throw["points"]
