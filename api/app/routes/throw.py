@@ -1,15 +1,21 @@
+import uuid
+from datetime import UTC, datetime
+
 from fastapi import APIRouter, Body, Depends, Header, HTTPException
 
 from app.db.mongo import MongoClient
 from app.dependencies import get_current_user, get_mongo_client, rate_limit
 from app.logger import get_logger
 from app.models.throw import Throw, ThrowGet, ThrowsGet, ThrowSubmit
+from app.models.tie_breaker import TieBreakerThrow
 from app.repositories.match_repository import MatchRepository
 from app.repositories.throw_repository import ThrowRepository
 from app.routes.guards import held_throw_guard, throw_guard
 from app.services.access import owned_event, owned_match, owned_round
-from app.services.match_guards import load_scorable_match, require_valid_throw
+from app.services.errors import ConflictError
+from app.services.match_guards import load_scorable_match
 from app.services.match_results import update_match_winner
+from app.services.throw_checks import TieBreakerPlace, check_throw
 
 logger = get_logger(__name__)
 
@@ -33,18 +39,39 @@ async def submit_throw(
     # Finished matches stay editable so coaches can correct scoring afterwards;
     # only a finished event freezes them for good.
     match = await load_scorable_match(mongo_client, body.match_id, holder, allow_finished=True)
-    require_valid_throw(match.ruleset, body)
+    place = await check_throw(mongo_client, match, body)
     body.throw_id = None
     body.timestamp = None
-    r = ThrowRepository(mongo_client)
-    success = await r.submit_throw(body)
-    if not success:
-        logger.error("Throw submission failed for player: %s", body.player_id)
-        raise HTTPException(status_code=500, detail="Failed to submit throw")
-    logger.info("Throw submitted with ID: %s", success['throw_id'])
+    if place is not None:
+        throw_id = await _add_tie_breaker_throw(mongo_client, body, place)
+    else:
+        r = ThrowRepository(mongo_client)
+        success = await r.submit_throw(body)
+        if not success:
+            logger.error("Throw submission failed for player: %s", body.player_id)
+            raise HTTPException(status_code=500, detail="Failed to submit throw")
+        throw_id = success["throw_id"]
+    logger.info("Throw submitted with ID: %s", throw_id)
     if match.is_finished:
-        await update_match_winner(mongo_client, match)
-    return {"throw_id": success['throw_id']}
+        await update_match_winner(mongo_client, match.match_id)
+    return {"throw_id": throw_id}
+
+
+async def _add_tie_breaker_throw(mongo_client: MongoClient, body: ThrowSubmit, place: TieBreakerPlace) -> str:
+    throw = TieBreakerThrow(
+        throw_id=str(uuid.uuid4()),
+        timestamp=datetime.now(UTC),
+        player_id=body.player_id,
+        points=body.points,
+        clutch_called=bool(body.clutch_called),
+        is_drop=bool(body.is_drop),
+    )
+    added = await MatchRepository(mongo_client).add_tie_breaker_throw(
+        body.match_id, place.index, throw, phase=place.phase, opens=place.opens,
+    )
+    if not added:
+        raise ConflictError("The Tie Breaker changed while this Throw was sent; reload the Match")
+    return throw.throw_id
 
 
 @router.get("/search", response_model=list[Throw], dependencies=[Depends(rate_limit(60))])
@@ -95,4 +122,4 @@ async def delete_throw(
     match_repo = MatchRepository(mongo_client)
     match = await match_repo.get_match(existing.match_id)
     if match and match.is_finished:
-        await update_match_winner(mongo_client, match)
+        await update_match_winner(mongo_client, match.match_id)

@@ -1,14 +1,18 @@
 from datetime import datetime
 from typing import Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 
 class ThrowSubmit(BaseModel):
+    """A Throw in a Round (``round_id``) or in a Tie Breaker attempt
+    (``tie_breaker_attempt``, counted from 1): exactly one of the two."""
+
     throw_id: Optional[str] = None
     timestamp: Optional[datetime] = None
     player_id: str = Field(min_length=1, max_length=64)
-    round_id: str = Field(min_length=1, max_length=64)
+    round_id: Optional[str] = Field(default=None, min_length=1, max_length=64)
+    tie_breaker_attempt: Optional[int] = Field(default=None, ge=1, le=1000)
     match_id: str = Field(min_length=1, max_length=64)
     event_id: Optional[str] = Field(default=None, max_length=64)
     venue_id: Optional[str] = Field(default=None, max_length=128)
@@ -16,6 +20,12 @@ class ThrowSubmit(BaseModel):
     clutch_called: Optional[bool] = False
     is_premier: Optional[bool] = False
     is_drop: Optional[bool] = False
+
+    @model_validator(mode="after")
+    def _in_a_round_or_the_tie_breaker(self):
+        if (self.round_id is None) == (self.tie_breaker_attempt is None):
+            raise ValueError("A Throw needs a round_id or a tie_breaker_attempt, not both")
+        return self
 
 
 # Get a single throw
