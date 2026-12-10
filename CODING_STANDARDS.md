@@ -12,9 +12,11 @@ Standings are computed only by `live_standings` in `api/app/services/event_stage
 
 ## Tests
 
-- API tests go through the HTTP routes. Shared setup steps (auth headers, generating Pool Play, playing a match) live in `api/app/tests/helpers.py`. A new test file reuses them instead of defining its own copies.
+- API tests go through the HTTP routes. Shared setup steps (auth headers, generating Pool Play, playing a match, Clients and the Lock, venue accounts) live in `api/app/tests/helpers.py`. A new test file reuses them instead of defining its own copies or importing another test file's.
+  - Exception: what a route can't reach, such as a unique index or two writes racing, is tested at the repository or service, against a real MongoDB (`pytest.mark.mongo` and the `real_mongo` fixture), and so are startup steps in `app/bootstrap`. Keep such a test to what the routes can't show.
 - Ids such as the Ghost's come from their constant (`GHOST_PLAYER_ID`), not a repeated string literal.
-- Frontend rule tests go through the pure rules module (`app/src/scoring/rules.ts`). There is no Vue component test setup.
+- Frontend rule tests go through the pure rules module (`app/src/scoring/rules.ts`), in node.
+- Components and composables are tested mounted, in jsdom (specs under `app/src/components/__tests__` and `app/src/composables/__tests__`, with `@vue/test-utils`), driven the way Staff use them, such as tapping pad buttons (`scoreBoardHarness.ts`). They run against the fake server `app/src/__tests__/fakeScoringApi.ts`, never by mocking the composable under test.
 
 ## Naming pure rules and their wrappers
 
