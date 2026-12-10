@@ -213,13 +213,40 @@ def test_submit_throw_player_id_too_long(client, auth_token):
     assert response.status_code == 422
 
 
-def test_submit_throw_ignores_client_throw_id(client, auth_token):
+def test_submit_throw_keeps_the_client_minted_throw_id(client, auth_token):
     _, match_id = make_match(client, auth_token)
     round_id = make_round(client, auth_token, match_id)
-    payload = {**make_throw_payload(match_id, round_id), "throw_id": "client-chosen-id"}
+    payload = {**make_throw_payload(match_id, round_id), "throw_id": "client-minted-id"}
     response = client.post("/throw/submit", json=payload, headers=auth_headers(auth_token))
     assert response.status_code == 200
-    assert response.json()["throw_id"] != "client-chosen-id"
+    assert response.json()["throw_id"] == "client-minted-id"
+
+
+def test_a_retried_submit_stores_one_throw(client, auth_token):
+    _, match_id = make_match(client, auth_token)
+    round_id = make_round(client, auth_token, match_id)
+    payload = {**make_throw_payload(match_id, round_id), "throw_id": "retried-id"}
+    first = client.post("/throw/submit", json=payload, headers=auth_headers(auth_token))
+    second = client.post("/throw/submit", json=payload, headers=auth_headers(auth_token))
+    assert first.json() == second.json() == {"throw_id": "retried-id"}
+    throws = client.get(f"/throw/search?match_id={match_id}", headers=auth_headers(auth_token)).json()
+    assert [t["throw_id"] for t in throws] == ["retried-id"]
+
+
+def test_a_throw_id_already_used_in_another_match_is_refused(client, auth_token):
+    _, match_a = make_match(client, auth_token)
+    _, match_b = make_match(client, auth_token)
+    payload_a = {**make_throw_payload(match_a, make_round(client, auth_token, match_a)), "throw_id": "shared-id"}
+    payload_b = {**make_throw_payload(match_b, make_round(client, auth_token, match_b)), "throw_id": "shared-id"}
+    assert client.post("/throw/submit", json=payload_a, headers=auth_headers(auth_token)).status_code == 200
+    assert client.post("/throw/submit", json=payload_b, headers=auth_headers(auth_token)).status_code == 409
+
+
+def test_submit_throw_without_a_throw_id_gets_one(client, auth_token):
+    _, match_id = make_match(client, auth_token)
+    round_id = make_round(client, auth_token, match_id)
+    response = client.post("/throw/submit", json=make_throw_payload(match_id, round_id), headers=auth_headers(auth_token))
+    assert response.json()["throw_id"]
 
 
 def test_submit_throw_ignores_client_timestamp(client, auth_token):
@@ -340,3 +367,90 @@ def test_iatf_rejects_a_drop_that_scores(client, auth_token):
     response = submit_points(client, auth_token, match_id, round_id, 1, drop=True)
     assert response.status_code == 422
     assert "Drop" in response.json()["detail"]
+
+
+# ---------------------------------------------------------------------------
+# Editing a Throw: PUT /throw/{throw_id} replaces its score in one write
+# ---------------------------------------------------------------------------
+
+def edit_points(client, auth_token, throw_id, points, clutch=False, drop=False):
+    return client.put(
+        f"/throw/{throw_id}",
+        json={"points": points, "clutch_called": clutch, "is_drop": drop},
+        headers=auth_headers(auth_token),
+    )
+
+
+def match_throws(client, auth_token, match_id):
+    return client.get(f"/throw/search?match_id={match_id}", headers=auth_headers(auth_token)).json()
+
+
+def test_an_edit_replaces_the_score_and_keeps_the_throw(client, auth_token):
+    match_id, round_id = make_casual_match(client, auth_token, "iatf")
+    original = submit_points(client, auth_token, match_id, round_id, 3).json()["throw_id"]
+
+    response = edit_points(client, auth_token, original, 5)
+
+    assert response.status_code == 200
+    assert response.json()["throw_id"] == original
+    [stored] = match_throws(client, auth_token, match_id)
+    assert (stored["throw_id"], stored["points"], stored["round_id"]) == (original, 5, round_id)
+
+
+def test_an_edit_can_call_a_clutch(client, auth_token):
+    match_id, round_id = make_casual_match(client, auth_token, "iatf")
+    throw_id = submit_points(client, auth_token, match_id, round_id, 1).json()["throw_id"]
+
+    assert edit_points(client, auth_token, throw_id, 7, clutch=True).status_code == 200
+    [stored] = match_throws(client, auth_token, match_id)
+    assert (stored["points"], stored["clutch_called"]) == (7, True)
+
+
+def test_an_edit_keeps_the_throws_place_in_the_match(client, auth_token):
+    match_id, round_id = make_casual_match(client, auth_token, "iatf")
+    first = submit_points(client, auth_token, match_id, round_id, 1).json()["throw_id"]
+    before = client.get(f"/throw/{first}", headers=auth_headers(auth_token)).json()["timestamp"]
+    submit_points(client, auth_token, match_id, round_id, 3)
+
+    edit_points(client, auth_token, first, 5)
+
+    assert client.get(f"/throw/{first}", headers=auth_headers(auth_token)).json()["timestamp"] == before
+
+
+def test_an_edit_is_checked_against_the_ruleset_like_a_submit(client, auth_token):
+    match_id, round_id = make_casual_match(client, auth_token, "iatf")
+    throw_id = submit_points(client, auth_token, match_id, round_id, 3).json()["throw_id"]
+
+    assert edit_points(client, auth_token, throw_id, 4).status_code == 422
+    assert edit_points(client, auth_token, throw_id, 7).status_code == 422
+    assert match_throws(client, auth_token, match_id)[0]["points"] == 3
+
+
+def test_editing_an_unknown_throw_is_not_found(client, auth_token):
+    assert edit_points(client, auth_token, "no-such-throw", 3).status_code == 404
+
+
+def test_an_edit_after_finish_recomputes_the_winner(client, auth_token):
+    match_id, round_id = make_casual_match(client, auth_token, "iatf")
+
+    def throw(player, points):
+        payload = {**make_throw_payload(match_id, round_id), "player_id": player, "points": points}
+        return client.post("/throw/submit", json=payload, headers=auth_headers(auth_token)).json()["throw_id"]
+
+    first = throw("player_1", 5)
+    throw("player_2", 3)
+    client.post(f"/match/{match_id}/finish", headers=auth_headers(auth_token))
+    assert client.get(f"/match/{match_id}", headers=auth_headers(auth_token)).json()["winner_id"] == "player_1"
+
+    edit_points(client, auth_token, first, 1)
+
+    assert client.get(f"/match/{match_id}", headers=auth_headers(auth_token)).json()["winner_id"] == "player_2"
+
+
+def test_an_edit_in_a_finished_event_is_refused(client, auth_token):
+    event_id, match_id = make_match(client, auth_token)
+    round_id = make_round(client, auth_token, match_id)
+    throw_id = client.post("/throw/submit", json=make_throw_payload(match_id, round_id), headers=auth_headers(auth_token)).json()["throw_id"]
+    client.post(f"/event/{event_id}/finish", headers=auth_headers(auth_token))
+
+    assert edit_points(client, auth_token, throw_id, 3).status_code == 423

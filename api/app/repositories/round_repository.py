@@ -2,10 +2,12 @@ import uuid
 from datetime import UTC, datetime
 
 from pymongo import ReturnDocument
+from pymongo.errors import DuplicateKeyError
 
 from app.db.mongo import DB_NAME, MongoClient
 from app.logger import get_logger
 from app.models.round import Round, RoundCreate
+from app.services.errors import ConflictError
 
 logger = get_logger(__name__)
 
@@ -18,10 +20,16 @@ class RoundRepository:
         return await self.mongo_client.get_collection(DB_NAME, "rounds")
 
     async def create_round(self, round_create: RoundCreate) -> Round:
+        """Create a Round under its client-minted ``round_id`` (one is minted if
+        absent), or return the Round already stored for that ``round_id`` or
+        for the same Match and sequence, so a retried create makes no twin. A
+        ``round_id`` stored for another Match is refused (409)."""
         collection = await self._collection()
-        round_id = str(uuid.uuid4())
+        existing = await self._existing(collection, round_create)
+        if existing:
+            return existing
         doc = {
-            "round_id": round_id,
+            "round_id": round_create.round_id or str(uuid.uuid4()),
             "match_id": round_create.match_id,
             "player_1_id": round_create.player_1_id,
             "player_2_id": round_create.player_2_id,
@@ -31,9 +39,29 @@ class RoundRepository:
             "locked_by": None,
             "locked_at": None,
         }
-        await collection.insert_one(doc)
-        logger.info("Round created: %s (match=%s seq=%d)", round_id, round_create.match_id, round_create.sequence)
+        try:
+            await collection.insert_one(doc)
+        except DuplicateKeyError:
+            # The same Round was created twice at once: a unique index let one in
+            existing = await self._existing(collection, round_create)
+            if existing is None:
+                raise
+            return existing
+        logger.info("Round created: %s (match=%s seq=%d)", doc["round_id"], round_create.match_id, round_create.sequence)
         return Round(**doc)
+
+    async def _existing(self, collection, round_create: RoundCreate) -> Round | None:
+        if round_create.round_id:
+            doc = await collection.find_one({"round_id": round_create.round_id}, {"_id": 0})
+            if doc:
+                if doc["match_id"] != round_create.match_id:
+                    raise ConflictError("Round id is already used by another Match")
+                return Round(**doc)
+        doc = await collection.find_one({"match_id": round_create.match_id, "sequence": round_create.sequence}, {"_id": 0})
+        if doc:
+            logger.info("Round already stored: %s (match=%s seq=%d)", doc["round_id"], doc["match_id"], doc["sequence"])
+            return Round(**doc)
+        return None
 
     async def get_round(self, round_id: str) -> Round | None:
         collection = await self._collection()

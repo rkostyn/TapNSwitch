@@ -485,8 +485,13 @@ export async function updateMatchRounds(matchId: string, roundsPerMatch: number)
 
 // --- Rounds & throws --------------------------------------------------------
 
-export async function startRound(matchId: string, player1Id: string, player2Id: string, sequence: number): Promise<ApiRound> {
+/**
+ * Create a Round, or get the one already stored for `roundId` or for this
+ * Match and sequence: a retry with the same client-minted `roundId` makes no twin.
+ */
+export async function startRound(matchId: string, player1Id: string, player2Id: string, sequence: number, roundId?: string): Promise<ApiRound> {
   const { data } = await http.post('/round', {
+    ...(roundId ? { round_id: roundId } : {}),
     match_id: matchId,
     player_1_id: player1Id,
     player_2_id: player2Id,
@@ -500,7 +505,9 @@ export async function getRoundsByMatch(matchId: string): Promise<ApiRound[]> {
   return data
 }
 
+/** Save a Throw. A retry with the same client-minted `throwId` stores it once. */
 export async function submitThrow(input: {
+  throwId?: string
   playerId: string
   roundId: string
   matchId: string
@@ -510,6 +517,7 @@ export async function submitThrow(input: {
   clutchCalled?: boolean
 }): Promise<string> {
   const { data } = await http.post('/throw/submit', {
+    ...(input.throwId ? { throw_id: input.throwId } : {}),
     player_id: input.playerId,
     round_id: input.roundId,
     match_id: input.matchId,
@@ -540,6 +548,16 @@ export async function getThrows(criteria: { matchId?: string; roundId?: string; 
       round_id: criteria.roundId,
       event_id: criteria.eventId,
     },
+  })
+  return data
+}
+
+/** Replace a saved Throw's score in one write; it keeps its id and place. */
+export async function editThrow(throwId: string, edit: { points: number; isDrop?: boolean; clutchCalled?: boolean }): Promise<ApiThrow> {
+  const { data } = await http.put(`/throw/${throwId}`, {
+    points: edit.points,
+    is_drop: edit.isDrop ?? false,
+    clutch_called: edit.clutchCalled ?? false,
   })
   return data
 }
