@@ -215,4 +215,108 @@ describe('ScoreBoard on venue Wi-Fi', () => {
     expect(board.text()).not.toContain('Could not load this Match')
     expect(roundTotals(board, 'Ana')[0]).toBe('5')
   })
+
+  it('refuses for good, without retrying, a save into a Match finished elsewhere', async () => {
+    const board = await mountScoreBoard()
+    fakeScoringApi.refuseNext('submitThrow', 423, 'Match is finished')
+
+    await tap(board, 'Ana', 'Score 5')
+    await retry()
+
+    expect(fakeScoringApi.endpoints.submitThrow).toHaveBeenCalledTimes(1)
+    expect(board.text()).toContain('Match is finished')
+    expect(unsavedMarks(board)).toHaveLength(0)
+  })
+})
+
+describe('ScoreBoard after another device takes the Match over', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    fakeScoringApi.reset()
+    localStorage.clear()
+    throwOutbox.reload()
+  })
+  afterEach(() => {
+    unmountScoreBoards()
+    vi.useRealTimers()
+  })
+
+  const unsavedMarks = (board: Awaited<ReturnType<typeof mountScoreBoard>>) => board.findAll('[aria-label="Unsaved"]')
+
+  /** A board whose first save the server refused: another device holds the Match. */
+  async function boardTakenOver() {
+    const board = await mountScoreBoard()
+    fakeScoringApi.refuseNextAsNotHolder('submitThrow', 'ipad-two')
+    await tap(board, 'Ana', 'Score 5')
+    await tap(board, 'Ben', 'Score 3')
+    return board
+  }
+
+  it('holds this device’s scores and says another device has the Match, without retrying them', async () => {
+    const board = await boardTakenOver()
+    await vi.advanceTimersByTimeAsync(60_000)
+    await flushPromises()
+
+    expect(board.text()).toContain('Another device has this Match')
+    expect(unsavedMarks(board)).toHaveLength(2)
+    expect(fakeScoringApi.endpoints.submitThrow).toHaveBeenCalledTimes(1)
+    expect(fakeScoringApi.throws).toEqual([])
+  })
+
+  it('keeps holding them after a reload, so they never land late', async () => {
+    await boardTakenOver()
+
+    throwOutbox.reload()
+    throwOutbox.resume()
+    await vi.advanceTimersByTimeAsync(60_000)
+    await flushPromises()
+
+    expect(fakeScoringApi.endpoints.submitThrow).toHaveBeenCalledTimes(1)
+    expect(fakeScoringApi.throws).toEqual([])
+  })
+
+  it('drops the held scores with a message once the Match is opened on this device again', async () => {
+    await boardTakenOver()
+    unmountScoreBoards()
+
+    const reopened = await mountScoreBoard()
+
+    expect(reopened.text()).toContain('2 scores from this device were not saved')
+    expect(unsavedMarks(reopened)).toHaveLength(0)
+    expect(throwOutbox.pending('match-1')).toEqual([])
+    expect(fakeScoringApi.throws).toEqual([])
+  })
+})
+
+describe('ScoreBoard leaving a finished Match after editing it', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    fakeScoringApi.reset()
+    localStorage.clear()
+    throwOutbox.reload()
+  })
+  afterEach(() => {
+    unmountScoreBoards()
+    vi.useRealTimers()
+  })
+
+  it('holds Done Editing, which lets the Match go, until every score is saved', async () => {
+    const round = fakeScoringApi.seedRound('match-1', 1)
+    for (const player of ['p1', 'p2']) {
+      for (let i = 0; i < 5; i++) {
+        fakeScoringApi.seedThrow({ player_id: player, round_id: round.round_id, match_id: 'match-1', points: 1 })
+      }
+    }
+    const board = await mountScoreBoard({ totalRounds: 1, matchContext: eventMatch({ isFinished: true }) })
+    fakeScoringApi.failNext('editThrow')
+
+    await board.findAll('.score-btn')[0]!.trigger('click')
+    await tap(board, 'Ana', 'Score 5')
+
+    expect(board.find('.new-game-btn').attributes('disabled')).toBeDefined()
+    await vi.advanceTimersByTimeAsync(RETRY_FIRST_MS * 2)
+    await flushPromises()
+    expect(board.find('.new-game-btn').attributes('disabled')).toBeUndefined()
+    expect(board.find('.new-game-btn').text()).toContain('Done Editing')
+  })
 })

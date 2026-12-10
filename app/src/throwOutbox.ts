@@ -8,12 +8,18 @@
 // can't be finished while it has any. A save the server refuses is dropped,
 // with the server's reason as the Match's problem, and counted (`refusals`)
 // so the scoring screen can show what the server has instead.
+//
+// A save refused because another Client holds the Match's Lock is not retried:
+// the Match's saves are held (across a reload too), so none lands late, after
+// that Client has let the Match go. They are dropped, with a message, once the
+// Match is opened on this Client again (`forfeit`).
 
 import { shallowRef } from 'vue'
 import {
   apiErrorMessage,
   deleteThrow,
   editThrow,
+  errorDetail,
   errorStatus,
   startRound,
   submitThrow,
@@ -22,13 +28,26 @@ import {
 } from './api'
 
 const STORAGE_KEY = 'tapnswitch.outbox'
+// Matches whose saves are held: another Client holds the Match's Lock
+const HELD_KEY = 'tapnswitch.outbox.held'
 /** Wait before the first retry; each later retry waits twice as long, up to RETRY_MAX_MS. */
 export const RETRY_FIRST_MS = 1000
 const RETRY_MAX_MS = 30_000
 // Answers a retry can't change: the server refused this save for good
-const REFUSED = new Set([400, 404, 409, 422])
+const REFUSED = new Set([400, 404, 409, 422, 423])
 const RETRYING = 'Scores not saved yet. Retrying…'
 const REFUSED_MESSAGE = 'The server refused a score, so it was not saved.'
+const HELD_MESSAGE = 'Another device has this Match, so the scores marked unsaved here can’t be saved.'
+
+function forfeitMessage(count: number): string {
+  return `${count} ${count === 1 ? 'score' : 'scores'} from this device were not saved: another device had this Match.`
+}
+
+/** A 423 for not holding the Match's Lock: it names the holder, unlike one for a finished Match or Event. */
+function isNotHolder(e: unknown): boolean {
+  const detail = errorDetail(e)
+  return errorStatus(e) === 423 && !!detail && typeof detail === 'object' && 'locked_by' in detail
+}
 
 interface Score {
   points: number
@@ -36,22 +55,51 @@ interface Score {
   drop: boolean
 }
 
+/** A new Throw by `playerId`. */
+interface NewThrow extends Score {
+  matchId: string
+  throwId: string
+  playerId: string
+  eventId: string | null
+}
+
 export type OutboxEntry =
-  | ({
-      // A Throw in Round `roundSeq`, or with `tieBreakerAttempt` (from 1) in that Tie Breaker attempt
-      kind: 'submit'; matchId: string; throwId: string; roundSeq: number; tieBreakerAttempt?: number
-      player1Id: string; player2Id: string; playerId: string; eventId: string | null
-    } & Score)
+  // A Throw in Round `roundSeq`, which the outbox creates if the server doesn't have it yet
+  | ({ kind: 'submit'; roundSeq: number; player1Id: string; player2Id: string } & NewThrow)
+  // A Throw in Tie Breaker attempt `tieBreakerAttempt` (from 1)
+  | ({ kind: 'tieBreakerSubmit'; tieBreakerAttempt: number } & NewThrow)
   | ({ kind: 'edit'; matchId: string; throwId: string } & Score)
   | { kind: 'delete'; matchId: string; throwId: string }
 
-function readStorage(): OutboxEntry[] {
+// Before Tie Breaker saves had their own kind, they were submits with
+// `tieBreakerAttempt` (and `roundSeq` 0); entries persisted then still send
+function upgrade(entry: OutboxEntry): OutboxEntry {
+  const old = entry as OutboxEntry & { tieBreakerAttempt?: number }
+  if (old.kind !== 'submit' || !old.tieBreakerAttempt) return entry
+  const { matchId, throwId, playerId, eventId, points, clutch, drop, tieBreakerAttempt } = old
+  return { kind: 'tieBreakerSubmit', matchId, throwId, playerId, eventId, points, clutch, drop, tieBreakerAttempt }
+}
+
+function readList<T>(key: string): T[] {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY)
+    const raw = localStorage.getItem(key)
     const parsed: unknown = raw ? JSON.parse(raw) : []
     return Array.isArray(parsed) ? parsed : []
   } catch {
     return []
+  }
+}
+
+function readStorage(): OutboxEntry[] {
+  return readList<OutboxEntry>(STORAGE_KEY).map(upgrade)
+}
+
+function writeHeld(held: Set<string>) {
+  try {
+    if (held.size) localStorage.setItem(HELD_KEY, JSON.stringify([...held]))
+    else localStorage.removeItem(HELD_KEY)
+  } catch {
+    // As for the outbox: held in memory until a reload
   }
 }
 
@@ -70,6 +118,8 @@ export function createThrowOutbox() {
   const problems = shallowRef<Record<string, string>>({})
   // Per Match: how many of its saves the server has refused
   const refused = shallowRef<Record<string, number>>({})
+  // Matches whose saves are held, kept across a reload so none is sent late
+  let held = new Set(readList<string>(HELD_KEY))
   const running = new Set<string>()
   const timers = new Map<string, ReturnType<typeof setTimeout>>()
   const attempts = new Map<string, number>()
@@ -148,7 +198,7 @@ export function createThrowOutbox() {
   }
 
   async function send(entry: OutboxEntry) {
-    if (entry.kind === 'submit' && entry.tieBreakerAttempt) {
+    if (entry.kind === 'tieBreakerSubmit') {
       await submitThrow({
         throwId: entry.throwId, playerId: entry.playerId, tieBreakerAttempt: entry.tieBreakerAttempt,
         matchId: entry.matchId, eventId: entry.eventId, points: entry.points, isDrop: entry.drop, clutchCalled: entry.clutch,
@@ -169,6 +219,10 @@ export function createThrowOutbox() {
   // Send a Match's saves in order, one at a time, until none are left or one fails
   async function drain(matchId: string) {
     if (running.has(matchId)) return
+    if (held.has(matchId)) {
+      setProblem(matchId, HELD_MESSAGE)
+      return
+    }
     running.add(matchId)
     const gen = generation
     try {
@@ -180,6 +234,13 @@ export function createThrowOutbox() {
         } catch (e) {
           if (gen !== generation) return
           const status = errorStatus(e)
+          if (isNotHolder(e)) {
+            console.warn(`Another Client holds match ${matchId}; holding its saves`, e)
+            held = new Set(held).add(matchId)
+            writeHeld(held)
+            setProblem(matchId, HELD_MESSAGE)
+            return
+          }
           if (status !== undefined && REFUSED.has(status)) {
             // A delete of a Throw already gone is done; anything else is lost
             console.error(`The server refused a ${next.kind} of Throw ${next.throwId}`, e)
@@ -233,7 +294,7 @@ export function createThrowOutbox() {
     const roundIds = { ...roundIdBySeq }
     let shown = [...throws]
     pending(matchId).forEach((e, i) => {
-      if (e.kind === 'submit' && e.tieBreakerAttempt) {
+      if (e.kind === 'tieBreakerSubmit') {
         return // see overlayTieBreaker
       } else if (e.kind === 'submit') {
         // A submit whose answer was lost is already on the server
@@ -262,7 +323,7 @@ export function createThrowOutbox() {
   function overlayTieBreaker(matchId: string, attempts: ApiTieBreakerAttempt[]): ApiTieBreakerAttempt[] {
     const shown = attempts.map(a => ({ ...a, throws: [...a.throws] }))
     for (const e of pending(matchId)) {
-      if (e.kind !== 'submit' || !e.tieBreakerAttempt) continue
+      if (e.kind !== 'tieBreakerSubmit') continue
       // A submit whose answer was lost is already on the server
       if (shown.some(a => a.throws.some(t => t.throw_id === e.throwId))) continue
       const index = e.tieBreakerAttempt - 1
@@ -274,6 +335,22 @@ export function createThrowOutbox() {
       })
     }
     return shown
+  }
+
+  /**
+   * The Match is open on this Client again, so it holds the Lock: drop the
+   * saves held since another Client took the Match, with a message. Sending
+   * them now could undo what was scored there.
+   */
+  function forfeit(matchId: string) {
+    if (!held.has(matchId)) return
+    const dropped = pending(matchId).length
+    held = new Set(held)
+    held.delete(matchId)
+    writeHeld(held)
+    setEntries(entries.value.filter(e => e.matchId !== matchId))
+    setProblem(matchId, dropped ? forfeitMessage(dropped) : null)
+    if (dropped) refused.value = { ...refused.value, [matchId]: refusals(matchId) + 1 }
   }
 
   /** Start over from what localStorage holds, as a page reload does. */
@@ -288,10 +365,14 @@ export function createThrowOutbox() {
     creating.clear()
     problems.value = {}
     refused.value = {}
+    held = new Set(readList<string>(HELD_KEY))
     entries.value = readStorage()
   }
 
-  return { enqueue, pending, isUnsaved, problem, refusals, roundFor, rememberRounds, resume, overlay, overlayTieBreaker, reload }
+  return {
+    enqueue, pending, isUnsaved, problem, refusals, roundFor, rememberRounds, resume, overlay, overlayTieBreaker, forfeit,
+    reload,
+  }
 }
 
 /** The outbox this Client uses. */

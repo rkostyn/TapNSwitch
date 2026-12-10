@@ -44,4 +44,31 @@ describe('useMatchSync', () => {
     expect(fakeScoringApi.rounds).toHaveLength(1)
     expect(fakeScoringApi.throws).toHaveLength(1)
   })
+
+  it('saves Tie Breaker Throws into their attempt, never as a Round', async () => {
+    const sync = useMatchSync(() => ctx)
+    sync.matchId.value = ctx.matchId
+
+    sync.saveTiebreakThrow({ value: 5 }, 1, 1)
+    sync.saveTiebreakThrow({ value: 3 }, 2, 1)
+    await flushPromises()
+
+    expect(fakeScoringApi.rounds).toEqual([])
+    expect(fakeScoringApi.tieBreaker(ctx.matchId)[0]!.throws.map(t => t.points)).toEqual([5, 3])
+  })
+
+  it('still delivers a Tie Breaker Throw left waiting by an older version of the app', async () => {
+    // Before Tie Breaker saves had their own kind they were submits with roundSeq 0
+    localStorage.setItem('tapnswitch.outbox', JSON.stringify([{
+      kind: 'submit', matchId: ctx.matchId, throwId: 'old-tb', roundSeq: 0, tieBreakerAttempt: 1,
+      player1Id: 'p1', player2Id: '__ghost__', playerId: 'p1', eventId: 'event-1', points: 5, clutch: false, drop: false,
+    }]))
+    throwOutbox.reload()
+
+    throwOutbox.resume()
+    await flushPromises()
+
+    expect(fakeScoringApi.rounds).toEqual([])
+    expect(fakeScoringApi.tieBreaker(ctx.matchId)[0]!.throws.map(t => t.throw_id)).toEqual(['old-tb'])
+  })
 })
