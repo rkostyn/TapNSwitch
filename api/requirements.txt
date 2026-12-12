@@ -24,7 +24,7 @@ mdurl==0.1.2
 prometheus-fastapi-instrumentator==7.1.0
 prometheus_client==0.24.1
 pycparser==2.23
-pydantic==2.12.5
+pydantic==2.14.4
 pydantic-extra-types==2.11.2
 pydantic-settings==2.14.0
 pydantic_core==2.41.5
