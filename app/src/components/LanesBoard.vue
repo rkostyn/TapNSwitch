@@ -199,7 +199,7 @@
 
         <p class="help">
           Each color is an arena, and each of its lanes can have a match going at once.
-          Sync Checkfront, pick a group, then tap a color to send them there.
+          Sync Bookings, pick an Event, then tap a color to send it there.
         </p>
 
         <p v-if="error" class="modal-error">{{ error }}</p>
@@ -278,7 +278,7 @@
                 <button class="text-btn group-link" type="button" @click.stop="openGroup(arena.group)">Open event →</button>
               </span>
               <span v-else class="arena-open">Open</span>
-              <span v-if="isSuggested(arena, selected) && !arena.group" class="suggest-tag">Checkfront hint</span>
+              <span v-if="isSuggested(arena, selected) && !arena.group" class="suggest-tag">Booking hint</span>
               <span v-else-if="arena.group && (arena.group.arena_ids?.length ?? 0) < (arena.group.suggested_arena_count ?? 1)" class="suggest-tag">
                 {{ needsLabel(arena.group) }}
               </span>

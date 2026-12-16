@@ -1,7 +1,7 @@
 <script setup lang="ts">
   import { ref, computed, onMounted, onUnmounted, nextTick, watch } from 'vue'
   import { leaveEventLocation, setAppLocation } from '../appLocation'
-  import { getEvents, createEvent, getLaneBoard, apiErrorMessage, type ApiEvent, type ArenaCard, type EventType } from '../api'
+  import { getEvents, createEvent, getLaneBoard, apiErrorMessage, bookingSourceLabel, type ApiEvent, type ArenaCard, type EventType } from '../api'
   import { startOnDefault } from '../defaultRuleset'
   import { EVENT_TYPE_OPTIONS, eventTypeOf } from '../eventType'
   import { DEFAULT_RULESET, RULESET_CHOICES, type Ruleset } from '../scoring/rules'
@@ -242,7 +242,7 @@
                   {{ event.event_name }}
                   <ArenaChips :arenaIds="event.arena_ids" />
                   <span v-if="eventTypeOf(event) === 'tournament'" class="type-badge tournament">Tournament</span>
-                  <span v-if="event.source === 'checkfront'" class="checkfront-badge">Checkfront</span>
+                  <span v-if="bookingSourceLabel(event.source, event.booking_system)" class="checkfront-badge">{{ bookingSourceLabel(event.source, event.booking_system) }}</span>
                   <span v-if="event.is_finished" class="closed-badge">Closed</span>
                 </span>
                 <span class="event-meta">

@@ -89,12 +89,14 @@ async def test_checkfront_active_defaults_to_today(client, auth_token, mongo_cli
         booking_id="today-1",
         booking_code="TODAY-001",
         session_key=None,
+        owner="test-user-id-fixed",
     )
     await repo.create_checkfront_event(
         EventCreate(event_name="Yesterday Booking", players=["Bob"], start_timestamp=yesterday_start),
         booking_id="yday-1",
         booking_code="YDAY-001",
         session_key=None,
+        owner="test-user-id-fixed",
     )
 
     response = client.get("/event/checkfront/active", headers=auth_headers(auth_token))
@@ -120,6 +122,7 @@ async def test_checkfront_active_hides_placeholder_bookings(client, auth_token, 
         booking_id="real-1",
         booking_code="ABCD-281026",
         session_key=None,
+        owner="test-user-id-fixed",
     )
     await repo.create_checkfront_event(
         EventCreate(
@@ -131,6 +134,7 @@ async def test_checkfront_active_hides_placeholder_bookings(client, auth_token, 
         booking_code="NSKZ-200626",
         session_key=None,
         item_skus=["leagueplaceholder"],
+        owner="test-user-id-fixed",
     )
 
     response = client.get("/event/checkfront/active", headers=auth_headers(auth_token))

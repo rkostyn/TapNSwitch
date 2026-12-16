@@ -13,14 +13,14 @@ This app should be written with IPad's in mind.
 In development (ENV=development), the API recreates mock events for the initial admin on every start. On IATF: Round Robin events of 3 and 10 Players, and Swiss tournaments of 5 (2 Swiss Rounds, 2-round matches) and 25 (5 Swiss Rounds, 3-round matches), both with the top 8 to the Bracket. On Urban: a Round Robin event of 4 Players ("Mock Urban Party") and a Swiss tournament of 7 (3 Swiss Rounds, 2-round matches, a Ghost Match each Swiss Round, top 4 to the Bracket: "Mock Urban Cup"). Names are random.
 
 A User is an account that signs in, not a Player (users != players).
-  - A Venue is a User on a paid plan (e.g. Baltimore, Durham). Only Venues get a Floor (Arenas, Lanes and Lane TV links) and Checkfront. (Paid plans are not built yet; today every User gets a Floor.)
+  - A Venue is a User on a paid plan (e.g. Baltimore, Durham). Only Venues get a Floor (Arenas, Lanes and Lane TV links) and a booking system. (Paid plans are not built yet; today every User gets a Floor.)
   - Users are identified by UUID, so they can be renamed. Events, Floors and Lane TV links belong to the user id.
-  - Checkfront credentials may be absent.
+  - Booking system credentials may be absent. Checkfront, TripWorks, or another system the Venue names.
   - Events are locked to their User: no other User can see or change them, their matches, rounds or throws. Only Lane TVs and Boards are public.
   - Each Venue creates and removes its own Arenas and Lanes under Settings in the app, and sets its Lane TV timeout there.
-  - Each Venue sets its own Checkfront credentials under Settings in the app (an admin can also set them in the admin panel).
+  - Each Venue sets its own booking system credentials under Settings in the app (an admin can also set them in the admin panel).
   - Each User sets a default Ruleset (IATF or Urban) in the Scoring section of Settings. It is stored on the server, so every Client signed in to that User shares it; IATF when unset. The new event form, a new Casual Match's Match Settings and Events created from Bookings start on it. Changing it never changes an existing Event or Match.
-  - The admin panel can set a User's password, venue name, admin access, disabled state, Checkfront credentials, sign them out everywhere, and list/copy/regenerate their Lane TV links.
+  - The admin panel can set a User's password, venue name, admin access, disabled state, booking system credentials, sign them out everywhere, and list/copy/regenerate their Lane TV links.
   - One User can be signed in on many Clients (iPads, phones, computers) at once; each Client has its own client_id.
 
 When a user puts in the wrong password and the API returns a 401, notify them of the password being wrong.
@@ -35,7 +35,7 @@ Any event, throw, match is only stored in mongodb for a year.
 
 As a user I want a Lane TV that shows only the match (names on the correct sides, throws, and rounds) with no Lanes / Events / bookings chrome.
   - Staff can still AirPlay the iPad, so Lanes, Events, and bookings stay behind Menu.
-  - The booking search and Sync only show in Menu for a Venue with Checkfront set up.
+  - The booking search and Sync only show in Menu for a Venue with a booking system set up.
   - A Lane TV is a deep link locked to one Lane by the Lane's UUID (`/#/tv/{lane uuid}`); it waits for the API to push the Lane's state.
   - The Lane TV has its own style, legible from 10-15 ft: the score only, no scoring buttons.
   - Both the Lane TV and the scoring screen show what is On Deck on that Lane.
@@ -107,10 +107,10 @@ As a user, by default I don't see closed events.
 Baltimore Floor (keep this simple):
   - 6 Arenas, named by color: red, green, blue, yellow, white, black
   - Each Arena has 2 Lanes, so 12 Lanes and two people can throw at the same time
-  - Checkfront Bookings become Events. Staff put an Event on one or more Arenas
+  - Bookings become Events. Staff put an Event on one or more Arenas
   - An Event created from a Booking starts on its User's default Ruleset (IATF when unset), locked once it is created
   - Booking size hints how many Arenas they need: 1–6 → 1, 7–10 → 2, 11–20 → 3
-  - If Checkfront's item name mentions a color, that Arena is suggested
+  - If a Booking's item name mentions an Arena, that Arena is suggested
   - Closing an event frees its Arenas so the next Event can use them
   - The Events list shows about 5 events, then scrolls.
   - The Lanes waiting list is searchable and scrolls after 5 Bookings; the selected Booking stays in it until another is picked. Arena cards keep one size.
@@ -146,7 +146,7 @@ Every Match is scored on a Ruleset: **IATF** (the default) or **Urban**. A Match
 
 A tournament is an Event Type, chosen when the event is created (and changeable until matches are generated). It runs in the same app as everyday play.
 
-Keep standard events as-is for everyday / Checkfront Booking play.
+Keep standard events as-is for everyday Booking play.
 Tournament events are for tournament days.
 
 As Staff I want to load a tournament bracket from AxeScores.

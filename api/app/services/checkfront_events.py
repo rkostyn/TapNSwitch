@@ -56,7 +56,11 @@ def is_placeholder_booking(booking: CheckfrontBooking) -> bool:
 
 
 async def sync_checkfront_booking(
-    repo: EventRepository, booking: CheckfrontBooking, owner: str | None = None
+    repo: EventRepository,
+    booking: CheckfrontBooking,
+    owner: str | None = None,
+    source: str = "checkfront",
+    booking_system: str | None = None,
 ) -> Event | None:
     """Create or update the event for a booking on ``owner``'s floor (None: the
     legacy CHECKFRONT_OWNER, unscoped lookups)."""
@@ -65,7 +69,9 @@ async def sync_checkfront_booking(
         logger.info("Skipping Checkfront booking %s: placeholder item", booking.code)
         return None
 
-    if booking.status and booking.status not in _configured_statuses():
+    # Only Checkfront uses CHECKFRONT_ACCEPT_STATUSES. Other systems already
+    # drop cancelled rows, and a list that leaves out PAID must not skip them.
+    if source == "checkfront" and booking.status and booking.status not in _configured_statuses():
         logger.info("Skipping Checkfront booking %s: status %s", booking.code, booking.status)
         return None
 
@@ -107,6 +113,8 @@ async def sync_checkfront_booking(
             suggested_count=hints["suggested_arena_count"],
             suggested_ids=hints["suggested_arena_ids"],
             owner=owner,
+            source=source,
+            booking_system=booking_system,
         )
 
     session_key = booking.session_key
@@ -150,4 +158,6 @@ async def sync_checkfront_booking(
         suggested_count=hints["suggested_arena_count"],
         suggested_ids=hints["suggested_arena_ids"],
         owner=owner,
+        source=source,
+        booking_system=booking_system,
     )
