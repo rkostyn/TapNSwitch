@@ -1,8 +1,11 @@
 """Editing a thrower during an event: rename, leave early, remove."""
 import uuid
 
+import pytest
+
 from app.models.event import Event
-from app.services import roster_edits
+from app.repositories.event_repository import EventRepository
+from app.services import cascade, roster, roster_edits
 from app.services.tournament import GHOST_PLAYER_ID
 from app.tests.helpers import generate, headers, win
 
@@ -140,3 +143,83 @@ def test_import_does_not_bring_back_renamed_or_removed_names():
 def test_events_stored_without_a_roster_use_names_as_ids():
     event = Event(event_id="e", players=["Alice", "Bob"], late_players=["Bob"], timestamp="2026-01-01T00:00:00Z")
     assert event.player_ids() == ["Alice", "Bob"]
+
+
+def test_swiss_replacement_ghost_match_keeps_swiss_round_and_blocks_next_round(client, auth_token):
+    event = client.post(
+        "/event",
+        json={"event_name": "Cup", "event_type": "tournament", "players": ["Alice", "Bob", "Carol", "Dan"]},
+        headers=headers(auth_token),
+    ).json()
+    event_id = event["event_id"]
+    first, second = generate(client, auth_token, event_id)
+    win(client, auth_token, first, first["player_1_id"])
+
+    departing, staying = second["player_1_id"], second["player_2_id"]
+    response = client.post(f"/event/{event_id}/player/{departing}/leave", headers=headers(auth_token))
+    assert response.status_code == 200
+
+    after = _matches(client, auth_token, event_id)
+    replacement = next(m for m in after if m["player_2_id"] == GHOST)
+    assert replacement["player_1_id"] == staying
+    assert replacement["swiss_round"] == 1
+
+    # Unfinished replacement Ghost Match still guards pairing Swiss Round 2
+    blocked = client.post(f"/event/{event_id}/swiss/next-round", headers=headers(auth_token))
+    assert blocked.status_code == 409
+
+    win(client, auth_token, replacement, staying)
+    paired = client.post(f"/event/{event_id}/swiss/next-round", headers=headers(auth_token))
+    assert paired.status_code == 200
+
+
+def test_remove_player_recovers_on_retry_after_partial_failure_and_concurrent_departure(
+    client, auth_token, mongo_client, monkeypatch
+):
+    event = _event(client, auth_token, ("Alice", "Bob", "Carol", "Dan"))
+    event_id, ids = event["event_id"], _ids(event)
+    alice, bob = ids["Alice"], ids["Bob"]
+    generate(client, auth_token, event_id)
+    _scores(client, auth_token, event_id)
+
+    real_delete = cascade.delete_match
+    failed_once = {"done": False}
+
+    async def flaky_delete(mc, match_id):
+        if not failed_once["done"]:
+            failed_once["done"] = True
+            raise RuntimeError("transient failure after roster commit")
+        return await real_delete(mc, match_id)
+
+    monkeypatch.setattr(cascade, "delete_match", flaky_delete)
+
+    with pytest.raises(RuntimeError, match="transient failure"):
+        client.delete(f"/event/{event_id}/player/{alice}", headers=headers(auth_token))
+
+    # Roster already committed Alice as removed, while her Matches were still left behind
+    mid_state = _matches(client, auth_token, event_id)
+    assert any(alice in (m["player_1_id"], m["player_2_id"]) for m in mid_state)
+
+    # Simulate Bob departing mid-sweep during Alice's retry so the re-read pass cleans up Bob's Ghost Match
+    real_sweep = roster._sweep_departed_matches
+    injected = {"done": False}
+
+    async def sweep_with_concurrent_departure(mc, current_event):
+        await real_sweep(mc, current_event)
+        if not injected["done"]:
+            injected["done"] = True
+            await EventRepository(mc).update_roster(
+                event_id, lambda r, late: roster_edits.depart(r, late, bob, "left")
+            )
+
+    monkeypatch.setattr(roster, "_sweep_departed_matches", sweep_with_concurrent_departure)
+
+    retry_remove = client.delete(f"/event/{event_id}/player/{alice}", headers=headers(auth_token))
+    assert retry_remove.status_code == 200
+    assert [s["player"] for s in retry_remove.json()["swiss_standings"]].count(alice) == 0
+
+    remaining = _matches(client, auth_token, event_id)
+    for match in remaining:
+        assert alice not in (match["player_1_id"], match["player_2_id"])
+        assert bob not in (match["player_1_id"], match["player_2_id"])
+

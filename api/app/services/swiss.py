@@ -11,7 +11,10 @@ Match's result.
 import random
 from collections.abc import Iterable
 
+from app.logger import get_logger
 from app.services.tournament import GHOST_PLAYER_ID
+
+logger = get_logger(__name__)
 
 # The pairing search stops looking for a better pairing after this many steps
 _SEARCH_LIMIT = 20_000
@@ -123,7 +126,13 @@ def pair_round(
         bye = min(order, key=lambda p: (p in byes, wins.get(p, 0.0), shuffle[p]))
         order.remove(bye)
 
-    pairs = _best_pairing(order, wins, played) or _best_pairing(order, wins, set()) or []
+    pairs = _best_pairing(order, wins, played)
+    if pairs is None:
+        logger.warning(
+            "No rematch-free Swiss pairing found for %d Players; allowing rematches",
+            len(order),
+        )
+        pairs = _best_pairing(order, wins, set()) or []
     if bye:
         pairs.append((bye, GHOST_PLAYER_ID))
     return pairs

@@ -16,6 +16,9 @@ class CheckfrontApiError(Exception):
 
 
 class CheckfrontApiClient:
+    PAGE_LIMIT = 100
+    MAX_FALLBACK_PAGES = 100
+
     def __init__(
         self,
         *,
@@ -23,10 +26,12 @@ class CheckfrontApiClient:
         api_key: str,
         api_secret: str,
         client_ip: str = "127.0.0.1",
+        transport: httpx.AsyncBaseTransport | None = None,
     ):
         self._base_url = base_url.rstrip("/")
         self._auth = (api_key, api_secret)
         self._client_ip = client_ip
+        self._transport = transport
 
     @classmethod
     def from_env(cls) -> "CheckfrontApiClient | None":
@@ -61,7 +66,7 @@ class CheckfrontApiClient:
 
     async def _get(self, path: str, *, params: dict[str, Any] | None = None) -> dict[str, Any]:
         url = f"{self._base_url}/{path.lstrip('/')}"
-        async with httpx.AsyncClient(timeout=30.0) as client:
+        async with httpx.AsyncClient(timeout=30.0, transport=self._transport) as client:
             response = await client.get(
                 url,
                 params=params,
@@ -90,15 +95,39 @@ class CheckfrontApiClient:
     ) -> list[dict[str, Any]]:
         page = 1
         entries: list[dict[str, Any]] = []
+        seen_keys: set[str] = set()
+        warned_missing_meta = False
         while True:
-            params: dict[str, Any] = {"start_date": start_date, "page": page, "limit": 100}
+            params: dict[str, Any] = {"start_date": start_date, "page": page, "limit": self.PAGE_LIMIT}
             if status_id:
                 params["status_id"] = status_id
             payload = await self._get("booking/index", params=params)
-            entries.extend(iter_checkfront_index_entries(payload))
+            page_entries = list(iter_checkfront_index_entries(payload))
             request_meta = payload.get("request")
-            if not isinstance(request_meta, dict):
-                break
+            if not isinstance(request_meta, dict) or request_meta.get("pages") is None:
+                if not warned_missing_meta:
+                    logger.warning(
+                        "Checkfront booking/index page %d omitted pagination metadata (%d entries)",
+                        page,
+                        len(page_entries),
+                    )
+                    warned_missing_meta = True
+                fresh_entries: list[dict[str, Any]] = []
+                new_keys: set[str] = set()
+                for entry in page_entries:
+                    key = str(entry.get("booking_id") or entry.get("id") or entry.get("code") or "")
+                    if key:
+                        if key in seen_keys or key in new_keys:
+                            continue
+                        new_keys.add(key)
+                    fresh_entries.append(entry)
+                entries.extend(fresh_entries)
+                seen_keys.update(new_keys)
+                if len(page_entries) < self.PAGE_LIMIT or not new_keys or page >= self.MAX_FALLBACK_PAGES:
+                    break
+                page += 1
+                continue
+            entries.extend(page_entries)
             pages = int(request_meta.get("pages") or 1)
             if page >= pages:
                 break

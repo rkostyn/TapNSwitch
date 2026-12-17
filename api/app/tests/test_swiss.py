@@ -1,4 +1,5 @@
 """Swiss: paired a round at a time by match record; standings by record first."""
+import logging
 import random
 import uuid
 from types import SimpleNamespace
@@ -316,3 +317,13 @@ def test_event_settings_carry_into_the_bracket_and_board(client, auth_token):
     assert {m["player1"] for m in board if m["round"] == 1} <= set(
         r["name"] for r in client.get(f"/event/{event_id}", headers=headers(auth_token)).json()["roster"]
     )
+
+
+def test_swiss_pair_round_logs_warning_when_rematch_fallback_runs(caplog):
+    with caplog.at_level(logging.WARNING):
+        pairs = pair_round(["p1", "p2"], {"p1": 1.0, "p2": 0.0}, {frozenset(("p1", "p2"))}, set())
+
+    assert len(pairs) == 1
+    assert frozenset(pairs[0]) == frozenset(("p1", "p2"))
+    assert any("allowing rematches" in r.message for r in caplog.records)
+
