@@ -4,6 +4,7 @@
   // EventSource is missing). Styled to read from 10-15 ft: scores only, no pads.
   import { computed, onMounted, onUnmounted, ref } from 'vue'
   import { errorStatus, getTvState, tvStreamUrl, type LaneState } from '../api'
+  import { connectLaneTv, type TvConnection, type TvProblem } from '../tvConnection'
   import type { TvRoundRow, TvThrow } from '../tvSnapshot'
 
   const props = defineProps<{ laneUuid: string }>()
@@ -13,9 +14,8 @@
   const CURSOR_IDLE_MS = 3000
 
   const state = ref<LaneState | null>(null)
-  const problem = ref<'unknown' | 'replaced' | 'offline' | null>(null)
-  let source: EventSource | null = null
-  let pollTimer: ReturnType<typeof setInterval> | null = null
+  const problem = ref<TvProblem>(null)
+  let connection: TvConnection | null = null
 
   const cursorIdle = ref(false)
   let cursorTimer: ReturnType<typeof setTimeout> | null = null
@@ -86,49 +86,26 @@
     return (row.status === 'p1') === (side === p1Side)
   }
 
-  function accept(next: LaneState) {
-    state.value = next
-    problem.value = null
-  }
-
-  async function poll() {
-    try {
-      accept(await getTvState(props.laneUuid))
-    } catch (e) {
-      problem.value = errorStatus(e) === 404 ? 'unknown' : 'offline'
-    }
-  }
-
-  function listen() {
-    source = new EventSource(tvStreamUrl(props.laneUuid))
-    source.onmessage = message => accept(JSON.parse(message.data) as LaneState)
-    source.addEventListener('gone', () => {
-      problem.value = 'replaced'
-      source?.close()
-    })
-    // EventSource reconnects by itself; say so while it is down
-    source.onerror = () => {
-      if (problem.value !== 'replaced') problem.value = 'offline'
-    }
-  }
-
   function enterFullscreen() {
     const root = document.documentElement
     if (!document.fullscreenElement && root.requestFullscreen) root.requestFullscreen().catch(() => {})
   }
 
-  onMounted(async () => {
+  onMounted(() => {
     wakeCursor()
-    await poll()
-    if (problem.value === 'unknown') return
-    if (typeof EventSource === 'undefined') pollTimer = setInterval(poll, POLL_MS)
-    else listen()
+    connection = connectLaneTv({
+      fetchState: () => getTvState(props.laneUuid),
+      openStream: typeof EventSource === 'undefined' ? undefined : () => new EventSource(tvStreamUrl(props.laneUuid)),
+      isNotFound: e => errorStatus(e) === 404,
+      onState: next => { state.value = next },
+      onProblem: next => { problem.value = next },
+      pollMs: POLL_MS,
+    })
   })
 
   onUnmounted(() => {
     if (cursorTimer) clearTimeout(cursorTimer)
-    source?.close()
-    if (pollTimer) clearInterval(pollTimer)
+    connection?.stop()
   })
 </script>
 
