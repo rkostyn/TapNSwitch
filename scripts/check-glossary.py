@@ -111,7 +111,8 @@ def added_lines(base: str) -> dict[str, list[int]]:
 def main() -> int:
     base = sys.argv[1] if len(sys.argv) > 1 else "origin/main"
     terms, avoid = read_glossary()
-    term_pattern = re.compile(r"(?<![\w-])(" + "|".join(map(re.escape, terms)) + r")(?![\w-])", re.I)
+    # Longest terms first so multi-word terms ("Lane Queue") match ahead of prefixes ("Lane")
+    term_pattern = re.compile(r"(?<![\w-])(" + "|".join(map(re.escape, sorted(terms, key=len, reverse=True))) + r")(?![\w-])", re.I)
     checks = [(word_pattern(word), term) for word, term in avoid.items()]
     found = 0
     for path, numbers in added_lines(base).items():
