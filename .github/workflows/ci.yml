@@ -40,7 +40,7 @@ jobs:
         with:
           python-version: "3.13"
       - run: pip install "$(grep '^pytest==' api/requirements-dev.txt)"
-      - run: python -m pytest -q splash/tests
+      - run: python -m pytest -q site/tests
 
   api:
     name: API lint and tests

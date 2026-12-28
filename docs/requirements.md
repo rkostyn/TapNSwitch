@@ -207,7 +207,7 @@ As Staff I want a Board per tournament showing who is On Deck on each Lane, plus
 
 ## Splash Page
 
-The Splash Page at tapnswitch.com introduces TapNSwitch to prospective Venues. It lives in `splash/`, apart from the app, which stays at app.tapnswitch.com.
+The Splash Page at tapnswitch.com introduces TapNSwitch to prospective Venues. It lives in `site/`, apart from the app, which stays at app.tapnswitch.com.
   - It speaks to Venues only. Backyard and casual play are left out until TapNSwitch works for those Players; they can then get a section of their own.
   - Sections, in order:
     - A headline and a one-line pitch

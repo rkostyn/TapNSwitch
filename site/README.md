@@ -10,7 +10,7 @@ What it must say is under Splash Page in
 Open `index.html` in a browser, or serve it the way Cloudflare does (needs
 Node.js 22.19 or later):
 
-    cd splash
+    cd site/
     npx wrangler dev
 
 `.assetsignore` lists the files that are published. Everything else in this
@@ -21,7 +21,7 @@ image, needs its own line there.**
 
 From the repo root, with the API's virtualenv:
 
-    api/venv/bin/python -m pytest splash/tests
+    api/venv/bin/python -m pytest site/tests
 
 CI runs the same tests, and checks the copy against `GLOSSARY.md` on pull
 requests.
@@ -41,11 +41,11 @@ address.
    GitHub repo, separate from the app's.
    - Name: `tapnswitch-splash`, the same as `name` in `wrangler.jsonc`
    - Production branch: `main`, with builds for other branches turned on
-   - Root directory: `splash`
+   - Root directory: `site` <!-- glossary-ok -->
    - Build command: none
    - Deploy command: `npx wrangler deploy`
    - Preview command, for other branches: `npx wrangler preview`
-   - Build watch paths: include `splash/*`, so other changes don't redeploy it
+   - Build watch paths: include `site/*`, so other changes don't redeploy it
 3. **Custom domain**: in the project, Settings > Domains & Routes > Add > Custom
    Domain, `tapnswitch.com`. Cloudflare creates the DNS record and the HTTPS
    certificate. Delete any CNAME record already on that name first.
