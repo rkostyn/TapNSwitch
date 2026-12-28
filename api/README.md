@@ -4,7 +4,7 @@ REST API for scoring and managing axe throwing matches. Built with FastAPI, Mong
 
 ## Features
 
-- Token-based authentication with rate limiting
+- Token-based authentication, with sign-in limited per IP address and per username (10 a minute each)
 - Invite-only registration: an Admin creates an Invite in the admin panel
 - Hierarchical data model: Events → Matches → Rounds → Throws
 - Optimistic locking on events and matches to prevent concurrent write conflicts

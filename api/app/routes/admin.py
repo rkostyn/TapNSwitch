@@ -14,9 +14,12 @@ from app.db.mongo import DB_NAME
 from app.db.redis import RedisClient
 from app.dependencies import (
     ADMIN_TOKEN_PREFIX,
+    TooManyRequests,
     create_access_token,
     get_mongo_client,
     get_redis_client,
+    limit_sign_ins,
+    rate_limit,
     revoke_user_tokens,
     token_user,
 )
@@ -113,6 +116,15 @@ async def get_login(request: Request):
     return templates.TemplateResponse(request=request, name="admin/login.html")
 
 
+def _login_error(request: Request, error: str, status_code: int = 200):
+    return templates.TemplateResponse(
+        request=request, name="admin/login.html", context={"error": error}, status_code=status_code,
+    )
+
+
+_sign_in_ip_limit = rate_limit(10, 60)
+
+
 @login_router.post("/login")
 async def post_login(
     request: Request,
@@ -121,31 +133,33 @@ async def post_login(
     redis_client: RedisClient = Depends(get_redis_client),
 ):
     try:
+        await _sign_in_ip_limit(request)
+        return await _sign_in(request, credentials, mongo_client, redis_client)
+    except TooManyRequests:
+        # The form was posted by a browser, so answer with the page, not JSON
+        return _login_error(request, "Too many sign-in attempts. Wait a minute and try again.", 429)
+
+
+async def _sign_in(request: Request, credentials: str, mongo_client, redis_client: RedisClient):
+    try:
         decoded = base64.b64decode(credentials).decode("utf-8")
     except (binascii.Error, UnicodeDecodeError):
-        return templates.TemplateResponse(
-            request=request, name="admin/login.html", context={"error": "Invalid credentials"}
-        )
+        return _login_error(request, "Invalid credentials")
 
     if ":" not in decoded:
-        return templates.TemplateResponse(
-            request=request, name="admin/login.html", context={"error": "Invalid credentials"}
-        )
+        return _login_error(request, "Invalid credentials")
 
     username, password = decoded.split(":", 1)
+    await limit_sign_ins(username, redis_client)
     repo = UserRepository(mongo_client)
     user_id = await repo.verify_user_id(username, password)
     if not user_id:
         logger.warning("Failed admin login attempt")
-        return templates.TemplateResponse(
-            request=request, name="admin/login.html", context={"error": "Invalid username or password"}
-        )
+        return _login_error(request, "Invalid username or password")
 
     if not await repo.is_admin(username):
         logger.warning("Non-admin user attempted admin login: %s", username)
-        return templates.TemplateResponse(
-            request=request, name="admin/login.html", context={"error": "Invalid username or password"}
-        )
+        return _login_error(request, "Invalid username or password")
 
     token = await create_access_token(subject=user_id, redis_client=redis_client, expires_seconds=3600, key_prefix=ADMIN_TOKEN_PREFIX)
     logger.info("Admin login successful for %s", username)

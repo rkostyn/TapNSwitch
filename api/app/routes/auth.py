@@ -14,6 +14,7 @@ from app.dependencies import (
     get_current_user,
     get_mongo_client,
     get_redis_client,
+    limit_sign_ins,
     rate_limit,
     replace_access_token,
 )
@@ -80,6 +81,7 @@ async def login(body: LoginRequest, mongo_client: MongoClient = Depends(get_mong
 
     username, password = decoded.split(":", 1)
     logger.info("Login attempt")
+    await limit_sign_ins(username, redis_client)
     repo = UserRepository(mongo_client)
     user_id = await repo.verify_user_id(username, password)
     if not user_id:

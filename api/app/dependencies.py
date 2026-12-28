@@ -25,16 +25,32 @@ def get_redis_client(request: Request) -> RedisClient:
     return request.app.state.redis_client
 
 
+class TooManyRequests(HTTPException):
+    def __init__(self):
+        super().__init__(status_code=429, detail="Too many requests")
+
+
+async def _count_request(redis: RedisClient, key: str, who: str, limit: int, window: int) -> None:
+    """Count a request against ``key``; refuse it once there are more than ``limit`` in a window."""
+    if await redis.incr_with_expire(f"rate_limit:{key}", window) > limit:
+        logger.warning("Rate limit exceeded for %s", who)
+        raise TooManyRequests()
+
+
 def rate_limit(limit: int, window: int = 60):
+    """Limit a route per client IP."""
     async def _check(request: Request):
-        client_ip = request.client.host
-        key = f"rate_limit:{request.url.path}:{client_ip}"
-        redis = get_redis_client(request)
-        count = await redis.incr_with_expire(key, window)
-        if count > limit:
-            logger.warning("Rate limit exceeded for %s on %s", client_ip, request.url.path)
-            raise HTTPException(status_code=429, detail="Too many requests")
+        path, client_ip = request.url.path, request.client.host
+        await _count_request(get_redis_client(request), f"{path}:{client_ip}", f"{client_ip} on {path}", limit, window)
     return _check
+
+
+async def limit_sign_ins(username: str, redis_client: RedisClient) -> None:
+    """Limit sign-ins per username, from any address, with one count for the app
+    and the admin panel. Call it before looking the User up, so an unknown name
+    is limited the same way. Names are compared exactly, as the lookup does."""
+    name_hash = hashlib.sha256(username.encode()).hexdigest()
+    await _count_request(redis_client, f"sign-in:{name_hash}", "sign-in with one username", 10, 60)
 
 
 # Tokens name their user by id ("uid:<user_id>"), so a renamed user stays
