@@ -8,6 +8,7 @@ import secrets
 from dataclasses import dataclass, field
 
 from app.db.mongo import MongoClient
+from app.integrations.public_http import PublicUrlError, assert_public_https
 from app.repositories.user_repository import UserRepository
 from app.secrets_box import decrypt, decrypt_or_plain, encrypt, encrypt_if_plain
 from app.services.errors import ConflictError, NotFoundError
@@ -60,6 +61,22 @@ def credentials_unreadable(stored: dict, api_key: str, api_secret: str) -> bool:
     return bool((stored.get("api_key") and not api_key) or (stored.get("api_secret") and not api_secret))
 
 
+async def checked_api_url(raw: str, *, strip_rest: bool = False) -> str:
+    """The API URL as it is stored. ConflictError unless it is public https; a
+    blank one is allowed, for a Venue with no API details yet."""
+    api_url = (raw or "").strip().rstrip("/")
+    # TripWorks serves its API under /rest on the Venue host. Other systems
+    # may use a path that ends in /rest, so only TripWorks loses that suffix.
+    if strip_rest and api_url.endswith("/rest"):
+        api_url = api_url[: -len("/rest")]
+    if api_url:
+        try:
+            await assert_public_https(api_url)
+        except PublicUrlError as exc:
+            raise ConflictError(str(exc)) from exc
+    return api_url
+
+
 def store_api_key(stored: dict, new_key: str) -> None:
     """Put the API key in ``stored`` encrypted. A blank one keeps what is there."""
     if new_key:
@@ -94,9 +111,7 @@ async def save(mongo_client: MongoClient, user_id: str, fields: dict) -> dict:
     if doc is None:
         raise NotFoundError("User not found")
     stored = dict(doc.get("checkfront") or {})
-    api_url = (fields.get("api_url") or "").strip().rstrip("/")
-    if api_url and not api_url.startswith("https://"):
-        raise ConflictError("The Checkfront API URL must start with https://")
+    api_url = await checked_api_url(fields.get("api_url") or "")
     if (stored.get("api_url") or "") != api_url:
         stored.pop("api_key", None)
         stored.pop("api_secret", None)

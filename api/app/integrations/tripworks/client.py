@@ -1,8 +1,7 @@
 """TripWorks REST client. Each Venue has its own host; the key is a bearer token."""
 from typing import Any
 
-import httpx
-
+from app.integrations.public_http import PublicUrlError, public_client
 from app.logger import get_logger
 
 logger = get_logger(__name__)
@@ -36,8 +35,13 @@ class TripworksApiClient:
 
     async def _get(self, path: str, *, params: dict[str, Any] | None = None) -> dict[str, Any]:
         url = f"{self._base_url}/{path.lstrip('/')}"
-        async with httpx.AsyncClient(timeout=30.0) as client:
-            response = await client.get(url, params=params, headers=self._headers())
+        try:
+            async with public_client() as client:
+                response = await client.get(url, params=params, headers=self._headers())
+        except PublicUrlError as exc:
+            raise TripworksApiError(str(exc)) from exc
+        if response.is_redirect:
+            raise TripworksApiError("TripWorks redirected the request. Check the API URL")
         if response.status_code == 401:
             raise TripworksApiError("TripWorks refused the API key", status_code=401)
         if response.status_code == 403:

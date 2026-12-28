@@ -142,17 +142,6 @@ def _field_keys(raw: str) -> list[str]:
     return [key.strip() for key in (raw or "").split(",") if key.strip()]
 
 
-def _https_url(raw: str, *, strip_rest: bool = False) -> str:
-    api_url = (raw or "").strip().rstrip("/")
-    # TripWorks serves its API under /rest on the Venue host. Other systems
-    # may use a path that ends in /rest, so only TripWorks loses that suffix.
-    if strip_rest and api_url.endswith("/rest"):
-        api_url = api_url[: -len("/rest")]
-    if api_url and not api_url.startswith("https://"):
-        raise ConflictError("The booking API URL must start with https://")
-    return api_url
-
-
 async def account_for(mongo_client: MongoClient, user_id: str) -> BookingAccount | None:
     doc = await UserRepository(mongo_client).get_user_doc(user_id)
     if doc is None or doc.get("disabled"):
@@ -187,7 +176,9 @@ async def save(mongo_client: MongoClient, user_id: str, fields: dict) -> dict:
         return created
 
     stored = dict(doc.get("booking") or {})
-    api_url = _https_url(fields.get("api_url") or "", strip_rest=slug == "tripworks")
+    api_url = await checkfront_accounts.checked_api_url(
+        fields.get("api_url") or "", strip_rest=slug == "tripworks"
+    )
     # A new system or host must not keep the previous credentials. A blank
     # one only means "keep it" when the Venue is editing the same connection.
     changed = stored.get("system") != slug or (stored.get("api_url") or "") != api_url

@@ -1,5 +1,7 @@
 import base64
+import ipaddress
 import os
+import socket
 from datetime import UTC, datetime
 from unittest.mock import patch
 
@@ -75,6 +77,27 @@ def client():
     ):
         with TestClient(app) as c:
             yield c
+
+
+@pytest.fixture(autouse=True)
+def dns(request, monkeypatch):
+    """Name resolution, faked: every host is public unless a test puts its
+    addresses here. An empty list is a host that doesn't resolve."""
+    hosts: dict[str, list[str]] = {}
+    if "mongo" in request.keywords:
+        return hosts  # a real MongoDB needs real names
+
+    def fake_getaddrinfo(host, *args, **kwargs):
+        try:
+            addresses = [str(ipaddress.ip_address(host))]
+        except ValueError:
+            addresses = hosts.get(host, ["93.184.216.34"])
+        if not addresses:
+            raise socket.gaierror("Name or service not known")
+        return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (address, 0)) for address in addresses]
+
+    monkeypatch.setattr("socket.getaddrinfo", fake_getaddrinfo)
+    return hosts
 
 
 @pytest.fixture

@@ -22,6 +22,7 @@ A User is an account that signs in, not a Player (users != players).
   - Each Venue creates and removes its own Arenas and Lanes under Settings in the app, and sets its Lane TV timeout there.
   - Each Venue sets its own booking system credentials under Settings in the app (an admin can also set them in the admin panel).
     - The API key and secret are encrypted at rest and write-only: Settings and the admin panel only show whether each is set. Leaving one blank keeps it; changing the system or the API URL removes both, so they are never sent to a URL they weren't entered for.
+    - Every booking system's API URL must be https on a public address, on any domain. It is checked on save, on Test Connection and on every Sync request.
   - Each User sets a default Ruleset (IATF or Urban) in the Scoring section of Settings. It is stored on the server, so every Client signed in to that User shares it; IATF when unset. The new event form, a new Casual Match's Match Settings and Events created from Bookings start on it. Changing it never changes an existing Event or Match.
   - The admin panel can set a User's password, venue name, admin access, disabled state, booking system credentials, sign them out everywhere, and list/copy/regenerate their Lane TV links.
   - Revoking a User's admin access, disabling or deleting them, or signing them out everywhere ends their app and admin panel sessions on their next request.
