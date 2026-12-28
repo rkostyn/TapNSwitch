@@ -36,6 +36,9 @@ jobs:
             api/requirements-dev.txt
       - run: pip install -r requirements-dev.txt
       - run: ruff check .
+      # Shared test setup lives in helpers.py and conftest.py
+      - name: No test file imports another
+        run: "! grep -rnE '^ *(from app\\.tests\\.test_|from app\\.tests import .*test_|import app\\.tests\\.test_)' app/tests"
       - run: python -m pytest -q
 
   api-mongo:
