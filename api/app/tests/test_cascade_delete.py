@@ -3,7 +3,7 @@ import pytest
 
 from app.db.mongo import DB_NAME
 from app.tests.conftest import _fake_mongo
-from app.tests.helpers import account_headers, new_account
+from app.tests.helpers import account_headers, admin_sign_in, new_account
 from app.tests.test_admin_routes import admin_cookies
 
 
@@ -137,3 +137,25 @@ def test_deleting_a_user_removes_everything_they_own(client):
 def test_deleting_an_unknown_user_is_404(client):
     response = client.delete("/admin/users/no-such-user", cookies=admin_cookies())
     assert response.status_code == 404
+
+
+def test_an_admin_cannot_delete_their_own_user(client):
+    admin = new_account("self-delete", is_admin=True)
+    app_session, admin_session = account_headers(client, admin), admin_sign_in(client, admin)
+    event_id, match_ids = _event_with_play(client, app_session["Authorization"].removeprefix("Bearer "))
+
+    response = client.delete(f"/admin/users/{admin['user_id']}", cookies=admin_session)
+
+    assert response.status_code == 409
+    assert response.json()["detail"] == "You cannot delete your own User"
+    # Both sessions still work, and the Event and its Matches are still there
+    assert client.get("/admin/", cookies=admin_session, follow_redirects=False).status_code == 200
+    assert client.get(f"/event/{event_id}", headers=app_session).status_code == 200
+    for match_id in match_ids:
+        assert client.get(f"/match/{match_id}", headers=app_session).status_code == 200
+
+
+def test_an_admin_can_delete_another_admin(client):
+    admin, other = new_account("admin", is_admin=True), new_account("other-admin", is_admin=True)
+    response = client.delete(f"/admin/users/{other['user_id']}", cookies=admin_sign_in(client, admin))
+    assert response.status_code == 204

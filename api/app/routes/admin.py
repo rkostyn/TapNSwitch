@@ -386,11 +386,13 @@ async def patch_admin_doc(
 async def delete_admin_doc(
     collection: str,
     doc_id: str,
-    _: str = Depends(require_admin_api),
+    admin_user: str = Depends(require_admin_api),
     mongo_client=Depends(get_mongo_client),
     redis_client: RedisClient = Depends(get_redis_client),
 ):
     if collection == "users":
+        if doc_id == admin_user:
+            raise HTTPException(status_code=409, detail="You cannot delete your own User")
         if not await _delete_user(mongo_client, redis_client, doc_id):
             return JSONResponse(status_code=404, content={"detail": "User not found"})
         return
