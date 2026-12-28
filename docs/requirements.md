@@ -204,3 +204,21 @@ As Staff I want a Board per tournament showing who is On Deck on each Lane, plus
   - Anyone can open the Board link (e.g. on their phone); it is the event id and needs no sign in.
   - Once the Bracket is generated, it replaces the standings on the Board.
   - Bracket matches are dealt onto the event's Lanes like Pool Play.
+
+## Splash Page
+
+The Splash Page at tapnswitch.com introduces TapNSwitch to prospective Venues. It lives in `splash/`, apart from the app, which stays at app.tapnswitch.com.
+  - It speaks to Venues only. Backyard and casual play are left out until TapNSwitch works for those Players; they can then get a section of their own.
+  - Sections, in order:
+    - A headline and a one-line pitch
+    - An **Open TapNSwitch** button to `https://app.tapnswitch.com`. It is a button only: the Splash Page never redirects by itself.
+    - What it does: Pool Play (Round Robin and Swiss) into a Bracket, Lane TVs and Boards, Events from Checkfront Bookings, built for the iPad at the Lane
+    - Contact: a mail link to hello@tapnswitch.com, inviting Venues to ask for an Invite. There is no form.
+    - Host it yourself: links to the GitHub repo, the deploy guide and the licensing page, naming AGPLv3
+    - A footer saying "© ButHow.Dev", as plain text
+  - It only claims what the app does today.
+  - It is plain HTML and CSS: no JavaScript and no build step. Visitor numbers come from Cloudflare's cookie-free Web Analytics, so there is no cookie banner.
+  - It looks like the app: the same dark palette, purple accent and favicon.
+  - It is iPad first, in portrait and landscape, and reads well on phones and desktop without scrolling sideways.
+  - It works with a keyboard and a screen reader: real headings, link text that says where it goes, and visible focus.
+  - www.tapnswitch.com goes to tapnswitch.com, and both use HTTPS.

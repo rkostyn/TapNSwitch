@@ -11,6 +11,7 @@ Product requirements live in `docs/requirements.md`. Read the section for the ar
 - **Events**: Lane TV, Arenas and Lanes, Players (Late / Left Early / Removed), Pool Play (Round Robin, Swiss), standings, the Bracket, match locking, the Baltimore Floor and Checkfront Bookings.
 - **Match scoring**: Rounds, level matches, the Tie Breaker.
 - **Tournament**: Event Type, tournament Pool Play and Bracket on Lanes, the Board.
+- **Splash Page**: the public page at tapnswitch.com (`splash/`), its copy, links and contact address.
 
 ## Worktrees
 

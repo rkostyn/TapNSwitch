@@ -1,0 +1,5 @@
+# Only the files listed here are published; a new one needs its own line
+*
+!index.html
+!style.css
+!favicon.ico

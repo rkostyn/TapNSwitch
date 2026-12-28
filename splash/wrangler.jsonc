@@ -1,0 +1,12 @@
+// Cloudflare Workers static-assets deploy for the Splash Page at tapnswitch.com.
+// There is no build: this folder is served as it is, less what .assetsignore leaves out.
+// `npx wrangler deploy` serves production; `npx wrangler preview` (non-production
+// branches) needs the `previews` block, even when empty.
+{
+  "name": "tapnswitch-splash",
+  "compatibility_date": "2026-12-09",
+  "assets": {
+    "directory": "."
+  },
+  "previews": {}
+}

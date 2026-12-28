@@ -31,6 +31,17 @@ jobs:
       - run: pip install "$(grep '^pytest==' api/requirements-dev.txt)"
       - run: python -m pytest -q scripts/tests
 
+  splash:
+    name: Splash Page links and footer
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: pip install "$(grep '^pytest==' api/requirements-dev.txt)"
+      - run: python -m pytest -q splash/tests
+
   api:
     name: API lint and tests
     runs-on: ubuntu-latest

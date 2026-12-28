@@ -171,3 +171,6 @@ _Avoid_: TV mode, scoreboard
 **Board**:
 An Event's public page showing On Deck for each Lane, plus the standings or the Bracket.
 _Avoid_: Tournament board
+
+**Splash Page**:
+The public page at tapnswitch.com that says what TapNSwitch is and links to the app.
