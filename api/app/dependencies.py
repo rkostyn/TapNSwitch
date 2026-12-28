@@ -41,8 +41,9 @@ async def _count_request(redis: RedisClient, key: str, who: str, limit: int, win
 def rate_limit(limit: int, window: int = 60):
     """Limit a route per client IP."""
     async def _check(request: Request):
-        path, ip = request.url.path, client_ip(request)
-        await _count_request(get_redis_client(request), f"{path}:{ip}", f"{ip} on {path}", limit, window)
+        # Not request.url: it is built from the Host header, which the caller chooses
+        path, ip = request.scope["path"], client_ip(request)
+        await _count_request(get_redis_client(request), f"{path}:{ip}", f"{ip} on {path!r}", limit, window)
     return _check
 
 

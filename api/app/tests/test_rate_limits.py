@@ -80,6 +80,17 @@ def test_both_ways_to_sign_in_share_the_username_limit(at):
     assert login(at("203.0.113.99"), admin).status_code == 429
 
 
+@pytest.mark.parametrize("host", ["x/{n}", "x/{n}?", "x/{n}#", "[bad"])
+def test_a_made_up_host_header_does_not_dodge_the_address_limit(at, host):
+    http = at("203.0.113.1")
+    replies = [
+        http.post("/auth/login", json={"credentials": base64.b64encode(f"{new_name()}:wrong".encode()).decode()},
+                  headers={"Host": host.format(n=n)}).status_code
+        for n in range(11)
+    ]
+    assert replies == [401] * 10 + [429]
+
+
 # ---------------------------------------------------------------------------
 # Behind a proxy: TRUSTED_PROXIES
 # ---------------------------------------------------------------------------
