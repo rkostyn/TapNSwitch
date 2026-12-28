@@ -30,9 +30,6 @@
     <section class="control-section">
         <div class="related-header">Booking system</div>
         <p class="control-hint">Bookings from this Venue's system become Events. Type the system this Venue uses, then its API details. Leave the name blank if the Venue doesn't use one.</p>
-        {% if u.booking.from_env %}
-        <p class="control-hint">Using the server's CHECKFRONT_* environment credentials (this is the CHECKFRONT_OWNER Venue). Saving here replaces them for this Venue.</p>
-        {% endif %}
         {% if u.booking.unreadable %}
         <p class="control-hint warn">The stored secret cannot be decrypted with the current SECRETS_KEY. Enter it again.</p>
         {% endif %}

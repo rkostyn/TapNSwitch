@@ -1,9 +1,9 @@
 """Which booking system a venue uses, and the API details for it.
 
-Checkfront credentials stay in the user's ``checkfront`` field (including the
-legacy CHECKFRONT_* environment variables for CHECKFRONT_OWNER). TripWorks and
-any other named system are stored on ``booking``. The name is what staff type. Checkfront and TripWorks use their own
-APIs when the name matches; every other name is called at the saved URL.
+Checkfront credentials stay in the user's ``checkfront`` field. TripWorks and
+any other named system are stored on ``booking``. The name is what staff type.
+Checkfront and TripWorks use their own APIs when the name matches; every other
+name is called at the saved URL.
 """
 from dataclasses import dataclass, field
 
@@ -42,7 +42,6 @@ class BookingAccount:
     api_secret: str = ""
     webhook_key: str = ""
     player_field_keys: list[str] = field(default_factory=list)
-    from_env: bool = False
     unreadable: bool = False
 
     @property
@@ -68,7 +67,6 @@ def as_checkfront(account: BookingAccount) -> CheckfrontAccount:
         api_secret=account.api_secret,
         webhook_key=account.webhook_key,
         player_field_keys=list(account.player_field_keys),
-        from_env=account.from_env,
     )
 
 
@@ -85,7 +83,6 @@ def _from_checkfront(doc: dict, system_name: str = "") -> BookingAccount | None:
         api_secret=account.api_secret,
         webhook_key=account.webhook_key,
         player_field_keys=list(account.player_field_keys),
-        from_env=account.from_env,
         unreadable=bool(doc.get("checkfront")) and (
             bool(doc["checkfront"].get("api_secret")) and not account.api_secret
         ),
@@ -131,7 +128,6 @@ def summary(doc: dict) -> dict:
         "system_name": account.system_name,
         "supported": account.supported,
         "configured": account.api_configured,
-        "from_env": account.from_env,
         "api_url": account.api_url,
         # TripWorks keeps its bearer token with the secret, never in the clear.
         "api_key": "" if account.system == "tripworks" else account.api_key,
@@ -172,11 +168,6 @@ async def pollable_accounts(mongo_client: MongoClient) -> list[BookingAccount]:
         for doc in await repo.users_with_booking()
         if not doc.get("disabled")
     ]
-    owner = await checkfront_accounts.checkfront_owner_id(mongo_client)
-    if owner and all(account is None or account.owner != owner for account in accounts):
-        owner_doc = await repo.get_user_doc(owner)
-        if owner_doc and not owner_doc.get("disabled"):
-            accounts.append(account_from_doc(owner_doc))
     return [account for account in accounts if account and account.supported and account.api_configured]
 
 

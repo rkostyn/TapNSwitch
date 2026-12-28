@@ -56,8 +56,6 @@ async def _checkfront_sync_loop(mongo_client: MongoClient) -> None:
             interval,
         )
         return
-    if get_settings().checkfront_api_configured and not get_settings().checkfront_owner:
-        logger.warning("CHECKFRONT_API_* is set but CHECKFRONT_OWNER is not; those credentials are unused")
 
     logger.info("Checkfront background sync enabled every %s seconds", interval)
 

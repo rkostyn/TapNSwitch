@@ -13,15 +13,13 @@ event type chosen when the event is created.
 Each user is a venue account with its own floor, Checkfront credentials and
 lane TV links, all managed on the user's page in the admin panel. Set
 `SECRETS_KEY` (a Fernet key) before saving Checkfront credentials, and
-`APP_URL` so the panel shows full TV links. An existing single-venue setup
-with `CHECKFRONT_API_*` in `.env` keeps working once `CHECKFRONT_OWNER` names
-the account those credentials (and its earlier imported events) belong to.
+`APP_URL` so the panel shows full TV links. Checkfront credentials are never
+read from `.env`: each Venue enters its own in Settings and points Checkfront
+at its own webhook URL.
 
 On first start after this change the API rewrites event owners from user
-names to user ids (accounts can then be renamed). Set `CHECKFRONT_OWNER`
-before that start so earlier Checkfront imports land on the right account;
-the migration is safe to run again if you set it later. Each account edits
-its arenas, lanes and lane TV timeout under Settings in the app.
+names to user ids (Users can then be renamed). Each User edits its
+arenas, lanes and lane TV timeout under Settings in the app.
 
 ## Backups
 

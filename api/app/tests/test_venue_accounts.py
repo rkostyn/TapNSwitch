@@ -203,15 +203,32 @@ def test_booking_event_takes_the_owners_default_ruleset(client, secrets_key, mon
     assert response.json()["ruleset"] == "urban"
 
 
-def test_environment_credentials_belong_to_the_checkfront_owner(client, monkeypatch):
-    account = new_account("legacy")
-    monkeypatch.setenv("CHECKFRONT_API_URL", "https://legacy.checkfront.com/api/3.0")
+def test_environment_credentials_connect_no_venue(client, monkeypatch):
+    account = new_account("env-creds")
+    monkeypatch.setenv("CHECKFRONT_OWNER", account["name"])
+    monkeypatch.setenv("CHECKFRONT_API_URL", "https://env.checkfront.com/api/3.0")
     monkeypatch.setenv("CHECKFRONT_API_KEY", "key")
     monkeypatch.setenv("CHECKFRONT_API_SECRET", "secret")
-    other = new_account("not-owner")
-    monkeypatch.setenv("CHECKFRONT_OWNER", account["name"])
-    assert client.get("/integrations/checkfront/status", headers=account_headers(client, account)).json()["configured"]
-    assert not client.get("/integrations/checkfront/status", headers=account_headers(client, other)).json()["configured"]
+    monkeypatch.setenv("CHECKFRONT_WEBHOOK_SECRET", "test-secret")
+    auth = account_headers(client, account)
+
+    for path in ("/integrations/checkfront/status", "/integrations/booking/status", "/account/checkfront"):
+        assert client.get(path, headers=auth).json()["configured"] is False, path
+    assert client.post("/integrations/booking/sync", headers=auth).status_code == 503
+    webhook = client.post(f"/integrations/checkfront/webhook/{account['user_id']}", json=SAMPLE_BOOKING,
+                          headers={"X-Checkfront-Webhook-Key": "test-secret"})
+    assert webhook.status_code == 404
+
+
+def test_settings_do_not_mention_environment_credentials(client, secrets_key):
+    auth = account_headers(client, new_account("no-env"))
+    client.put("/account/checkfront", headers=auth, json={
+        "api_url": "https://x.checkfront.com/api/3.0", "api_key": "key", "api_secret": "secret",
+    })
+    for path in ("/account/checkfront", "/account/booking"):
+        settings = client.get(path, headers=auth).json()
+        assert settings["configured"] is True, path
+        assert "from_env" not in settings, path
 
 
 # ---------------------------------------------------------------------------
@@ -537,6 +554,8 @@ async def test_startup_moves_owners_from_names_to_ids(monkeypatch):
     users = await mongo.get_collection(DB_NAME, "users")
     await users.insert_one({"user_id": "id-b", "user_name": "baltimore"})
     await users.insert_one({"user_id": "id-d", "user_name": "durham"})
+    # Imports are created_by "checkfront", which must not be taken for this User
+    await users.insert_one({"user_id": "id-c", "user_name": "checkfront"})
     events = await mongo.get_collection(DB_NAME, "events")
     for doc in (
         {"event_id": "manual", "created_by": "durham", "source": "manual"},
@@ -554,7 +573,7 @@ async def test_startup_moves_owners_from_names_to_ids(monkeypatch):
     await migrate_owners(mongo)  # idempotent
 
     owners = {d["event_id"]: d.get("owner") for d in events._docs}
-    assert owners == {"manual": "id-d", "imported": "id-b", "named": "id-b", "done": "id-d", "orphan": None}
+    assert owners == {"manual": "id-d", "imported": None, "named": "id-b", "done": "id-d", "orphan": None}
     assert links._docs[0]["owner"] == "id-b"
 
 

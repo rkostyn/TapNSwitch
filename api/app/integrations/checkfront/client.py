@@ -29,19 +29,6 @@ class CheckfrontApiClient:
         self._client_ip = client_ip
 
     @classmethod
-    def from_env(cls) -> "CheckfrontApiClient | None":
-        settings = get_settings()
-        base_url = settings.checkfront_api_url.rstrip("/")
-        if not base_url or not settings.checkfront_api_key or not settings.checkfront_api_secret:
-            return None
-        return cls(
-            base_url=base_url,
-            api_key=settings.checkfront_api_key,
-            api_secret=settings.checkfront_api_secret,
-            client_ip=settings.checkfront_api_client_ip,
-        )
-
-    @classmethod
     def from_account(cls, account) -> "CheckfrontApiClient | None":
         """A client for a ``CheckfrontAccount``, or None without API credentials."""
         if not account or not account.api_configured:

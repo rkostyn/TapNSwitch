@@ -787,8 +787,6 @@ export async function removeLane(laneId: string): Promise<Floor> {
 /** The account's Checkfront settings. Secrets are never sent back. */
 export interface CheckfrontSettings {
   configured: boolean
-  /** Using the server's CHECKFRONT_* variables (the legacy single-venue setup) */
-  from_env?: boolean
   api_url?: string
   api_key?: string
   has_secret?: boolean
@@ -841,7 +839,6 @@ export interface BookingSettings {
   system_name: string
   supported: boolean
   configured: boolean
-  from_env?: boolean
   api_url?: string
   api_key?: string
   has_secret?: boolean

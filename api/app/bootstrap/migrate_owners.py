@@ -2,13 +2,12 @@
 On startup, rewrite them to the user's id, so users can be renamed.
 
 Idempotent: an owner that already is a user id is left alone. Events stored
-before owners existed belong to their creator, or for Checkfront imports, to
-the CHECKFRONT_OWNER user. An owner that matches no user is left unchanged
+before owners existed belong to their creator. Checkfront imports from then
+name no User, so they, and any owner that matches no user, are left unchanged
 (the event is then visible to no account) and logged.
 """
 from app.db.mongo import DB_NAME, MongoClient
 from app.logger import get_logger
-from app.settings import get_settings
 
 logger = get_logger(__name__)
 
@@ -20,7 +19,6 @@ async def migrate_owners(mongo_client: MongoClient) -> None:
     async for doc in users.find({}, {"_id": 0, "user_id": 1, "user_name": 1}):
         ids.add(doc["user_id"])
         by_name[doc["user_name"]] = doc["user_id"]
-    checkfront_owner = get_settings().checkfront_owner
 
     def to_id(name: str | None) -> str | None:
         if not name:
@@ -36,7 +34,7 @@ async def migrate_owners(mongo_client: MongoClient) -> None:
         if owner:
             new = to_id(owner)
         elif doc.get("source") == "checkfront":
-            new = to_id(checkfront_owner)
+            new = None
         else:
             new = to_id(doc.get("created_by"))
         if new:
@@ -53,4 +51,4 @@ async def migrate_owners(mongo_client: MongoClient) -> None:
     if moved:
         logger.info("Set the owner of %d event(s) to user ids", moved)
     if orphaned:
-        logger.warning("%d event(s) have no owner that matches a user; set CHECKFRONT_OWNER for old Checkfront imports", orphaned)
+        logger.warning("%d event(s) have no owner that matches a user", orphaned)

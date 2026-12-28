@@ -56,15 +56,8 @@ class Settings(BaseSettings):
     # e.g. from ``python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"``
     secrets_key: str = ""
 
-    # Checkfront. Each user (venue account) stores its own credentials from the
-    # admin panel. The CHECKFRONT_API_* / CHECKFRONT_WEBHOOK_SECRET variables are
-    # the legacy single-venue setup and only apply to the CHECKFRONT_OWNER user,
-    # who also owns Checkfront events imported before events had owners.
-    checkfront_owner: str = ""
-    checkfront_webhook_secret: str = ""
-    checkfront_api_url: str = ""
-    checkfront_api_key: str = ""
-    checkfront_api_secret: str = ""
+    # How Checkfront Bookings are imported, for every Venue. Credentials aren't
+    # set here: each Venue stores its own in Settings or the admin panel.
     checkfront_api_client_ip: str = "127.0.0.1"
     checkfront_sync_interval_seconds: int = 0
     checkfront_group_mode: str = "session"
@@ -121,10 +114,6 @@ class Settings(BaseSettings):
     def accept_status_set(self) -> set[str]:
         statuses = {part.upper() for part in _csv(self.checkfront_accept_statuses)}
         return statuses or set(DEFAULT_ACCEPT_STATUSES)
-
-    @property
-    def checkfront_api_configured(self) -> bool:
-        return bool(self.checkfront_api_url and self.checkfront_api_key and self.checkfront_api_secret)
 
     @property
     def venue_tz(self) -> ZoneInfo:

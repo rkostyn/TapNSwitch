@@ -42,10 +42,6 @@ All variables are read through one `Settings` class in `app/settings.py` (pydant
 | `INITIAL_ADMIN_EMAIL` | `admin@local.dev` | Email for that first admin |
 | `SECRETS_KEY` | — | Fernet key that encrypts each account's stored Checkfront secret and webhook key. Needed before credentials can be saved in the admin panel. Make one with `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`; changing it makes stored secrets unreadable until re-entered |
 | `APP_URL` | — | Public address of the scoring app, used for the lane TV links in the admin panel (e.g. `https://scores.example.com`). Unset: the panel shows paths only |
-| `CHECKFRONT_OWNER` | — | Legacy single-venue setup: the user the `CHECKFRONT_API_*`/`CHECKFRONT_WEBHOOK_SECRET` variables belong to, and the owner of Checkfront events imported before events had owners. Ignored for other accounts, and for this one once it saves its own credentials |
-| `CHECKFRONT_WEBHOOK_SECRET` | — | Shared secret for the legacy `POST /integrations/checkfront/webhook`; the webhook answers 503 until set |
-| `CHECKFRONT_API_URL` | — | Checkfront API base URL, e.g. `https://<site>.checkfront.com/api/3.0` |
-| `CHECKFRONT_API_KEY` / `CHECKFRONT_API_SECRET` | — | Checkfront API token; pull sync needs URL, key and secret |
 | `CHECKFRONT_API_CLIENT_IP` | `127.0.0.1` | Sent to Checkfront as `X-Forwarded-For` |
 | `CHECKFRONT_SYNC_INTERVAL_SECONDS` | `0` | Background pull interval; `0` disables it. Must be an integer |
 | `CHECKFRONT_GROUP_MODE` | `session` | `booking` (one event per booking) or `session` (merge by time slot + item); anything else means `session` |
@@ -58,7 +54,7 @@ All variables are read through one `Settings` class in `app/settings.py` (pydant
 
 ## Venue accounts
 
-A user is a venue account (Baltimore, Durham, ...), not a thrower. Accounts are identified by `user_id` (a UUID): tokens, event owners, floors and lane links all use it, so an account can be renamed (admin panel) without losing anything. On startup, events and lane links stored with a user *name* as owner are rewritten to the id; Checkfront events stored before owners existed go to `CHECKFRONT_OWNER` (an event whose owner matches no user is logged and stays hidden).
+A User is who signs in (Baltimore, Durham, ...), never a Player. Users are identified by `user_id` (a UUID): tokens, Event owners, Floors and lane links all use it, so a User can be renamed (admin panel) without losing anything. On startup, events and lane links stored with a user *name* as owner are rewritten to the id. An event whose owner matches no User, including Checkfront imports stored before Events had owners, is logged and stays hidden.
 
 Each account owns:
 

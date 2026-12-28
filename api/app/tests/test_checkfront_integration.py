@@ -4,6 +4,7 @@ from app.integrations.checkfront.parser import parse_checkfront_payload
 from app.repositories.event_repository import EventRepository
 from app.services.checkfront_events import sync_checkfront_booking
 from app.tests.fakes import FakeMongoClient
+from app.tests.helpers import SECRETS_KEY, account_headers, new_account
 
 SAMPLE_BOOKING = {
     "@attributes": {"version": "3.0", "host": "urbanaxes.checkfront.com"},
@@ -117,25 +118,14 @@ async def test_sync_checkfront_booking_session_mode_merges_names(monkeypatch):
     assert event_two.players == ["Jordan Smith", "Alex Lee"]
 
 
-def test_checkfront_webhook_requires_secret(client, monkeypatch):
-    monkeypatch.delenv("CHECKFRONT_WEBHOOK_SECRET", raising=False)
-    response = client.post("/integrations/checkfront/webhook", json=SAMPLE_BOOKING)
-    assert response.status_code == 503
-
-
-def test_checkfront_webhook_creates_event(client, monkeypatch):
+def test_the_webhook_without_a_venue_is_gone(client, monkeypatch):
     monkeypatch.setenv("CHECKFRONT_WEBHOOK_SECRET", "test-secret")
-    monkeypatch.setenv("CHECKFRONT_GROUP_MODE", "booking")
     response = client.post(
         "/integrations/checkfront/webhook",
         json=SAMPLE_BOOKING,
         headers={"X-Checkfront-Webhook-Key": "test-secret"},
     )
-    assert response.status_code == 200
-    data = response.json()
-    assert data["source"] == "checkfront"
-    assert data["players"] == ["Jordan Smith"]
-    assert data["ruleset"] == "iatf"
+    assert response.status_code == 404
 
 
 API_INDEX_ENTRY = {
@@ -390,10 +380,7 @@ async def test_pull_checkfront_bookings(monkeypatch):
     assert result.events[0].players == ["Jordan Smith"]
 
 
-def test_checkfront_sync_requires_auth(client, monkeypatch):
-    monkeypatch.setenv("CHECKFRONT_API_URL", "https://example.checkfront.com/api/3.0")
-    monkeypatch.setenv("CHECKFRONT_API_KEY", "key")
-    monkeypatch.setenv("CHECKFRONT_API_SECRET", "secret")
+def test_checkfront_sync_requires_auth(client):
     response = client.post("/integrations/checkfront/sync")
     assert response.status_code in {401, 403}
 
@@ -403,19 +390,17 @@ def test_checkfront_status_requires_auth(client):
     assert response.status_code in {401, 403}
 
 
-def test_checkfront_status_reports_configuration(client, monkeypatch, auth_token):
-    # Environment credentials belong to the CHECKFRONT_OWNER user only
-    monkeypatch.setenv("CHECKFRONT_OWNER", "testuser")
-    monkeypatch.setenv("CHECKFRONT_API_URL", "https://urbanaxesbaltimore.checkfront.com/api/3.0")
-    monkeypatch.setenv("CHECKFRONT_API_KEY", "key")
-    monkeypatch.setenv("CHECKFRONT_API_SECRET", "secret")
+def test_checkfront_status_reports_configuration(client, monkeypatch):
+    monkeypatch.setenv("SECRETS_KEY", SECRETS_KEY)
     monkeypatch.setenv("CHECKFRONT_SYNC_INTERVAL_SECONDS", "300")
     monkeypatch.setenv("CHECKFRONT_GROUP_MODE", "booking")
+    auth = account_headers(client, new_account("cf-status"))
+    saved = client.put("/account/checkfront", headers=auth, json={
+        "api_url": "https://urbanaxesbaltimore.checkfront.com/api/3.0", "api_key": "key", "api_secret": "secret",
+    })
+    assert saved.status_code == 200, saved.text
 
-    response = client.get(
-        "/integrations/checkfront/status",
-        headers={"Authorization": f"Bearer {auth_token}"},
-    )
+    response = client.get("/integrations/checkfront/status", headers=auth)
     assert response.status_code == 200
     data = response.json()
     assert data["configured"] is True

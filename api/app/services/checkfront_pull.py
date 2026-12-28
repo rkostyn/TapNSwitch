@@ -26,9 +26,9 @@ async def pull_checkfront_bookings(
     start_date: str = "today",
     account=None,
 ) -> CheckfrontPullResult:
-    """Import ``account``'s bookings onto its owner's floor. Without an account
-    (tests, legacy) the environment credentials and field keys are used."""
-    api = client or (CheckfrontApiClient.from_account(account) if account else CheckfrontApiClient.from_env())
+    """Import a Venue's Bookings onto its Floor. ``client`` stands in for the
+    API client its stored credentials would make (tests)."""
+    api = client or CheckfrontApiClient.from_account(account)
     if api is None:
         raise CheckfrontApiError("Checkfront API credentials are not configured")
 

@@ -107,8 +107,8 @@ async def sync_checkfront_booking(
     source: str = "checkfront",
     booking_system: str | None = None,
 ) -> Event | None:
-    """Create or update the event for a booking on ``owner``'s floor (None: the
-    legacy CHECKFRONT_OWNER, unscoped lookups)."""
+    """Create or update the event for a booking on ``owner``'s floor (None:
+    no owner, unscoped lookups; every route passes one)."""
     floor = await get_floor(repo.mongo_client, owner) if owner else None
     if is_placeholder_booking(booking):
         logger.info("Skipping Checkfront booking %s: placeholder item", booking.code)

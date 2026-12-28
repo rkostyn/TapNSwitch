@@ -9,8 +9,7 @@ from app.settings import DEFAULT_ACCEPT_STATUSES, get_settings
 _VARS = [
     "LOG_LEVEL", "ENV", "APP_NAME", "CORS_ORIGINS",
     "INITIAL_ADMIN_PASSWORD", "INITIAL_ADMIN_USERNAME", "INITIAL_ADMIN_EMAIL",
-    "CHECKFRONT_WEBHOOK_SECRET", "CHECKFRONT_API_URL", "CHECKFRONT_API_KEY",
-    "CHECKFRONT_API_SECRET", "CHECKFRONT_API_CLIENT_IP", "CHECKFRONT_SYNC_INTERVAL_SECONDS",
+    "CHECKFRONT_API_CLIENT_IP", "CHECKFRONT_SYNC_INTERVAL_SECONDS",
     "CHECKFRONT_GROUP_MODE", "CHECKFRONT_PLAYER_FIELD_KEYS", "CHECKFRONT_ACCEPT_STATUSES",
     "CHECKFRONT_PULL_FETCH_DETAIL", "VENUE_TIMEZONE", "CHECKFRONT_TIMEZONE",
 ]
@@ -38,7 +37,6 @@ def test_defaults(clean_env):
     assert s.player_field_key_list == []
     assert s.accept_status_set == set(DEFAULT_ACCEPT_STATUSES)
     assert s.checkfront_pull_fetch_detail is True
-    assert not s.checkfront_api_configured
     assert str(s.venue_tz) == "America/New_York"
 
 
@@ -66,9 +64,6 @@ def test_parsing(clean_env):
     clean_env.setenv("CHECKFRONT_PLAYER_FIELD_KEYS", "thrower_names, participant_names,")
     clean_env.setenv("CHECKFRONT_ACCEPT_STATUSES", "paid, conf")
     clean_env.setenv("CHECKFRONT_SYNC_INTERVAL_SECONDS", " 300 ")
-    clean_env.setenv("CHECKFRONT_API_URL", " https://x.test/api/ ")
-    clean_env.setenv("CHECKFRONT_API_KEY", "k")
-    clean_env.setenv("CHECKFRONT_API_SECRET", "s")
     s = get_settings()
     assert s.log_level == "DEBUG"
     assert s.is_production
@@ -77,8 +72,6 @@ def test_parsing(clean_env):
     assert s.player_field_key_list == ["thrower_names", "participant_names"]
     assert s.accept_status_set == {"PAID", "CONF"}
     assert s.checkfront_sync_interval_seconds == 300
-    assert s.checkfront_api_url == "https://x.test/api/"
-    assert s.checkfront_api_configured
 
 
 def test_unknown_group_mode_falls_back_to_session(clean_env):
