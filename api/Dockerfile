@@ -12,4 +12,6 @@ RUN pip install --no-cache-dir --upgrade pip && \
 
 COPY app ./
 
-CMD ["fastapi", "run", "/app/main.py", "--port", "80", "--workers", "1"]
+# Without uvicorn's own proxy handling, which trusts 127.0.0.1: TRUSTED_PROXIES
+# alone decides whose X-Forwarded-For counts
+CMD ["fastapi", "run", "/app/main.py", "--port", "80", "--workers", "1", "--no-proxy-headers"]

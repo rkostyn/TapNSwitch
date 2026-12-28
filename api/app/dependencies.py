@@ -4,6 +4,7 @@ import secrets
 from fastapi import Depends, HTTPException, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
+from app.client_ip import client_ip
 from app.db.mongo import MongoClient
 from app.db.redis import RedisClient
 from app.logger import get_logger
@@ -40,8 +41,8 @@ async def _count_request(redis: RedisClient, key: str, who: str, limit: int, win
 def rate_limit(limit: int, window: int = 60):
     """Limit a route per client IP."""
     async def _check(request: Request):
-        path, client_ip = request.url.path, request.client.host
-        await _count_request(get_redis_client(request), f"{path}:{client_ip}", f"{client_ip} on {path}", limit, window)
+        path, ip = request.url.path, client_ip(request)
+        await _count_request(get_redis_client(request), f"{path}:{ip}", f"{ip} on {path}", limit, window)
     return _check
 
 

@@ -15,6 +15,7 @@ Conventions kept from the old scattered ``os.getenv`` calls:
 """
 import os
 import re
+from ipaddress import ip_network
 from urllib.parse import unquote
 from zoneinfo import ZoneInfo
 
@@ -58,6 +59,10 @@ class Settings(BaseSettings):
     # Public address of the scoring app, for the TV and board links shown in
     # the admin panel (e.g. https://scores.example.com). Unset: paths only.
     app_url: str = ""
+
+    # Proxies whose X-Forwarded-For names the real client, for the rate limits:
+    # comma-separated IPs and CIDRs. Unset: the header is ignored.
+    trusted_proxies: str = ""
 
     # Bearer token that /metrics requires. Unset: there is no /metrics.
     metrics_token: str = ""
@@ -103,6 +108,18 @@ class Settings(BaseSettings):
     def _lower(cls, value: str) -> str:
         return value.lower()
 
+    @field_validator("trusted_proxies")
+    @classmethod
+    def _addresses(cls, value: str) -> str:
+        """Refuse a typo at startup: ignoring it would put every client behind
+        that proxy under one rate limit."""
+        for proxy in _csv(value):
+            try:
+                ip_network(proxy, strict=False)
+            except ValueError:
+                raise ValueError(f"TRUSTED_PROXIES must list IP addresses or CIDRs, not {proxy!r}") from None
+        return value
+
     @field_validator("checkfront_group_mode")
     @classmethod
     def _group_mode(cls, value: str) -> str:
@@ -129,6 +146,10 @@ class Settings(BaseSettings):
     @property
     def redis_password(self) -> str:
         return _uri_password(self.redis_uri)
+
+    @property
+    def trusted_proxy_list(self) -> list[str]:
+        return _csv(self.trusted_proxies)
 
     @property
     def cors_origin_list(self) -> list[str]:

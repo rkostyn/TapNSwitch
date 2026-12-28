@@ -37,6 +37,7 @@ All variables are read through one `Settings` class in `app/settings.py` (pydant
 | `APP_NAME` | — | Application name shown in OpenAPI UI |
 | `LOG_LEVEL` | `INFO` | Python log level |
 | `CORS_ORIGINS` | `APP_URL`; all origins in development | Comma-separated allowed origins. Production refuses a wildcard, and needs this or `APP_URL` |
+| `TRUSTED_PROXIES` | — | Comma-separated IPs and CIDRs of the proxies in front of the API. A request from one of them is rate limited by the client address in its `X-Forwarded-For`; from anywhere else the header is ignored. Anything that isn't an address stops the API starting |
 | `METRICS_TOKEN` | — | Turns on Prometheus metrics at `/metrics`, which then require `Authorization: Bearer <METRICS_TOKEN>`. Unset: `/metrics` answers 404 |
 | `INITIAL_ADMIN_PASSWORD` | — | If set and no admin exists, create one on startup |
 | `INITIAL_ADMIN_USERNAME` | `admin` | Username for that first admin |
@@ -51,7 +52,7 @@ All variables are read through one `Settings` class in `app/settings.py` (pydant
 | `CHECKFRONT_PULL_FETCH_DETAIL` | `true` | Fetch each booking's detail during pull; `0`/`false`/`no` turn it off |
 | `VENUE_TIMEZONE` | `America/New_York` | Timezone for "today" filters (`CHECKFRONT_TIMEZONE` is the legacy fallback) |
 
-`FORWARDED_ALLOW_IPS` is read by uvicorn, not the app: it lists the proxy IPs whose `X-Forwarded-For` is trusted (default `127.0.0.1`). The app itself does not read `CF-Connecting-IP`.
+`TRUSTED_PROXIES` alone decides whose `X-Forwarded-For` counts. uvicorn has its own handling of that header, which trusts `127.0.0.1` (or `FORWARDED_ALLOW_IPS`) and rewrites the address before the app sees it, so always start the API with `--no-proxy-headers`, as the Dockerfile does. The app does not read `CF-Connecting-IP`.
 
 ## Venue accounts
 
@@ -114,7 +115,7 @@ export MONGODB_URI="mongodb://localhost:27017/admin"
 export REDIS_URI="redis://localhost:6379/0"
 
 # Run the API
-uvicorn app.main:app --reload --port 8000
+uvicorn app.main:app --reload --port 8000 --no-proxy-headers
 ```
 
 API docs (Swagger UI) will be available at `http://localhost:8000/`.

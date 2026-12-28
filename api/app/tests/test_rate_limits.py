@@ -1,10 +1,13 @@
 """Rate limits: who is counted, on both ways to sign in, and behind a proxy."""
 import base64
+import uuid
 
 import pytest
 from fastapi.testclient import TestClient
+from pydantic import ValidationError
 
 from app.main import app
+from app.settings import get_settings
 from app.tests.conftest import _fake_redis
 from app.tests.helpers import login, new_account
 
@@ -75,3 +78,67 @@ def test_both_ways_to_sign_in_share_the_username_limit(at):
         assert admin_login(at(f"203.0.113.{n}"), admin, "wrong-password").status_code == 200
     assert admin_login(at("203.0.113.99"), admin).status_code == 429
     assert login(at("203.0.113.99"), admin).status_code == 429
+
+
+# ---------------------------------------------------------------------------
+# Behind a proxy: TRUSTED_PROXIES
+# ---------------------------------------------------------------------------
+
+def limited_together(http_1, forwarded_1, http_2, forwarded_2) -> bool:
+    """Whether a second caller is refused once the first has used up the limit."""
+    def attempt(http, forwarded):
+        # A new name each time, so only the per-IP limit can refuse it
+        raw = base64.b64encode(f"{new_name()}:wrong-password".encode()).decode()
+        sent = [("X-Forwarded-For", value) for value in forwarded]
+        return http.post("/auth/login", json={"credentials": raw}, headers=sent).status_code
+    assert [attempt(http_1, forwarded_1) for _ in range(11)] == [401] * 10 + [429]
+    return attempt(http_2, forwarded_2) == 429
+
+
+def new_name() -> str:
+    return f"guess-{uuid.uuid4().hex}"
+
+
+@pytest.mark.parametrize("trusted", ["", "10.0.0.9", "10.1.0.0/16"])
+def test_a_forwarding_header_from_an_unlisted_peer_is_ignored(at, monkeypatch, trusted):
+    monkeypatch.setenv("TRUSTED_PROXIES", trusted)
+    assert limited_together(at("10.0.0.1"), ["203.0.113.1"], at("10.0.0.1"), ["203.0.113.2"])
+
+
+@pytest.mark.parametrize("trusted", ["10.0.0.1", " 192.0.2.7 , 10.0.0.1", "10.0.0.0/24", "10.0.0.7/24"])
+def test_clients_behind_a_trusted_proxy_are_limited_apart(at, monkeypatch, trusted):
+    monkeypatch.setenv("TRUSTED_PROXIES", trusted)
+    assert not limited_together(at("10.0.0.1"), ["203.0.113.1"], at("10.0.0.1"), ["203.0.113.2"])
+
+
+@pytest.mark.parametrize("first,second", [
+    # The proxy adds the address it saw on the right; the rest is the caller's own claim
+    (["1.1.1.1, 203.0.113.1"], ["2.2.2.2, 203.0.113.1"]),
+    (["1.1.1.1", "203.0.113.1"], ["2.2.2.2", "203.0.113.1"]),
+    # Through a second trusted proxy
+    (["1.1.1.1, 203.0.113.1, 10.0.0.2"], ["2.2.2.2, 203.0.113.1, 10.0.0.3"]),
+    # A claim to be a trusted proxy
+    (["10.0.0.4, 203.0.113.1"], ["10.0.0.5, 203.0.113.1"]),
+    # The same address, written differently
+    (["203.0.113.1:5000"], ["::ffff:203.0.113.1"]),
+    (["2001:db8::1"], ["[2001:DB8:0::1]:443"]),
+    # Not an address: counted as the proxy itself
+    (["nonsense-1"], ["1.1.1.1, nonsense-2"]),
+    ([], [""]),
+])
+def test_a_client_cannot_dodge_the_limit_through_a_trusted_proxy(at, monkeypatch, first, second):
+    monkeypatch.setenv("TRUSTED_PROXIES", "10.0.0.0/24")
+    assert limited_together(at("10.0.0.1"), first, at("10.0.0.1"), second)
+
+
+def test_a_trusted_proxy_seen_as_ipv4_over_ipv6_is_still_trusted(at, monkeypatch):
+    monkeypatch.setenv("TRUSTED_PROXIES", "10.0.0.1")
+    peer = "::ffff:10.0.0.1"
+    assert not limited_together(at(peer), ["203.0.113.1"], at(peer), ["203.0.113.2"])
+
+
+@pytest.mark.parametrize("value", ["proxy.example.com", "10.0.0.1, *", "10.0.0.0/33"])
+def test_a_trusted_proxy_that_is_not_an_address_is_refused(monkeypatch, value):
+    monkeypatch.setenv("TRUSTED_PROXIES", value)
+    with pytest.raises(ValidationError, match="TRUSTED_PROXIES"):
+        get_settings()

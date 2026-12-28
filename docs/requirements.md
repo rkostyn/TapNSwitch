@@ -31,7 +31,7 @@ A User is an account that signs in, not a Player (users != players).
   - One User can be signed in on many Clients (iPads, phones, computers) at once; each Client has its own client_id.
 
 When a user puts in the wrong password and the API returns a 401, notify them of the password being wrong.
-Signing in is limited to 10 attempts a minute per IP address, in the app and in the admin panel each, and to 10 a minute per username across both. An unknown username is limited the same way, so the limit doesn't show which usernames exist.
+Signing in is limited to 10 attempts a minute per IP address, in the app and in the admin panel each, and to 10 a minute per username across both. An unknown username is limited the same way, so the limit doesn't show which usernames exist. Behind a proxy, the address is the client's own only when the deploy lists that proxy as trusted; otherwise forwarding headers are ignored.
 When a user is successfully logged in, remove the login and register buttons and replace it with the users name.
 When a user logs in their token is valid for a week.  
 If a users token is older than 12 hours, refresh the token without prompting the user.

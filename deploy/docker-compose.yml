@@ -44,6 +44,7 @@ services:
       # mock events for the initial admin, recreated on every start
       ENV: ${ENV:-production}
       CORS_ORIGINS: ${CORS_ORIGINS:-}
+      TRUSTED_PROXIES: ${TRUSTED_PROXIES:-}
       METRICS_TOKEN: ${METRICS_TOKEN:-}
       INITIAL_ADMIN_PASSWORD: ${INITIAL_ADMIN_PASSWORD:-}
       INITIAL_ADMIN_USERNAME: ${INITIAL_ADMIN_USERNAME:-admin}

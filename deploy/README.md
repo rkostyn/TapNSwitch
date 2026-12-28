@@ -25,6 +25,15 @@ put a TLS proxy in front of both the app and the API, and set `APP_URL` and
 `API_URL` to their `https://` addresses. The API sends HSTS, and the admin
 panel's cookie only travels over HTTPS.
 
+Set `TRUSTED_PROXIES` to that proxy's address, as an IP or CIDR (comma-separated
+when there are several). Rate limits then count each client by the address the
+proxy adds to `X-Forwarded-For`. While it is empty the header is ignored, and
+everyone behind the proxy shares one limit. List the address the API sees: a
+proxy running on the Docker host itself usually arrives as the gateway of the
+compose network (`docker network inspect deploy_default`). List only proxies,
+and let clients reach the API only through them: a listed address can claim to
+be any client.
+
 Prometheus metrics are off by default. Set `METRICS_TOKEN` to serve them at the
 API's `/metrics`, and have your monitoring send
 `Authorization: Bearer <METRICS_TOKEN>`.

@@ -16,7 +16,7 @@ GOOD = {
     "SECRETS_KEY": "s3crets-key",
     "APP_URL": "https://scores.test",
 }
-VARS = [*GOOD, "CORS_ORIGINS", "METRICS_TOKEN"]
+VARS = [*GOOD, "CORS_ORIGINS", "METRICS_TOKEN", "TRUSTED_PROXIES"]
 
 
 @pytest.fixture
