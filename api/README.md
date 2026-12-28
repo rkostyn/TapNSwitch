@@ -33,7 +33,7 @@ All variables are read through one `Settings` class in `app/settings.py` (pydant
 
 | Variable | Default | Description |
 |---|---|---|
-| `ENV` | `development` | Anything other than `development` is production: no API docs, HSTS, CORS limited to `CORS_ORIGINS`, and no start while `INITIAL_ADMIN_PASSWORD`, `SECRETS_KEY` or the password in `MONGODB_URI` or `REDIS_URI` is empty or `changeme`. The stock deploy sets `production`. `development` replaces a set of mock events for the initial admin on every start (random Player names): round robin groups of 3 and 10, and Swiss tournaments of 5 (2 rounds, 2-round matches) and 25 (5 rounds, 3-round matches), each with the top 8 to the bracket |
+| `ENV` | `development` | Anything other than `development` is production: no API docs, HSTS, CORS limited to `CORS_ORIGINS`, and no start while `INITIAL_ADMIN_PASSWORD`, `SECRETS_KEY` or the password in `MONGODB_URI` or `REDIS_URI` is empty or `changeme`. The stock deploy sets `production`. `development` recreates mock events for the initial admin on every start, with random names. On IATF: Round Robin events of 3 and 10 Players, and Swiss tournaments of 5 (2 Swiss Rounds, 2-round matches) and 25 (5 Swiss Rounds, 3-round matches), both with the top 8 to the Bracket. On Urban: a Round Robin event of 4 Players and a Swiss tournament of 7 (3 Swiss Rounds, 2-round matches, a Ghost Match each Swiss Round, top 4 to the Bracket) |
 | `APP_NAME` | — | Application name shown in OpenAPI UI |
 | `LOG_LEVEL` | `INFO` | Python log level |
 | `CORS_ORIGINS` | `APP_URL`; all origins in development | Comma-separated allowed origins. Production refuses a wildcard, and needs this or `APP_URL` |
