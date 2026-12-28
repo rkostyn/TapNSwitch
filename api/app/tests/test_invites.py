@@ -96,6 +96,25 @@ def test_a_failed_registration_leaves_the_invite_usable(client, admin, fields):
     assert register(client, invite, name).status_code == 200
 
 
+@pytest.mark.parametrize("lose_access", [
+    lambda client, admin, user: client.post(f"/admin/users/{user}/flags", json={"is_admin": False}, cookies=admin),
+    lambda client, admin, user: client.post(f"/admin/users/{user}/flags", json={"disabled": True}, cookies=admin),
+    lambda client, admin, user: client.delete(f"/admin/users/{user}", cookies=admin),
+], ids=["demoted", "disabled", "deleted"])
+def test_an_invite_stops_working_when_its_creator_loses_admin_access(client, admin, lose_access):
+    creator = new_account("invite-creator", is_admin=True)
+    invite = create_invite(client, admin_sign_in(client, creator))
+    others_invite = create_invite(client, admin)
+    assert lose_access(client, admin, creator["user_id"]).is_success
+    name = f"guest-of-{creator['name']}"
+
+    response = register(client, invite, name)
+
+    assert (response.status_code, response.json()["detail"]) == (400, REFUSAL)
+    # The name is still free, so no User was created; another Admin's Invite still works
+    assert register(client, others_invite, name).status_code == 200
+
+
 def test_spaces_around_a_username_are_dropped(client, admin):
     response = register(client, create_invite(client, admin), "spaced-name", username=" spaced-name ")
     assert response.json()["username"] == "spaced-name"

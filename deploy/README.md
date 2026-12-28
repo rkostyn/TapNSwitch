@@ -40,7 +40,8 @@ Everyday groups and tournaments run in the same deployment; a tournament is an
 event type chosen when the event is created.
 
 To let someone join, use **create Invite** in the admin panel and send them the
-link. It works once and expires in 7 days.
+link. It works once, expires in 7 days, and stops working if you lose admin
+access.
 
 Each user is a venue account with its own floor, Checkfront credentials and
 lane TV links, all managed on the user's page in the admin panel. Set

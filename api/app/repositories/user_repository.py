@@ -153,6 +153,11 @@ class UserRepository:
         user_doc = await collection.find_one({"user_name": user_name}, {"is_admin": 1})
         return bool(user_doc and user_doc.get("is_admin"))
 
+    async def is_active_admin(self, user_id: str) -> bool:
+        """Whether ``user_id`` still exists, enabled and with admin access."""
+        doc = await self.get_user_doc(user_id)
+        return bool(doc and doc.get("is_admin") and not doc.get("disabled"))
+
     async def has_any_admin(self) -> bool:
         collection = await self._collection()
 

@@ -142,7 +142,7 @@ Event
 
 | Method | Path | Auth | Description |
 |---|---|---|---|
-| `POST` | `/auth/register` | No | Create a User from an Invite: `username`, `email`, `password` and `invite`. 400 if the Invite is unknown, used or expired |
+| `POST` | `/auth/register` | No | Create a User from an Invite: `username`, `email`, `password` and `invite`. 400 if the Invite is unknown, used or expired, or its creator is no longer an active Admin |
 | `POST` | `/auth/login` | No | Login, returns bearer token |
 | `POST` | `/auth/refresh` | Yes | A new token in place of the presented one, which stops working 60 seconds later |
 | `POST` | `/auth/logout` | Yes | Invalidate current token |
@@ -150,7 +150,7 @@ Event
 
 Login expects `credentials` as a base64-encoded (UTF-8) `username:password` string.
 
-**Invites:** an Admin creates one under **create Invite** in the admin panel, which shows its link, `{APP_URL}/#/invite/{token}`, only then. The `invites` collection keeps a SHA-256 hash of the token, who created it, when, and when it expires (7 days). Registering takes the Invite out of the store before creating the User, so it works once even for two requests at the same time, and puts it back if no User was created.
+**Invites:** an Admin creates one under **create Invite** in the admin panel, which shows its link, `{APP_URL}/#/invite/{token}`, only then. The `invites` collection keeps a SHA-256 hash of the token, who created it, when, and when it expires (7 days). Registering checks that the creator is still an Admin and not disabled, so an Invite stops working when they lose admin access. Registering takes the Invite out of the store before creating the User, so it works once even for two requests at the same time, and puts it back if no User was created.
 
 ### Events — `/event`
 

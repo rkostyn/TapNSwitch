@@ -39,16 +39,17 @@ async def register(body: RegisterRequest = Body(...), mongo_client: MongoClient 
     """Create a User from an Invite, which works once."""
     logger.info("Register attempt")
     invites = InviteRepository(mongo_client)
+    users = UserRepository(mongo_client)
     # Claimed before the User is created, so two registrations at once can't share it
     invite = await invites.claim(body.invite)
-    if not invite:
-        logger.warning("Registration refused: unknown, used or expired Invite")
+    if not invite or not await users.is_active_admin(invite["created_by"]):
+        logger.warning("Registration refused: unknown, used or expired Invite, or its creator is no longer an Admin")
         raise HTTPException(
             status_code=400,
             detail="This Invite is not valid: it has expired or was already used. Ask for a new Invite.",
         )
     try:
-        user = await UserRepository(mongo_client).create_user(
+        user = await users.create_user(
             UserCreate(user_name=body.username, email=body.email, password=body.password)
         )
     except Exception as e:
