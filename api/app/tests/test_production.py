@@ -151,13 +151,17 @@ def test_development_cors_is_a_wildcard_until_origins_are_set(deploy):
     assert allowed_origin(module, "https://evil.test") is None
 
 
+# Swagger UI, ReDoc and the schema both are built from
+DOCS = ("/", "/redoc", "/openapi.json")
+
+
 def test_hsts_is_sent_and_docs_are_off_only_in_production(deploy):
     production = TestClient(deploy(**GOOD).app)
     assert "max-age=" in production.get("/startup-check").headers["Strict-Transport-Security"]
-    assert production.get("/").status_code == 404
+    assert [production.get(path).status_code for path in DOCS] == [404, 404, 404]
     development = TestClient(deploy().app)
     assert "Strict-Transport-Security" not in development.get("/startup-check").headers
-    assert development.get("/").status_code == 200
+    assert [development.get(path).status_code for path in DOCS] == [200, 200, 200]
 
 
 # ---------------------------------------------------------------------------

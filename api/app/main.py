@@ -120,6 +120,8 @@ app = FastAPI(
     title=f"{_settings.app_name} {int(time.time())}",
     docs_url=None if _is_production else "/",
     redoc_url=None if _is_production else "/redoc",
+    # The list of every endpoint, which the docs pages are built from
+    openapi_url=None if _is_production else "/openapi.json",
     version="1",
     contact={
         "email": "contact@yeetbox.net",
