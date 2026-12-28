@@ -16,6 +16,10 @@ Product requirements live in `docs/requirements.md`. Read the section for the ar
 
 In a git worktree, run `scripts/worktree-setup.sh [base-branch]` before running checks. It links `api/venv` and `app/node_modules` from the main checkout and, given a base branch, confirms HEAD is built on it.
 
+## Local testing
+
+After a UI change (app or admin panel), run `scripts/dev-up.sh` and open the changed screens in a browser. It starts the whole stack with mock events and prints the addresses and the Admin sign-in. If it says Docker is not running, ask the user to start it and wait for them before testing. `scripts/dev-up.sh --down` cleans up.
+
 ## Agent skills
 
 ### Issue tracker
