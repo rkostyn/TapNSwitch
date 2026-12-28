@@ -95,10 +95,15 @@ def test_the_page_ships_no_script(page):
     assert page.find_all("script") == []
 
 
-def test_every_local_file_the_page_uses_exists(page):
+def test_every_local_file_the_page_uses_exists_and_is_published(page):
     used = [
-        value for element in page.find_all() for name in ("href", "src")
+        value.lstrip("/") for element in page.find_all() for name in ("href", "src")
         if (value := element.attrs.get(name)) and not value.startswith(("https://", "mailto:", "#"))
     ]
+    published = [
+        line[1:] for line in (SPLASH / ".assetsignore").read_text(encoding="utf-8").splitlines()
+        if line.startswith("!")
+    ]
     assert used
-    assert [path for path in used if not (SPLASH / path.lstrip("/")).is_file()] == []
+    assert [path for path in used if not (SPLASH / path).is_file()] == []
+    assert [path for path in used if path not in published] == []

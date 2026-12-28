@@ -8,7 +8,7 @@ What it must say is under Splash Page in
 ## Preview it
 
 Open `index.html` in a browser, or serve it the way Cloudflare does (needs
-Node.js 22 or later):
+Node.js 22.19 or later):
 
     cd splash
     npx wrangler dev

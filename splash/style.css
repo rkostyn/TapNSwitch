@@ -4,7 +4,7 @@
   --color-bg-elevated: #1e2028;
   --color-text: #e2e8f0;
   --color-muted: #94a3b8;
-  --color-border: #334155;
+  --color-border-input: #334155;
   --color-purple: #a78bfa;
   --color-purple-strong: #7c3aed;
   --color-purple-strong-hover: #6d28d9;
@@ -128,7 +128,7 @@ h1 {
 
 .features li {
   padding-top: 20px;
-  border-top: 1px solid var(--color-border);
+  border-top: 1px solid var(--color-border-input);
 }
 
 .features p {
