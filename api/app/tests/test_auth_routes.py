@@ -69,7 +69,7 @@ def test_get_authenticated_user(client):
     assert response.status_code == 200
     data = response.json()
     assert data["user_name"] == "testuser"
-    assert data["email"] == "test-user@yeetbox.net"
+    assert data["email"] == "test-user@example.com"
 
 
 def test_get_user_unauthenticated(client):

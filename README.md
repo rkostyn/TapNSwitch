@@ -18,4 +18,4 @@ Licensed under **AGPLv3** — see [LICENSE](LICENSE). Distributed modifications 
 - **No proprietary re-wraps:** You cannot distribute closed-source forks, run closed hosted forks, or sell the software as a product without complying with AGPLv3 (source must be available to recipients and network users) or obtaining a [commercial license](LICENSING.md).
 - **Federation / SaaS / resale:** Multi-venue platforms, white-label products, and organizational rollouts (including IATF as a body) require a separate agreement — see [LICENSING.md](LICENSING.md).
 
-Commercial licensing: [contact@yeetbox.net](mailto:contact@yeetbox.net)
+Commercial licensing: [hello@tapnswitch.com](mailto:hello@tapnswitch.com)

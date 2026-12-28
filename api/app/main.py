@@ -124,7 +124,7 @@ app = FastAPI(
     openapi_url=None if _is_production else "/openapi.json",
     version="1",
     contact={
-        "email": "contact@yeetbox.net",
+        "email": "hello@tapnswitch.com",
     },
     license_info={
         "name": "AGPLv3",

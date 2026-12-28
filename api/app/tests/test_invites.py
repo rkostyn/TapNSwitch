@@ -84,7 +84,7 @@ def test_an_invite_expires_after_seven_days(client, admin, monkeypatch, age, sta
 
 @pytest.mark.parametrize("fields", [
     {"username": "testuser"},                    # taken
-    {"email": "test-user@yeetbox.net"},          # taken
+    {"email": "test-user@example.com"},          # taken
     {"password": "short"},
     {"username": "has:colon"},                   # sign-in splits the name off at the first colon
 ])

@@ -64,7 +64,7 @@ def _seed_test_data():
     users._docs.append({
         "user_id": "test-user-id-fixed",
         "user_name": "testuser",
-        "email": "test-user@yeetbox.net",
+        "email": "test-user@example.com",
         "password_hash": password_hash,
         "created_at": datetime.now(UTC),
         "is_admin": False,

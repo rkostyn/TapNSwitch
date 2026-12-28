@@ -22,7 +22,7 @@ def repo(fake_mongo):
 async def _create_testuser(repo):
     return await repo.create_user(UserCreate(
         user_name="testuser",
-        email="test-user@yeetbox.net",
+        email="test-user@example.com",
         password="testpassword",
     ))
 
@@ -30,7 +30,7 @@ async def _create_testuser(repo):
 async def test_create_and_get_user(repo):
     user = await _create_testuser(repo)
     assert user.user_name == "testuser"
-    assert user.email == "test-user@yeetbox.net"
+    assert user.email == "test-user@example.com"
     assert user.user_id
 
     fetched = await repo.get_user("testuser")
@@ -68,7 +68,7 @@ async def test_create_user_duplicate_email(repo):
     with pytest.raises(ValueError, match="already exists"):
         await repo.create_user(UserCreate(
             user_name="otheruser",
-            email="test-user@yeetbox.net",
+            email="test-user@example.com",
             password="somepassword123",
         ))
 
@@ -82,7 +82,7 @@ async def test_delete_user(repo):
     result = await repo.delete_user(UserDelete(
         user_id=user.user_id,
         user_name="testuser",
-        email="test-user@yeetbox.net",
+        email="test-user@example.com",
     ))
     assert result is True
     assert await repo.get_user("testuser") is None

@@ -15,7 +15,7 @@ That copyleft is intentional: changes that reach others—whether as downloads o
 
 AGPLv3 still permits some commercial activity when source obligations are met. We use a **dual-licensing** model for uses that compete with our business or re-package the product for profit without meeting those obligations:
 
-Contact [contact@yeetbox.net](mailto:contact@yeetbox.net) for a **separate written commercial license** before:
+Contact [hello@tapnswitch.com](mailto:hello@tapnswitch.com) for a **separate written commercial license** before:
 
 - Selling, sublicensing, or white-labeling TapNSwitch (or a derivative) as a scoring or venue-management product
 - Offering TapNSwitch (or a derivative) as a **hosted SaaS or multi-tenant platform** to third-party venues for a fee **without** providing source under AGPLv3
