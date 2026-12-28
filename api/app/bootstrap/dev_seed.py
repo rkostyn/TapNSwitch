@@ -1,4 +1,4 @@
-"""Mock events for development (ENV=development).
+"""Mock events for development (ENV=development, or unset).
 
 On every API start the mock events are deleted and made again for the initial
 admin user, with fresh random Player names. On IATF: two everyday Round Robin
@@ -57,7 +57,7 @@ def random_names(count: int, rng: random.Random) -> list[str]:
 async def seed_dev_events(mongo_client: MongoClient, rng: random.Random | None = None) -> int:
     """Replace the mock events; how many were made (0 outside development)."""
     settings = get_settings()
-    if settings.env != "development":
+    if settings.is_production:
         return 0
     admin = await UserRepository(mongo_client).get_user_doc_by_name(settings.initial_admin_username)
     if not admin:

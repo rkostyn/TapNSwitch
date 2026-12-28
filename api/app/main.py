@@ -17,6 +17,7 @@ from app.bootstrap.dev_seed import seed_dev_events
 from app.bootstrap.initial_admin import ensure_initial_admin
 from app.bootstrap.migrate_owners import migrate_owners
 from app.bootstrap.migrate_tie_breakers import migrate_tie_breaker_rounds
+from app.bootstrap.production_check import check_production_settings
 from app.bootstrap.remove_twin_rounds import remove_twin_rounds
 from app.db.indexes import ensure_indexes
 from app.db.mongo import MongoClient
@@ -76,6 +77,8 @@ async def _checkfront_sync_loop(mongo_client: MongoClient) -> None:
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     logger.info("Starting up")
+    # Before anything reaches a database
+    check_production_settings(get_settings())
     client = MongoClient()
     app.state.mongo_client = client
     redis = RedisClient()
@@ -86,7 +89,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     await ensure_initial_admin(client)
     await migrate_owners(client)
     await migrate_tie_breaker_rounds(client)
-    # ENV=development only: fresh mock events for the initial admin
+    # Development only: fresh mock events for the initial admin
     try:
         await seed_dev_events(client)
     except Exception:
@@ -128,11 +131,9 @@ app = FastAPI(
     }
 )
 
-_cors_origins = _settings.cors_origin_list
-
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=_cors_origins or ["*"],
+    allow_origins=_settings.allowed_origins,
     allow_methods=["*"],
     allow_headers=["*"],
 )

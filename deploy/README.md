@@ -1,11 +1,36 @@
 # Deploying
 
-    cp .env.example .env        # edit secrets
+    cp .env.example .env        # fill in the secrets and APP_URL
     docker compose up -d --build
 
 The frontend is served on port 8000 and the API on 8001. Set `FRONTEND_PORT`,
 `API_PORT` and `API_URL` in `.env` to change them. Data lives in the
 `deploy_mongo_data` and `deploy_redis_data` volumes.
+
+## Production
+
+The stack runs as production unless `.env` says `ENV=development`; any other
+name counts as production too. In production the API refuses to start, and logs
+which settings to fix, while:
+
+- `MONGO_PASSWORD`, `REDIS_PASSWORD`, `INITIAL_ADMIN_PASSWORD` or `SECRETS_KEY`
+  is empty or the `changeme` that `.env.example` used to ship.
+  `.env.example` says how to generate each one.
+- `APP_URL` and `CORS_ORIGINS` are both empty. Browsers may call the API only
+  from the origins in `CORS_ORIGINS`, or from `APP_URL` when that is empty. A
+  wildcard is refused.
+
+Production must sit behind HTTPS. The stock compose file serves plain HTTP, so
+put a TLS proxy in front of both the app and the API, and set `APP_URL` and
+`API_URL` to their `https://` addresses. The API sends HSTS, and the admin
+panel's cookie only travels over HTTPS.
+
+An install that still uses `changeme` needs more than a new `.env`: Mongo and
+the first Admin keep the password they were created with. Change the Mongo
+user's password in `mongosh` (`db.changeUserPassword`) and the Admin's in the
+admin panel, then put the new values in `.env` and restart.
+
+## Events and Venues
 
 Everyday groups and tournaments run in the same deployment; a tournament is an
 event type chosen when the event is created.

@@ -33,15 +33,15 @@ All variables are read through one `Settings` class in `app/settings.py` (pydant
 
 | Variable | Default | Description |
 |---|---|---|
-| `ENV` | — | `production` disables the API docs and sends HSTS. `development` replaces a set of mock events for the initial admin on every start (random thrower names): round robin groups of 3 and 10, and Swiss tournaments of 5 (2 rounds, 2-round matches) and 25 (5 rounds, 3-round matches), each with the top 8 to the bracket |
+| `ENV` | `development` | Anything other than `development` is production: no API docs, HSTS, CORS limited to `CORS_ORIGINS`, and no start while `INITIAL_ADMIN_PASSWORD`, `SECRETS_KEY` or the password in `MONGODB_URI` or `REDIS_URI` is empty or `changeme`. The stock deploy sets `production`. `development` replaces a set of mock events for the initial admin on every start (random Player names): round robin groups of 3 and 10, and Swiss tournaments of 5 (2 rounds, 2-round matches) and 25 (5 rounds, 3-round matches), each with the top 8 to the bracket |
 | `APP_NAME` | — | Application name shown in OpenAPI UI |
 | `LOG_LEVEL` | `INFO` | Python log level |
-| `CORS_ORIGINS` | — (all origins) | Comma-separated allowed origins |
+| `CORS_ORIGINS` | `APP_URL`; all origins in development | Comma-separated allowed origins. Production refuses a wildcard, and needs this or `APP_URL` |
 | `INITIAL_ADMIN_PASSWORD` | — | If set and no admin exists, create one on startup |
 | `INITIAL_ADMIN_USERNAME` | `admin` | Username for that first admin |
 | `INITIAL_ADMIN_EMAIL` | `admin@local.dev` | Email for that first admin |
 | `SECRETS_KEY` | — | Fernet key that encrypts each account's stored Checkfront secret and webhook key. Needed before credentials can be saved in the admin panel. Make one with `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`; changing it makes stored secrets unreadable until re-entered |
-| `APP_URL` | — | Public address of the scoring app, used for the lane TV links in the admin panel (e.g. `https://scores.example.com`). Unset: the panel shows paths only |
+| `APP_URL` | — | Public address of the scoring app, used for the lane TV links in the admin panel (e.g. `https://scores.example.com`). Unset: the panel shows paths only. Also the allowed origin in production when `CORS_ORIGINS` is empty |
 | `CHECKFRONT_API_CLIENT_IP` | `127.0.0.1` | Sent to Checkfront as `X-Forwarded-For` |
 | `CHECKFRONT_SYNC_INTERVAL_SECONDS` | `0` | Background pull interval; `0` disables it. Must be an integer |
 | `CHECKFRONT_GROUP_MODE` | `session` | `booking` (one event per booking) or `session` (merge by time slot + item); anything else means `session` |
