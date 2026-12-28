@@ -229,6 +229,8 @@ Login expects `credentials` as a base64-encoded (UTF-8) `username:password` stri
 
 A browser-based admin interface is available at `/admin/login`. Requires a User with `is_admin: true`, checked on every request.
 
+Every request under `/admin` other than `GET`, `HEAD` and `OPTIONS`, sign-in included, must carry an `Origin` (or a `Referer` when there is no `Origin`) that matches the panel's own origin, or it gets a `403`. That origin is the `Host` header with `https` in production and the request's own scheme in development, so a proxy must pass `Host` through. Scripts that call these routes have to send `Origin` themselves.
+
 To create an initial admin user:
 
 ```bash

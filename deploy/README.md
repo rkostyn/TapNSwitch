@@ -25,6 +25,12 @@ put a TLS proxy in front of both the app and the API, and set `APP_URL` and
 `API_URL` to their `https://` addresses. The API sends HSTS, and the admin
 panel's cookie only travels over HTTPS.
 
+The proxy must pass the `Host` header through unchanged, with the port when it
+isn't 443 (nginx: `proxy_set_header Host $http_host;`). The admin panel only
+accepts changes, sign-in included, sent from its own address, which is
+`https://` plus that `Host`; from anywhere else, plain `http://` included, they
+get a 403. The API logs both addresses when it refuses one.
+
 Set `TRUSTED_PROXIES` to that proxy's address, as an IP or CIDR (comma-separated
 when there are several). Rate limits then count each client by the address the
 proxy adds to `X-Forwarded-For`. While it is empty the header is ignored, and

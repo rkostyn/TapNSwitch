@@ -8,7 +8,7 @@ from pydantic import ValidationError
 
 from app.main import app
 from app.settings import get_settings
-from app.tests.conftest import _fake_redis
+from app.tests.conftest import OWN_ORIGIN, _fake_redis
 from app.tests.helpers import login, new_account
 
 
@@ -29,7 +29,7 @@ def clock(redis_client):
 @pytest.fixture
 def at(client):
     """The API as called from a given address."""
-    return lambda ip: TestClient(app, client=(ip, 50000), follow_redirects=False)
+    return lambda ip: TestClient(app, client=(ip, 50000), headers=OWN_ORIGIN, follow_redirects=False)
 
 
 def admin_login(http, account, password=None):

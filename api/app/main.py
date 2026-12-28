@@ -15,6 +15,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from fastapi.staticfiles import StaticFiles
 from prometheus_fastapi_instrumentator import Instrumentator
 
+from app.admin_origin import admin_origin_middleware
 from app.bootstrap.dev_seed import seed_dev_events
 from app.bootstrap.initial_admin import ensure_initial_admin
 from app.bootstrap.migrate_owners import migrate_owners
@@ -160,6 +161,10 @@ if _settings.metrics_token:
     Instrumentator().instrument(app).expose(
         app, include_in_schema=False, dependencies=[Depends(_require_metrics_token)],
     )
+
+
+# Before the two below, so that a refusal gets their headers too
+app.middleware("http")(admin_origin_middleware)
 
 
 @app.middleware("http")

@@ -31,6 +31,11 @@ app.dependency_overrides[get_mongo_client] = lambda: _fake_mongo
 app.dependency_overrides[get_redis_client] = lambda: _fake_redis
 
 
+# What a browser on the admin panel sends: the panel refuses changes without it.
+# Give it to any TestClient that uses /admin.
+OWN_ORIGIN = {"Origin": "http://testserver"}
+
+
 def _seed_test_data():
     """Synchronously pre-populate the in-memory stores with test fixtures."""
     password_hash = bcrypt.hashpw(b"testpassword", bcrypt.gensalt()).decode()
@@ -72,7 +77,7 @@ def client():
         patch("app.main.MongoClient", return_value=_fake_mongo),
         patch("app.main.RedisClient", return_value=_fake_redis),
     ):
-        with TestClient(app) as c:
+        with TestClient(app, headers=OWN_ORIGIN) as c:
             yield c
 
 
