@@ -1,7 +1,9 @@
 # Splash Page
 
 The page at [tapnswitch.com](https://tapnswitch.com): one HTML file, one
-stylesheet and the app's favicon. There is no JavaScript and no build step.
+stylesheet and the app's icons (`favicon.svg`, `favicon.ico` and
+`apple-touch-icon.png`, copied from `app/public/`). There is no JavaScript and
+no build step.
 What it must say is under Splash Page in
 [`docs/requirements.md`](../docs/requirements.md).
 

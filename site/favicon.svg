@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- The Tap: two crossed axes, tapped together before a Throw -->
+  <rect width="64" height="64" rx="14" fill="#7c3aed"/>
+  <g transform="translate(32 34) rotate(40) scale(-0.78 0.78) translate(0 -6)" fill="#c4b5fd"><path d="M-3.5-24.5a2 2 0 0 1 2-2h3a2 2 0 0 1 2 2V29a3 3 0 0 1-3 3h-1a3 3 0 0 1-3-3Z"/><path d="M6-22V-9H-4C-9-9-13-6-16-1C-21-9-21-22-16-30C-13-25-9-22-4-22Z"/></g>
+  <g transform="translate(32 34) rotate(-40) scale(0.78) translate(0 -6)" fill="#7c3aed" stroke="#7c3aed" stroke-width="5"><path d="M-3.5-24.5a2 2 0 0 1 2-2h3a2 2 0 0 1 2 2V29a3 3 0 0 1-3 3h-1a3 3 0 0 1-3-3Z"/><path d="M6-22V-9H-4C-9-9-13-6-16-1C-21-9-21-22-16-30C-13-25-9-22-4-22Z"/></g>
+  <g transform="translate(32 34) rotate(-40) scale(0.78) translate(0 -6)" fill="#fff"><path d="M-3.5-24.5a2 2 0 0 1 2-2h3a2 2 0 0 1 2 2V29a3 3 0 0 1-3 3h-1a3 3 0 0 1-3-3Z"/><path d="M6-22V-9H-4C-9-9-13-6-16-1C-21-9-21-22-16-30C-13-25-9-22-4-22Z"/></g>
+</svg>
