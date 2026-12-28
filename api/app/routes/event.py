@@ -87,7 +87,9 @@ async def list_active_checkfront_events(
     """Open Checkfront-imported groups for today's floor — used for the group picker."""
     booking_date = date or datetime.now(venue_timezone()).date()
     repo = EventRepository(mongo_client)
-    return await repo.get_active_checkfront_events(booking_date=booking_date, search=q)
+    return await repo.get_active_checkfront_events(
+        booking_date=booking_date, search=q, owner=current_user
+    )
 
 
 @router.get("/{event_id}", response_model=Event, dependencies=[Depends(event_guard), Depends(rate_limit(60))])

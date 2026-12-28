@@ -25,7 +25,7 @@ _EVENT_KEYS = {
     "locked_at", "is_finished", "finished_at",
 }
 
-_EVENT_KEYS |= {"roster", "roster_version", "owner", "bracket_size", "tiebreakers", "out_of_reach", "play_all_rounds", "finals_rounds_per_match", "ruleset"}
+_EVENT_KEYS |= {"roster", "roster_version", "owner", "bracket_size", "tiebreakers", "out_of_reach", "play_all_rounds", "finals_rounds_per_match", "ruleset", "booking_system"}
 
 _CHECKFRONT_KEYS = {
     "checkfront_booking_id", "checkfront_booking_code", "checkfront_session_key",

@@ -11,7 +11,7 @@ An account that signs in. It owns its Events, and every Event it runs is visible
 _Avoid_: Account
 
 **Venue**:
-A User on a paid plan. A Venue has a Floor, Lane TVs, and optionally Checkfront.
+A User on a paid plan. A Venue has a Floor, Lane TVs, and optionally a booking system such as Checkfront or TripWorks.
 _Avoid_: Location, site
 
 **Staff**:
@@ -42,7 +42,7 @@ _Avoid_: Target
 ### Running play
 
 **Booking**:
-A reservation from Checkfront. It is the external record that an Event is created from.
+A record from a booking system such as Checkfront or TripWorks. It is the external record that an Event is created from.
 _Avoid_: Reservation
 
 **Event**:

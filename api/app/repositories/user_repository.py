@@ -198,6 +198,15 @@ class UserRepository:
         cursor = collection.find({"checkfront": {"$exists": True}}, {"_id": 0, "password_hash": 0})
         return [doc async for doc in cursor]
 
+    async def users_with_booking(self) -> list[dict]:
+        """Accounts with Checkfront credentials or a named booking system."""
+        collection = await self._collection()
+        cursor = collection.find(
+            {"$or": [{"checkfront": {"$exists": True}}, {"booking": {"$exists": True}}]},
+            {"_id": 0, "password_hash": 0},
+        )
+        return [doc async for doc in cursor]
+
 
 def _user(doc: dict) -> User:
     return User(
