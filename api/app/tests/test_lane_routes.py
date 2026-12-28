@@ -3,9 +3,9 @@ import pytest
 from app.integrations.checkfront.parser import parse_checkfront_payload
 from app.repositories.event_repository import EventRepository
 from app.services.checkfront_events import sync_checkfront_booking
+from app.tests.checkfront_samples import SAMPLE_BOOKING
 from app.tests.fakes import FakeMongoClient
 from app.tests.helpers import VENUE_ID, venue_repo
-from app.tests.test_checkfront_integration import SAMPLE_BOOKING
 from app.venue import guess_arena_ids, lane_label, lanes_for_arena_ids, suggested_arena_count
 
 

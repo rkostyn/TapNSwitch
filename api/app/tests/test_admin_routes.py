@@ -7,63 +7,14 @@ the shared FakeRedisClient and pass them explicitly via `cookies=`.
 """
 import base64
 import hashlib
-import json
-import time
 
-import bcrypt
 import pytest
 
-from app.db.mongo import DB_NAME
+from app.tests.conftest import ADMIN_PASSWORD, ADMIN_USERNAME, _fake_redis, seed_admin_session
+from app.tests.helpers import admin_cookies
 
-# Import the shared fake instances seeded in conftest so we can manipulate
-# them at module level (before any fixtures run).
-from app.tests.conftest import _fake_mongo, _fake_redis
-
-# ---------------------------------------------------------------------------
-# Module-level setup: seed an admin user + a known session token
-# ---------------------------------------------------------------------------
-
-_ADMIN_USERNAME = "adminuser"
-_ADMIN_PASSWORD = "adminpassword"
-_ADMIN_TOKEN = "test-admin-session-token-fixed"
 _LOGOUT_TOKEN = "test-admin-logout-token-fixed"
-
-
-def _seed_admin():
-    users = _fake_mongo._get_or_create(DB_NAME, "users")
-    # Avoid double-seeding across test re-imports
-    if any(u.get("user_name") == _ADMIN_USERNAME for u in users._docs):
-        return
-    password_hash = bcrypt.hashpw(_ADMIN_PASSWORD.encode(), bcrypt.gensalt()).decode()
-    from datetime import UTC, datetime
-    users._docs.append({
-        "user_id": "admin-user-id-fixed",
-        "user_name": _ADMIN_USERNAME,
-        "email": "admin@test.com",
-        "password_hash": password_hash,
-        "created_at": datetime.now(UTC),
-        "is_admin": True,
-    })
-
-
-def _seed_admin_token(token: str):
-    h = hashlib.sha256(token.encode()).hexdigest()
-    key = f"auth:admin_token:{h}"
-    _fake_redis._store[key] = json.dumps(_ADMIN_USERNAME)
-    _fake_redis._expires[key] = time.monotonic() + 86400
-
-
-_seed_admin()
-_seed_admin_token(_ADMIN_TOKEN)
-_seed_admin_token(_LOGOUT_TOKEN)
-
-
-# ---------------------------------------------------------------------------
-# Helpers
-# ---------------------------------------------------------------------------
-
-def admin_cookies():
-    return {"admin_session": _ADMIN_TOKEN}
+seed_admin_session(_LOGOUT_TOKEN)
 
 
 def auth_headers(token):
@@ -102,7 +53,7 @@ def test_post_login_no_colon_in_decoded(client):
 
 
 def test_post_login_wrong_password(client):
-    response = client.post("/admin/login", data={"credentials": b64(f"{_ADMIN_USERNAME}:wrongpassword")})
+    response = client.post("/admin/login", data={"credentials": b64(f"{ADMIN_USERNAME}:wrongpassword")})
     assert response.status_code == 200
     assert b"invalid" in response.content.lower()
 
@@ -127,7 +78,7 @@ def test_post_login_unknown_user(client):
 def test_post_login_admin_success(client):
     response = client.post(
         "/admin/login",
-        data={"credentials": b64(f"{_ADMIN_USERNAME}:{_ADMIN_PASSWORD}")},
+        data={"credentials": b64(f"{ADMIN_USERNAME}:{ADMIN_PASSWORD}")},
         follow_redirects=False,
     )
     assert response.status_code == 302
@@ -155,7 +106,7 @@ def test_get_admin_index_authenticated(client):
 # ---------------------------------------------------------------------------
 
 def test_get_admin_logout_clears_session(client):
-    # Use the dedicated logout token so the main _ADMIN_TOKEN is unaffected
+    # Use the dedicated logout token so the main ADMIN_TOKEN is unaffected
     response = client.get(
         "/admin/logout",
         cookies={"admin_session": _LOGOUT_TOKEN},

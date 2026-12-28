@@ -4,9 +4,8 @@ import pytest
 
 from app.services.checkfront_accounts import CheckfrontAccount
 from app.services.checkfront_pull import pull_checkfront_bookings
-from app.tests.helpers import SECRETS_KEY, VENUE_ID, account_headers, new_account, venue_repo
-from app.tests.test_admin_routes import admin_cookies
-from app.tests.test_checkfront_integration import API_BOOKING_DETAIL, API_INDEX_ENTRY, SAMPLE_BOOKING
+from app.tests.checkfront_samples import API_BOOKING_DETAIL, API_INDEX_ENTRY, SAMPLE_BOOKING
+from app.tests.helpers import SECRETS_KEY, VENUE_ID, account_headers, admin_cookies, new_account, venue_repo
 
 CANCELLED_BOOKING = {"booking": {**SAMPLE_BOOKING["booking"], "status": "VOID"}}
 

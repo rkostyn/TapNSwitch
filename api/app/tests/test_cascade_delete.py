@@ -3,8 +3,7 @@ import pytest
 
 from app.db.mongo import DB_NAME
 from app.tests.conftest import _fake_mongo
-from app.tests.helpers import account_headers, admin_sign_in, new_account
-from app.tests.test_admin_routes import admin_cookies
+from app.tests.helpers import account_headers, admin_cookies, admin_sign_in, new_account
 
 
 def _h(token):

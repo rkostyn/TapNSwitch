@@ -1,11 +1,9 @@
 """Changes in the admin panel must come from the admin panel's own origin."""
-import base64
-
 import pytest
 from fastapi.testclient import TestClient
 
 from app.main import app
-from app.tests.helpers import account_headers, admin_sign_in, new_account
+from app.tests.helpers import account_headers, admin_sign_in, new_account, post_admin_sign_in
 
 SAFE = {"GET", "HEAD", "OPTIONS"}
 
@@ -85,10 +83,7 @@ def test_in_production_the_panel_is_on_https_though_the_proxy_speaks_http(browse
 
 
 def test_sign_in_from_another_site_is_refused(browser):
-    account = new_account("admin", is_admin=True)
-    raw = f"{account['name']}:{account['password']}".encode()  # glossary-ok: code name
-    response = browser.post("/admin/login", data={"credentials": base64.b64encode(raw).decode()},
-                            headers={"Origin": "https://evil.test"})
+    response = post_admin_sign_in(browser, new_account("admin", is_admin=True), headers={"Origin": "https://evil.test"})
     assert response.status_code == 403
     assert "set-cookie" not in response.headers
 

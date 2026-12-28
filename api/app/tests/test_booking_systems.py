@@ -5,17 +5,11 @@ from cryptography.fernet import Fernet
 
 from app.db.mongo import DB_NAME
 from app.integrations.tripworks.manifest import manifest_order_to_booking
-from app.tests.conftest import _fake_mongo, _fake_redis
+from app.tests.conftest import _fake_mongo
 from app.tests.fakes import _matches_filter
-from app.tests.helpers import account_headers, new_account
-from app.tests.test_admin_routes import admin_cookies
+from app.tests.helpers import account_headers, admin_cookies, new_account
 
-
-@pytest.fixture(autouse=True)
-def _no_rate_limits():
-    """These tests sign in a lot; the per-minute limits are tested elsewhere."""
-    for key in [k for k in _fake_redis._counters if k.startswith("rate_limit:")]:
-        del _fake_redis._counters[key]
+pytestmark = pytest.mark.usefixtures("no_rate_limits")
 
 
 @pytest.fixture

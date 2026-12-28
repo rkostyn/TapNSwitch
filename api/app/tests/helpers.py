@@ -8,7 +8,7 @@ from cryptography.fernet import Fernet
 
 from app.db.mongo import DB_NAME
 from app.repositories.event_repository import EventRepository
-from app.tests.conftest import _fake_mongo
+from app.tests.conftest import ADMIN_TOKEN, _fake_mongo
 from app.tests.fakes import FakeMongoClient
 
 # The key Venue secrets (Checkfront credentials) are sealed with in tests
@@ -124,13 +124,23 @@ def account_headers(client, account):
     return headers(response.json()["access_token"])
 
 
+def post_admin_sign_in(client, account, password=None, **request):
+    """The admin panel's reply to a sign-in, right or wrong."""
+    raw = f"{account['name']}:{password or account['password']}".encode()  # glossary-ok: code name
+    return client.post("/admin/login", data={"credentials": base64.b64encode(raw).decode()},
+                       follow_redirects=False, **request)
+
+
 def admin_sign_in(client, account):
     """The session cookie of an Admin signed in to the admin panel."""
-    raw = f"{account['name']}:{account['password']}".encode()  # glossary-ok: code name
-    response = client.post("/admin/login", data={"credentials": base64.b64encode(raw).decode()},
-                           follow_redirects=False)
+    response = post_admin_sign_in(client, account)
     assert response.status_code == 302, response.text
     return {"admin_session": response.cookies["admin_session"]}
+
+
+def admin_cookies():
+    """The session cookie of an Admin who is always signed in (see conftest.py)."""
+    return {"admin_session": ADMIN_TOKEN}
 
 
 # --- Clients and the Lock ----------------------------------------------------

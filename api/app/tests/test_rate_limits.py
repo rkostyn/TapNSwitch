@@ -8,33 +8,16 @@ from pydantic import ValidationError
 
 from app.main import app
 from app.settings import get_settings
-from app.tests.conftest import OWN_ORIGIN, _fake_redis
-from app.tests.helpers import login, new_account
+from app.tests.conftest import OWN_ORIGIN
+from app.tests.helpers import login, new_account, post_admin_sign_in
 
-
-@pytest.fixture(autouse=True)
-def _no_rate_limits():
-    for key in [k for k in _fake_redis._counters if k.startswith("rate_limit:")]:
-        del _fake_redis._counters[key]
-
-
-@pytest.fixture
-def clock(redis_client):
-    """Moves the counters' time forward; put back afterwards."""
-    before = redis_client._skipped
-    yield redis_client
-    redis_client._skipped = before
+pytestmark = pytest.mark.usefixtures("no_rate_limits")
 
 
 @pytest.fixture
 def at(client):
     """The API as called from a given address."""
     return lambda ip: TestClient(app, client=(ip, 50000), headers=OWN_ORIGIN, follow_redirects=False)
-
-
-def admin_login(http, account, password=None):
-    raw = f"{account['name']}:{password or account['password']}".encode()  # glossary-ok: code name
-    return http.post("/admin/login", data={"credentials": base64.b64encode(raw).decode()})
 
 
 def test_app_sign_in_is_limited_per_username_across_addresses(at):
@@ -63,20 +46,20 @@ def test_a_limited_username_leaves_others_alone_and_recovers_after_a_minute(at, 
 def test_admin_sign_in_is_limited_per_address(at):
     http = at("203.0.113.1")
     for n in range(10):
-        assert admin_login(http, {"name": f"guess-{n}", "password": "wrong-password"}).status_code == 200
+        assert post_admin_sign_in(http, {"name": f"guess-{n}", "password": "wrong-password"}).status_code == 200
     admin = new_account("admin", is_admin=True)
-    refused = admin_login(http, admin)
+    refused = post_admin_sign_in(http, admin)
     assert refused.status_code == 429
     assert "Too many" in refused.text and "<form" in refused.text
-    assert admin_login(at("203.0.113.2"), admin).status_code == 302
+    assert post_admin_sign_in(at("203.0.113.2"), admin).status_code == 302
 
 
 def test_both_ways_to_sign_in_share_the_username_limit(at):
     admin = new_account("admin", is_admin=True)
     for n in range(5):
         assert login(at(f"203.0.113.{n}"), admin, "wrong-password").status_code == 401
-        assert admin_login(at(f"203.0.113.{n}"), admin, "wrong-password").status_code == 200
-    assert admin_login(at("203.0.113.99"), admin).status_code == 429
+        assert post_admin_sign_in(at(f"203.0.113.{n}"), admin, "wrong-password").status_code == 200
+    assert post_admin_sign_in(at("203.0.113.99"), admin).status_code == 429
     assert login(at("203.0.113.99"), admin).status_code == 429
 
 

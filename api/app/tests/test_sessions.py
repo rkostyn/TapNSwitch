@@ -6,23 +6,9 @@ from app.db.mongo import DB_NAME
 from app.dependencies import create_access_token, revoke_user_tokens, sign_out_epoch
 from app.routes.auth import TOKEN_TTL_SECONDS
 from app.tests.conftest import _fake_mongo, _fake_redis
-from app.tests.helpers import account_headers, admin_sign_in, headers, login, new_account
-from app.tests.test_admin_routes import admin_cookies
+from app.tests.helpers import account_headers, admin_cookies, admin_sign_in, headers, login, new_account
 
-
-@pytest.fixture(autouse=True)
-def _no_rate_limits():
-    """These tests sign in a lot; the per-minute limits are tested elsewhere."""
-    for key in [k for k in _fake_redis._counters if k.startswith("rate_limit:")]:
-        del _fake_redis._counters[key]
-
-
-@pytest.fixture
-def clock(redis_client):
-    """Moves the token store's time forward; put back afterwards."""
-    before = redis_client._skipped
-    yield redis_client
-    redis_client._skipped = before
+pytestmark = pytest.mark.usefixtures("no_rate_limits")
 
 
 def _admin_panel(client, cookies):

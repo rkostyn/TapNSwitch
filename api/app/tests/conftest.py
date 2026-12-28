@@ -1,7 +1,9 @@
 import base64
 import ipaddress
+import json
 import os
 import socket
+import time
 from datetime import UTC, datetime
 from unittest.mock import patch
 
@@ -15,10 +17,11 @@ os.environ.setdefault("MONGODB_URI", "mongodb://fake-host:27017")
 os.environ.setdefault("REDIS_URI", "redis://fake-host:6379/0")
 
 from app.db.mongo import DB_NAME
-from app.dependencies import get_mongo_client, get_redis_client  # noqa: E402
+from app.dependencies import ADMIN_TOKEN_PREFIX, get_mongo_client, get_redis_client  # noqa: E402
 from app.main import app  # noqa: E402
 from app.tests.fakes import FakeMongoClient, FakeRedisClient  # noqa: E402
 from app.tests.real_mongo import close_real_mongo, open_real_mongo, test_mongodb_uri  # noqa: E402
+from app.token_hash import token_hash  # noqa: E402
 
 # ---------------------------------------------------------------------------
 # Shared fake instances — single instances used for the entire test session
@@ -36,6 +39,19 @@ app.dependency_overrides[get_redis_client] = lambda: _fake_redis
 OWN_ORIGIN = {"Origin": "http://testserver"}
 
 
+# An Admin and their session in the admin panel, for ``helpers.admin_cookies``
+ADMIN_USERNAME = "adminuser"
+ADMIN_PASSWORD = "adminpassword"
+ADMIN_TOKEN = "test-admin-session-token-fixed"
+
+
+def seed_admin_session(token: str):
+    """Sign that Admin in under a known ``token``, for longer than any test run."""
+    key = f"{ADMIN_TOKEN_PREFIX}:{token_hash(token)}"
+    _fake_redis._store[key] = json.dumps(ADMIN_USERNAME)
+    _fake_redis._expires[key] = time.monotonic() + 86400
+
+
 def _seed_test_data():
     """Synchronously pre-populate the in-memory stores with test fixtures."""
     password_hash = bcrypt.hashpw(b"testpassword", bcrypt.gensalt()).decode()
@@ -48,6 +64,15 @@ def _seed_test_data():
         "created_at": datetime.now(UTC),
         "is_admin": False,
     })
+    users._docs.append({
+        "user_id": "admin-user-id-fixed",
+        "user_name": ADMIN_USERNAME,
+        "email": "admin@test.com",
+        "password_hash": bcrypt.hashpw(ADMIN_PASSWORD.encode(), bcrypt.gensalt()).decode(),
+        "created_at": datetime.now(UTC),
+        "is_admin": True,
+    })
+    seed_admin_session(ADMIN_TOKEN)
 
 
 _seed_test_data()
@@ -112,6 +137,22 @@ async def mongo_client():
 async def redis_client():
     """Returns the shared FakeRedisClient."""
     return _fake_redis
+
+
+@pytest.fixture
+def no_rate_limits():
+    """Starts the test with no request counted yet. For tests that sign in a lot:
+    ``pytestmark = pytest.mark.usefixtures("no_rate_limits")``."""
+    for key in [k for k in _fake_redis._counters if k.startswith("rate_limit:")]:
+        del _fake_redis._counters[key]
+
+
+@pytest.fixture
+def clock(redis_client):
+    """Moves the time of tokens and rate limits forward; put back afterwards."""
+    before = redis_client._skipped
+    yield redis_client
+    redis_client._skipped = before
 
 
 @pytest.fixture(scope="session")

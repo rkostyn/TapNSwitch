@@ -9,10 +9,11 @@ import pytest
 from app.db.mongo import DB_NAME
 from app.repositories.user_repository import UserRepository
 from app.routes.admin import _delete_user
+from app.tests.checkfront_samples import SAMPLE_BOOKING
 from app.tests.conftest import _fake_mongo, _fake_redis
-from app.tests.helpers import SECRETS_KEY, account_headers, login, new_account
-from app.tests.test_admin_routes import admin_cookies
-from app.tests.test_checkfront_integration import SAMPLE_BOOKING
+from app.tests.helpers import SECRETS_KEY, account_headers, admin_cookies, login, new_account
+
+pytestmark = pytest.mark.usefixtures("no_rate_limits")
 
 
 def _event(client, headers, players=("Ann", "Ben", "Cal", "Dee"), **extra):
@@ -20,13 +21,6 @@ def _event(client, headers, players=("Ann", "Ben", "Cal", "Dee"), **extra):
     response = client.post("/event", json=body, headers=headers)
     assert response.status_code == 200, response.text
     return response.json()
-
-
-@pytest.fixture(autouse=True)
-def _no_rate_limits():
-    """These tests sign in a lot; the per-minute limits are tested elsewhere."""
-    for key in [k for k in _fake_redis._counters if k.startswith("rate_limit:")]:
-        del _fake_redis._counters[key]
 
 
 @pytest.fixture
