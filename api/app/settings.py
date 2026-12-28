@@ -59,6 +59,9 @@ class Settings(BaseSettings):
     # the admin panel (e.g. https://scores.example.com). Unset: paths only.
     app_url: str = ""
 
+    # Bearer token that /metrics requires. Unset: there is no /metrics.
+    metrics_token: str = ""
+
     # First admin, created on startup when no admin exists
     initial_admin_password: str = ""
     initial_admin_username: str = "admin"

@@ -16,7 +16,7 @@ GOOD = {
     "SECRETS_KEY": "s3crets-key",
     "APP_URL": "https://scores.test",
 }
-VARS = [*GOOD, "CORS_ORIGINS"]
+VARS = [*GOOD, "CORS_ORIGINS", "METRICS_TOKEN"]
 
 
 @pytest.fixture
@@ -158,3 +158,33 @@ def test_hsts_is_sent_and_docs_are_off_only_in_production(deploy):
     development = TestClient(deploy().app)
     assert "Strict-Transport-Security" not in development.get("/startup-check").headers
     assert development.get("/").status_code == 200
+
+
+# ---------------------------------------------------------------------------
+# Metrics
+# ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize("env", [{}, GOOD, {"METRICS_TOKEN": " "}])
+def test_metrics_are_off_without_a_token(deploy, env):
+    http = TestClient(deploy(**env).app)
+    assert http.get("/metrics").status_code == 404
+    assert http.get("/metrics", headers={"Authorization": "Bearer "}).status_code == 404
+
+
+@pytest.mark.parametrize("authorization", [
+    None, "Bearer wrong", "Bearer ", "metr1cs-token", "Basic metr1cs-token", "Bearer metr1cs-token-and-more",
+    b"Bearer \xe9",
+])
+def test_metrics_refuse_a_missing_or_wrong_token(deploy, authorization):
+    http = TestClient(deploy(**GOOD, METRICS_TOKEN="metr1cs-token").app)
+    response = http.get("/metrics", headers={"Authorization": authorization} if authorization else {})
+    assert response.status_code == 401
+    assert response.headers["WWW-Authenticate"] == "Bearer"
+    assert "http_request" not in response.text
+
+
+def test_metrics_answer_the_token(deploy):
+    http = TestClient(deploy(**GOOD, METRICS_TOKEN="metr1cs-token").app)
+    response = http.get("/metrics", headers={"Authorization": "Bearer metr1cs-token"})
+    assert response.status_code == 200
+    assert "# HELP" in response.text

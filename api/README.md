@@ -8,7 +8,7 @@ REST API for scoring and managing axe throwing matches. Built with FastAPI, Mong
 - Invite-only user registration via registration tokens
 - Hierarchical data model: Events → Matches → Rounds → Throws
 - Optimistic locking on events and matches to prevent concurrent write conflicts
-- Prometheus metrics at `/metrics`
+- Prometheus metrics at `/metrics`, when `METRICS_TOKEN` is set
 - Web-based admin panel at `/admin`
 
 ## Stack
@@ -37,6 +37,7 @@ All variables are read through one `Settings` class in `app/settings.py` (pydant
 | `APP_NAME` | — | Application name shown in OpenAPI UI |
 | `LOG_LEVEL` | `INFO` | Python log level |
 | `CORS_ORIGINS` | `APP_URL`; all origins in development | Comma-separated allowed origins. Production refuses a wildcard, and needs this or `APP_URL` |
+| `METRICS_TOKEN` | — | Turns on Prometheus metrics at `/metrics`, which then require `Authorization: Bearer <METRICS_TOKEN>`. Unset: `/metrics` answers 404 |
 | `INITIAL_ADMIN_PASSWORD` | — | If set and no admin exists, create one on startup |
 | `INITIAL_ADMIN_USERNAME` | `admin` | Username for that first admin |
 | `INITIAL_ADMIN_EMAIL` | `admin@local.dev` | Email for that first admin |

@@ -3,13 +3,15 @@
 import asyncio
 import os
 import re
+import secrets
 import time
 import uuid
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from fastapi.staticfiles import StaticFiles
 from prometheus_fastapi_instrumentator import Instrumentator
 
@@ -140,7 +142,22 @@ app.add_middleware(
 
 app.mount("/static", StaticFiles(directory=os.path.join(os.path.dirname(__file__), "static")), name="static")
 
-Instrumentator().instrument(app).expose(app, include_in_schema=False)
+_metrics_bearer = HTTPBearer(auto_error=False)
+
+
+def _require_metrics_token(
+    credentials: HTTPAuthorizationCredentials | None = Depends(_metrics_bearer),
+) -> None:
+    given = credentials.credentials if credentials else ""
+    if not secrets.compare_digest(given.encode(), _settings.metrics_token.encode()):
+        raise HTTPException(status_code=401, detail="Metrics token required", headers={"WWW-Authenticate": "Bearer"})
+
+
+# Off unless a token is set: metrics name every route
+if _settings.metrics_token:
+    Instrumentator().instrument(app).expose(
+        app, include_in_schema=False, dependencies=[Depends(_require_metrics_token)],
+    )
 
 
 @app.middleware("http")

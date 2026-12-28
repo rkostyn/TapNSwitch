@@ -12,7 +12,7 @@ This app should be written with IPad's in mind.
 
 In development (`ENV` is `development` or unset; the stock deploy sets `production`), the API recreates mock events for the initial admin on every start. On IATF: Round Robin events of 3 and 10 Players, and Swiss tournaments of 5 (2 Swiss Rounds, 2-round matches) and 25 (5 Swiss Rounds, 3-round matches), both with the top 8 to the Bracket. On Urban: a Round Robin event of 4 Players ("Mock Urban Party") and a Swiss tournament of 7 (3 Swiss Rounds, 2-round matches, a Ghost Match each Swiss Round, top 4 to the Bracket: "Mock Urban Cup"). Names are random.
 
-In production, the API refuses to start while the initial Admin password, the Mongo or Redis password or the secrets key is empty or an example value, or while no web origin is allowed to call it. Only the configured origins (the app's own by default) can call it from a browser.
+In production, the API refuses to start while the initial Admin password, the Mongo or Redis password or the secrets key is empty or an example value, or while no web origin is allowed to call it. Only the configured origins (the app's own by default) can call it from a browser. `/metrics` is off unless a metrics token is set, and then requires it.
 
 A User is an account that signs in, not a Player (users != players).
   - A Venue is a User on a paid plan (e.g. Baltimore, Durham). Only Venues get a Floor (Arenas, Lanes and Lane TV links) and a booking system. (Paid plans are not built yet; today every User gets a Floor.)

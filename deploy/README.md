@@ -25,6 +25,10 @@ put a TLS proxy in front of both the app and the API, and set `APP_URL` and
 `API_URL` to their `https://` addresses. The API sends HSTS, and the admin
 panel's cookie only travels over HTTPS.
 
+Prometheus metrics are off by default. Set `METRICS_TOKEN` to serve them at the
+API's `/metrics`, and have your monitoring send
+`Authorization: Bearer <METRICS_TOKEN>`.
+
 An install that still uses `changeme` needs more than a new `.env`: Mongo and
 the first Admin keep the password they were created with. Change the Mongo
 user's password in `mongosh` (`db.changeUserPassword`) and the Admin's in the
