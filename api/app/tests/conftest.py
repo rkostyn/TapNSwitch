@@ -16,6 +16,11 @@ from fastapi.testclient import TestClient
 os.environ.setdefault("MONGODB_URI", "mongodb://fake-host:27017")
 os.environ.setdefault("REDIS_URI", "redis://fake-host:6379/0")
 
+# The cheapest password hashing bcrypt allows, also set before the app is
+# imported: at full strength, tests that sign in a lot take minutes.
+_gensalt = bcrypt.gensalt
+bcrypt.gensalt = lambda rounds=4, prefix=b"2b": _gensalt(4, prefix)
+
 from app.db.mongo import DB_NAME
 from app.dependencies import ADMIN_TOKEN_PREFIX, get_mongo_client, get_redis_client  # noqa: E402
 from app.main import app  # noqa: E402
