@@ -159,3 +159,87 @@ def test_an_admin_can_delete_another_admin(client):
     admin, other = new_account("admin", is_admin=True), new_account("other-admin", is_admin=True)
     response = client.delete(f"/admin/users/{other['user_id']}", cookies=admin_sign_in(client, admin))
     assert response.status_code == 204
+
+
+# ---------------------------------------------------------------------------
+# A delete that fails part way
+# ---------------------------------------------------------------------------
+
+class _DatabaseDown(Exception):
+    pass
+
+
+@pytest.fixture
+def failing(monkeypatch):
+    """``failing("throws")``: from then on, bulk deletes from that collection fail.
+    Returns a function that puts it right again."""
+    def fail(collection):
+        docs = _fake_mongo._get_or_create(DB_NAME, collection)
+
+        async def refuse(filter_query):
+            raise _DatabaseDown()
+
+        monkeypatch.setattr(docs, "delete_many", refuse)
+        return lambda: monkeypatch.delattr(docs, "delete_many")
+    return fail
+
+
+@pytest.mark.parametrize("collection", ["matches", "rounds", "throws"])
+def test_a_user_delete_that_failed_part_way_can_be_run_again(client, failing, collection):
+    leaving = new_account("half-gone")
+    theirs = account_headers(client, leaving)
+    event = _event_with_play(client, theirs["Authorization"].removeprefix("Bearer "))
+    casual = _match_outside_any_event(client, theirs)
+    url = f"/admin/users/{leaving['user_id']}"
+
+    put_right = failing(collection)
+    with pytest.raises(_DatabaseDown):
+        client.delete(url, cookies=admin_cookies())
+    put_right()
+
+    assert client.delete(url, cookies=admin_cookies()).status_code == 204
+    _assert_gone(*event)
+    for name in ("matches", "rounds", "throws"):
+        assert _docs(name, match_id=casual) == []
+
+
+@pytest.mark.parametrize("collection", ["rounds", "throws"])
+def test_nothing_is_scored_in_an_event_whose_delete_failed_and_it_can_be_run_again(
+    client, auth_token, failing, collection,
+):
+    event_id, match_ids = _event_with_play(client, auth_token)
+    put_right = failing(collection)
+    with pytest.raises(_DatabaseDown):
+        client.delete(f"/event/{event_id}", headers=_h(auth_token))
+    put_right()
+
+    pair = {"player_1_id": "a", "player_2_id": "b", "sequence": 2}
+    match = client.post("/match", json={**pair, "event_id": event_id}, headers=_h(auth_token))
+    round_ = client.post("/round", json={**pair, "match_id": match_ids[0]}, headers=_h(auth_token))
+    throw = {"player_id": "a", "round_id": "any-round", "match_id": match_ids[0], "points": 3}
+    thrown = client.post("/throw/submit", json=throw, headers=_h(auth_token))
+    assert [r.status_code for r in (match, round_, thrown)] == [423, 423, 423]
+
+    assert client.delete(f"/event/{event_id}", headers=_h(auth_token)).status_code == 204
+    _assert_gone(event_id, match_ids)
+
+
+@pytest.mark.parametrize("collection", ["rounds", "throws"])
+def test_nothing_is_scored_in_a_match_whose_delete_failed_and_it_can_be_run_again(
+    client, auth_token, failing, collection,
+):
+    match_id = _match_outside_any_event(client, _h(auth_token))
+    put_right = failing(collection)
+    with pytest.raises(_DatabaseDown):
+        client.delete(f"/match/{match_id}", headers=_h(auth_token))
+    put_right()
+
+    pair = {"player_1_id": "a", "player_2_id": "b", "sequence": 2}
+    round_ = client.post("/round", json={**pair, "match_id": match_id}, headers=_h(auth_token))
+    throw = {"player_id": "a", "round_id": "any-round", "match_id": match_id, "points": 3}
+    thrown = client.post("/throw/submit", json=throw, headers=_h(auth_token))
+    assert [r.status_code for r in (round_, thrown)] == [423, 423]
+
+    assert client.delete(f"/match/{match_id}", headers=_h(auth_token)).status_code == 204
+    for name in ("matches", "rounds", "throws"):
+        assert _docs(name, match_id=match_id) == []

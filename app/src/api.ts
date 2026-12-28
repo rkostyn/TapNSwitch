@@ -57,6 +57,15 @@ export function errorStatus(e: unknown): number | undefined {
   return axios.isAxiosError(e) ? e.response?.status : undefined
 }
 
+/**
+ * What to log when a form that sent a password or credential fails: the status,
+ * never the error itself, which holds the whole request.
+ */
+export function failureForLog(e: unknown): string {
+  if (!axios.isAxiosError(e)) return e instanceof Error ? e.message : 'unknown error'
+  return e.response ? `status ${e.response.status}` : 'no answer'
+}
+
 /** The FastAPI `detail` field of a failed request (a string, an object, or a validation list). */
 export function errorDetail(e: unknown): unknown {
   return axios.isAxiosError(e) ? (e.response?.data as { detail?: unknown } | undefined)?.detail : undefined

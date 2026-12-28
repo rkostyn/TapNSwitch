@@ -2,10 +2,9 @@
 flagged Booking cancelled, and taken off its Arenas while no Throw is in it."""
 import pytest
 
-from app.repositories.event_repository import EventRepository
+from app.services.checkfront_accounts import CheckfrontAccount
 from app.services.checkfront_pull import pull_checkfront_bookings
-from app.tests.fakes import FakeMongoClient
-from app.tests.helpers import SECRETS_KEY, account_headers, new_account
+from app.tests.helpers import SECRETS_KEY, VENUE_ID, account_headers, new_account, venue_repo
 from app.tests.test_admin_routes import admin_cookies
 from app.tests.test_checkfront_integration import API_BOOKING_DETAIL, API_INDEX_ENTRY, SAMPLE_BOOKING
 
@@ -130,13 +129,13 @@ class _FakeCheckfront:
 @pytest.mark.asyncio
 async def test_sync_flags_the_event_of_a_cancelled_booking(monkeypatch):
     monkeypatch.setenv("CHECKFRONT_GROUP_MODE", "booking")
-    repo = EventRepository(FakeMongoClient())
+    repo = venue_repo()
     checkfront = _FakeCheckfront("PAID")
-    imported = (await pull_checkfront_bookings(repo, client=checkfront)).events[0]
+    imported = (await pull_checkfront_bookings(repo, client=checkfront, account=CheckfrontAccount(owner=VENUE_ID))).events[0]
     await repo.update_event_fields(imported.event_id, {"arena_ids": ["green"]})
 
     checkfront.status = "VOID"
-    await pull_checkfront_bookings(repo, client=checkfront)
+    await pull_checkfront_bookings(repo, client=checkfront, account=CheckfrontAccount(owner=VENUE_ID))
 
     event = await repo.get_event(imported.event_id)
     assert event.booking_cancelled_at is not None
@@ -147,6 +146,6 @@ async def test_sync_flags_the_event_of_a_cancelled_booking(monkeypatch):
 async def test_sync_skips_a_cancelled_booking_never_imported(monkeypatch):
     monkeypatch.setenv("CHECKFRONT_GROUP_MODE", "booking")
 
-    result = await pull_checkfront_bookings(EventRepository(FakeMongoClient()), client=_FakeCheckfront("VOID"))
+    result = await pull_checkfront_bookings(venue_repo(), client=_FakeCheckfront("VOID"), account=CheckfrontAccount(owner=VENUE_ID))
 
     assert (result.synced, result.skipped) == (0, 1)

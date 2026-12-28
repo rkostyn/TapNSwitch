@@ -61,7 +61,7 @@ async def test_event_shapes_agree():
     repo = EventRepository(mongo)
     body = EventCreate(event_name="Group", players=["a", "b"])
     await repo.create_event(body, "coach")
-    await repo.create_checkfront_event(body, booking_id="B1", booking_code="CODE", session_key=None, qty=8)
+    await repo.create_checkfront_event(body, booking_id="B1", booking_code="CODE", session_key=None, qty=8, owner="venue-user-id")
     manual, imported = await _stored(mongo, "events")
 
     assert set(manual) == _EVENT_KEYS

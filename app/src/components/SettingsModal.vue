@@ -8,6 +8,7 @@
     apiErrorMessage,
     changePassword,
     clearBookingSettings,
+    failureForLog,
     getAccount,
     getBookingSettings,
     getFloor,
@@ -176,7 +177,8 @@
     try {
       await action()
     } catch (e) {
-      console.error(fallback, e)
+      // This also sends passwords and booking credentials
+      console.error(fallback, failureForLog(e))
       error.value = apiErrorMessage(e, fallback)
     } finally {
       busy.value = false

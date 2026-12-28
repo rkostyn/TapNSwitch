@@ -1,10 +1,12 @@
 """Taking away a User's or an Admin's access ends their sessions at once."""
+import bcrypt
 import pytest
 
-from app.dependencies import create_access_token, revoke_user_tokens
+from app.db.mongo import DB_NAME
+from app.dependencies import create_access_token, revoke_user_tokens, sign_out_epoch
 from app.routes.auth import TOKEN_TTL_SECONDS
-from app.tests.conftest import _fake_redis
-from app.tests.helpers import account_headers, admin_sign_in, headers, new_account
+from app.tests.conftest import _fake_mongo, _fake_redis
+from app.tests.helpers import account_headers, admin_sign_in, headers, login, new_account
 from app.tests.test_admin_routes import admin_cookies
 
 
@@ -175,7 +177,7 @@ def test_a_deleted_users_tokens_are_refused(client):  # glossary-ok: a User, not
 
 
 async def test_a_token_naming_a_user_who_does_not_exist_is_refused(client, redis_client):
-    token = await create_access_token("no-such-user-id", redis_client=redis_client)
+    token = await create_access_token("no-such-user-id", 0, redis_client=redis_client)
     assert client.get("/event", headers=headers(token)).status_code == 401
 
 
@@ -183,5 +185,76 @@ async def test_a_disabled_users_token_is_refused_whenever_it_was_made(client, re
     # A sign-in that was under way while the User was being disabled
     account = new_account("late-sign-in")
     _set_flags(client, account, disabled=True)
-    token = await create_access_token(account["user_id"], redis_client=redis_client)
+    token = await create_access_token(
+        account["user_id"], await sign_out_epoch(account["user_id"], redis_client), redis_client=redis_client,
+    )
     assert client.get("/event", headers=headers(token)).status_code == 401
+
+
+# ---------------------------------------------------------------------------
+# Access taken away while a sign-in or a password change is under way
+# ---------------------------------------------------------------------------
+
+@pytest.fixture
+def after_password_check(monkeypatch):
+    """``after_password_check(user, reset=True)``: just after that User's
+    password next passes its check, every session of theirs is ended and, with
+    ``reset``, their password is reset."""
+    def arrange(user, reset=True):
+        check = bcrypt.checkpw
+
+        def checkpw(password, password_hash):
+            matched = check(password, password_hash)
+            monkeypatch.setattr(bcrypt, "checkpw", check)
+            if reset:
+                users = _fake_mongo._get_or_create(DB_NAME, "users")._docs
+                stored = next(doc for doc in users if doc["user_id"] == user["user_id"])
+                stored["password_hash"] = bcrypt.hashpw(b"reset-by-an-admin", bcrypt.gensalt(4)).decode()
+            epoch = f"auth:epoch:{user['user_id']}"
+            _fake_redis._counters[epoch] = _fake_redis._counters.get(epoch, 0) + 1
+            return matched
+
+        monkeypatch.setattr(bcrypt, "checkpw", checkpw)
+    return arrange
+
+
+def test_a_sign_in_racing_a_password_reset_does_not_escape_it(client, after_password_check):
+    account = new_account("race-app")
+    after_password_check(account)
+    session = account_headers(client, account)
+    assert _status(client, session) == 401
+
+
+def test_an_admin_sign_in_racing_a_password_reset_does_not_escape_it(client, after_password_check):
+    admin = new_account("race-admin", is_admin=True)
+    after_password_check(admin)
+    session = admin_sign_in(client, admin)
+    assert _admin_panel(client, session) == SIGNED_OUT
+
+
+def _change_password(client, account, session):
+    body = {"current_password": account["password"], "new_password": "chosen-by-the-user"}
+    return client.put("/account/password", json=body, headers=session)
+
+
+def test_a_password_change_racing_a_password_reset_does_not_escape_it(client, after_password_check):
+    account = new_account("race-change")
+    session = account_headers(client, account)
+    after_password_check(account)
+
+    assert _change_password(client, account, session).status_code == 403
+
+    assert _status(client, session) == 401
+    assert login(client, account, "chosen-by-the-user").status_code == 401
+    assert login(client, account, "reset-by-an-admin").status_code == 200
+
+
+def test_a_password_change_racing_sign_out_everywhere_does_not_escape_it(client, after_password_check):
+    account = new_account("race-signout")
+    session = account_headers(client, account)
+    after_password_check(account, reset=False)
+
+    changed = _change_password(client, account, session)
+
+    assert changed.status_code == 200
+    assert _status(client, headers(changed.json()["access_token"])) == 401

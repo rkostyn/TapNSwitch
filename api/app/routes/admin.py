@@ -22,6 +22,7 @@ from app.dependencies import (
     rate_limit,
     revoke_user_tokens,
     token_user,
+    verify_sign_in,
 )
 from app.integrations.booking_feed import BookingFeedError
 from app.integrations.checkfront.client import CheckfrontApiError
@@ -151,17 +152,17 @@ async def _sign_in(request: Request, credentials: str, mongo_client, redis_clien
 
     username, password = decoded.split(":", 1)
     await limit_sign_ins(username, redis_client)
-    repo = UserRepository(mongo_client)
-    user_id = await repo.verify_user_id(username, password)
-    if not user_id:
+    signed_in = await verify_sign_in(username, password, mongo_client, redis_client)
+    if not signed_in:
         logger.warning("Failed admin login attempt")
         return _login_error(request, "Invalid username or password")
 
-    if not await repo.is_admin(username):
+    if not await UserRepository(mongo_client).is_admin(username):
         logger.warning("Non-admin user attempted admin login: %s", username)
         return _login_error(request, "Invalid username or password")
 
-    token = await create_access_token(subject=user_id, redis_client=redis_client, expires_seconds=3600, key_prefix=ADMIN_TOKEN_PREFIX)
+    user_id, epoch = signed_in
+    token = await create_access_token(user_id, epoch, redis_client, expires_seconds=3600, key_prefix=ADMIN_TOKEN_PREFIX)
     logger.info("Admin login successful for %s", username)
     response = RedirectResponse(url="/admin/", status_code=302)
     response.set_cookie(_COOKIE_NAME, token, httponly=True, samesite="strict", secure=True)

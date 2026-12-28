@@ -17,6 +17,7 @@ from app.dependencies import (
     limit_sign_ins,
     rate_limit,
     replace_access_token,
+    verify_sign_in,
 )
 from app.logger import get_logger
 from app.models.auth import LoginRequest, RegisterRequest, RegisterResponse, TokenResponse
@@ -82,13 +83,13 @@ async def login(body: LoginRequest, mongo_client: MongoClient = Depends(get_mong
     username, password = decoded.split(":", 1)
     logger.info("Login attempt")
     await limit_sign_ins(username, redis_client)
-    repo = UserRepository(mongo_client)
-    user_id = await repo.verify_user_id(username, password)
-    if not user_id:
+    signed_in = await verify_sign_in(username, password, mongo_client, redis_client)
+    if not signed_in:
         logger.warning("Failed login attempt")
         raise HTTPException(status_code=401, detail="Invalid username or password")
 
-    token = await create_access_token(subject=user_id, redis_client=redis_client, expires_seconds=TOKEN_TTL_SECONDS)
+    user_id, epoch = signed_in
+    token = await create_access_token(user_id, epoch, redis_client, TOKEN_TTL_SECONDS)
     logger.info("Login successful")
     return TokenResponse(access_token=token, expires_in=TOKEN_TTL_SECONDS)
 

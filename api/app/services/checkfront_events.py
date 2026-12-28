@@ -7,11 +7,12 @@ from app.models.floor import Floor
 from app.repositories.event_repository import EventRepository
 from app.repositories.throw_repository import ThrowRepository
 from app.repositories.user_repository import UserRepository
+from app.services import cascade
 from app.services.event_filters import is_placeholder_event_doc
 from app.services.floors import get_floor
 from app.services.roster_edits import merge_imported
 from app.settings import CANCELLED_STATUSES, get_settings
-from app.venue import default_floor, suggested_arena_count
+from app.venue import suggested_arena_count
 
 logger = get_logger(__name__)
 
@@ -26,18 +27,18 @@ def _group_mode() -> str:
     return get_settings().checkfront_group_mode
 
 
-def _lane_hints(booking: CheckfrontBooking, players: list[str], floor: Floor | None = None) -> dict:
+def _lane_hints(booking: CheckfrontBooking, players: list[str], floor: Floor) -> dict:
     size = max(booking.qty, len(players))
     return {
         "checkfront_item_skus": booking.item_skus,
         "checkfront_qty": booking.qty,
         "suggested_arena_count": suggested_arena_count(size),
-        "suggested_arena_ids": (floor or default_floor()).guess(*booking.item_skus, booking.event_name),
+        "suggested_arena_ids": floor.guess(*booking.item_skus, booking.event_name),
     }
 
 
 async def _update_imported(
-    repo: EventRepository, event: Event, booking: CheckfrontBooking, fields: dict, floor: Floor | None
+    repo: EventRepository, event: Event, booking: CheckfrontBooking, fields: dict, floor: Floor
 ) -> Event | None:
     """Merge the booking's names into the roster, then store ``fields`` and
     lane hints sized for the result."""
@@ -49,7 +50,7 @@ async def _update_imported(
     return await repo.update_event_fields(event.event_id, {**fields, **_lane_hints(booking, merged.players, floor)})
 
 
-async def _imported_event(repo: EventRepository, booking: CheckfrontBooking, owner: str | None) -> Event | None:
+async def _imported_event(repo: EventRepository, booking: CheckfrontBooking, owner: str) -> Event | None:
     """The Event a Booking was imported into, if any."""
     event = await repo.get_event_by_checkfront_booking_id(booking.booking_id, owner)
     if event is None and booking.session_key and _group_mode() != "booking":
@@ -60,7 +61,7 @@ async def _imported_event(repo: EventRepository, booking: CheckfrontBooking, own
 
 
 async def cancel_checkfront_booking(
-    repo: EventRepository, booking: CheckfrontBooking, owner: str | None = None
+    repo: EventRepository, booking: CheckfrontBooking, owner: str
 ) -> Event | None:
     """Flag the Event of a Booking cancelled in Checkfront, once every Booking
     merged into it (one session's) is cancelled. While no Throw is in it,
@@ -91,6 +92,22 @@ async def cancel_checkfront_booking(
     return await repo.update_event_fields(event.event_id, fields)
 
 
+async def _create_imported(repo: EventRepository, event_create: EventCreate, *, owner: str, **fields) -> Event | None:
+    """Create the Event of a Booking. None if ``owner`` was removed or disabled
+    while the Booking was being read: deleting a User may have looked for their
+    Events before this one was stored, so it is taken out again here. An Event
+    that another import of the same Booking stored is left to that import."""
+    event, created = await repo.create_checkfront_event(event_create, owner=owner, **fields)
+    if not created:
+        return event
+    user = await UserRepository(repo.mongo_client).get_user_doc(owner)
+    if user and not user.get("disabled"):
+        return event
+    logger.warning("Removing event %s: its User was removed or disabled during the import", event.event_id)
+    await cascade.delete_event(repo.mongo_client, event.event_id)
+    return None
+
+
 def is_placeholder_booking(booking: CheckfrontBooking) -> bool:
     return is_placeholder_event_doc(
         {
@@ -103,13 +120,13 @@ def is_placeholder_booking(booking: CheckfrontBooking) -> bool:
 async def sync_checkfront_booking(
     repo: EventRepository,
     booking: CheckfrontBooking,
-    owner: str | None = None,
+    owner: str,
     source: str = "checkfront",
     booking_system: str | None = None,
 ) -> Event | None:
-    """Create or update the event for a booking on ``owner``'s floor (None:
-    no owner, unscoped lookups; every route passes one)."""
-    floor = await get_floor(repo.mongo_client, owner) if owner else None
+    """Create or update the event for a booking on ``owner``'s floor. None when
+    the booking is ignored."""
+    floor = await get_floor(repo.mongo_client, owner)
     if is_placeholder_booking(booking):
         logger.info("Skipping Checkfront booking %s: placeholder item", booking.code)
         return None
@@ -151,7 +168,8 @@ async def sync_checkfront_booking(
             ruleset=ruleset,
         )
         hints = _lane_hints(booking, players, floor)
-        return await repo.create_checkfront_event(
+        return await _create_imported(
+            repo,
             event_create,
             booking_id=booking.booking_id,
             booking_code=booking.code,
@@ -196,7 +214,8 @@ async def sync_checkfront_booking(
         ruleset=ruleset,
     )
     hints = _lane_hints(booking, players, floor)
-    return await repo.create_checkfront_event(
+    return await _create_imported(
+        repo,
         event_create,
         booking_id=booking.booking_id,
         booking_code=booking.code,

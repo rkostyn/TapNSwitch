@@ -39,7 +39,10 @@ def require_score_writer(match: Match, holder: str) -> None:
     """Only ``holder`` may change ``match``'s Rounds and Throws: no other
     Client holds its Lock (``require_lock_holder``), and once the Match is
     finished, ``holder`` holds its Lock itself (423). So a save still queued
-    on a Client that lost the Match never lands after the Match is let go."""
+    on a Client that lost the Match never lands after the Match is let go.
+    A Match being removed is refused to everyone (423)."""
+    if match.is_being_removed:
+        raise LockedError("Match is being removed")
     require_lock_holder(match, holder)
     if match.is_finished and not (match.is_locked and match.locked_by == holder):
         raise _not_holder(match, "A finished Match is edited only on the Client holding its Lock; open the Match to edit it")

@@ -95,6 +95,12 @@ class MatchRepository:
             logger.info("Match finished: %s", match_id)
         return Match(**doc) if doc else None
 
+    async def start_delete(self, match_id: str) -> bool:
+        """Close the Match to scoring before its delete. False if it is unknown."""
+        collection = await self._collection()
+        result = await collection.update_one({"match_id": match_id}, {"$set": {"is_being_removed": True}})
+        return result.matched_count == 1
+
     async def delete_match(self, match_id: str) -> bool:
         collection = await self._collection()
         result = await collection.delete_one({"match_id": match_id})

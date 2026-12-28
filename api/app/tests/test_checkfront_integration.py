@@ -1,10 +1,11 @@
 import pytest
+from pymongo.errors import DuplicateKeyError
 
 from app.integrations.checkfront.parser import parse_checkfront_payload
-from app.repositories.event_repository import EventRepository
+from app.repositories.user_repository import UserRepository
+from app.services.checkfront_accounts import CheckfrontAccount
 from app.services.checkfront_events import sync_checkfront_booking
-from app.tests.fakes import FakeMongoClient
-from app.tests.helpers import SECRETS_KEY, account_headers, new_account
+from app.tests.helpers import SECRETS_KEY, VENUE_ID, account_headers, new_account, venue_repo
 
 SAMPLE_BOOKING = {
     "@attributes": {"version": "3.0", "host": "urbanaxes.checkfront.com"},
@@ -78,11 +79,11 @@ def test_parse_checkfront_payload_supports_extra_player_field():
 @pytest.mark.asyncio
 async def test_sync_checkfront_booking_creates_event(monkeypatch):
     monkeypatch.setenv("CHECKFRONT_GROUP_MODE", "booking")
-    repo = EventRepository(FakeMongoClient())
+    repo = venue_repo()
     booking = parse_checkfront_payload(SAMPLE_BOOKING)
     assert booking is not None
 
-    event = await sync_checkfront_booking(repo, booking)
+    event = await sync_checkfront_booking(repo, booking, VENUE_ID)
     assert event is not None
     assert event.source == "checkfront"
     assert event.players == ["Jordan Smith"]
@@ -92,7 +93,7 @@ async def test_sync_checkfront_booking_creates_event(monkeypatch):
 @pytest.mark.asyncio
 async def test_sync_checkfront_booking_session_mode_merges_names(monkeypatch):
     monkeypatch.setenv("CHECKFRONT_GROUP_MODE", "session")
-    repo = EventRepository(FakeMongoClient())
+    repo = venue_repo()
 
     first = parse_checkfront_payload(SAMPLE_BOOKING)
     second_payload = {
@@ -109,13 +110,34 @@ async def test_sync_checkfront_booking_session_mode_merges_names(monkeypatch):
     }
     second = parse_checkfront_payload(second_payload)
 
-    event_one = await sync_checkfront_booking(repo, first)
-    event_two = await sync_checkfront_booking(repo, second)
+    event_one = await sync_checkfront_booking(repo, first, VENUE_ID)
+    event_two = await sync_checkfront_booking(repo, second, VENUE_ID)
 
     assert event_one is not None
     assert event_two is not None
     assert event_one.event_id == event_two.event_id
     assert event_two.players == ["Jordan Smith", "Alex Lee"]
+
+
+@pytest.mark.parametrize("group_mode", ["booking", "session"])
+async def test_an_import_that_lost_the_race_leaves_the_other_imports_event(monkeypatch, group_mode):
+    monkeypatch.setenv("CHECKFRONT_GROUP_MODE", group_mode)
+    repo = venue_repo()
+    events = await repo._collection()
+    insert = events.insert_one
+
+    async def other_import_got_in_first(doc):
+        # What the unique (owner, booking id) index does; the User is disabled just after
+        await insert({**doc, "event_id": "the-other-imports-event"})
+        await UserRepository(repo.mongo_client).update_fields(VENUE_ID, {"disabled": True})
+        raise DuplicateKeyError("E11000")
+
+    monkeypatch.setattr(events, "insert_one", other_import_got_in_first)
+    event = await sync_checkfront_booking(repo, parse_checkfront_payload(SAMPLE_BOOKING), VENUE_ID)
+
+    assert event is not None and event.event_id == "the-other-imports-event"
+    stored = await repo.get_event("the-other-imports-event")
+    assert stored is not None and not stored.is_finished
 
 
 def test_the_webhook_without_a_venue_is_gone(client, monkeypatch):
@@ -310,7 +332,7 @@ def test_parse_unwraps_field_value_dicts():
 @pytest.mark.asyncio
 async def test_sync_keeps_real_customer_on_placeholder_sku(monkeypatch):
     monkeypatch.setenv("CHECKFRONT_GROUP_MODE", "booking")
-    repo = EventRepository(FakeMongoClient())
+    repo = venue_repo()
     payload = {
         "booking": {
             "booking_id": 404,
@@ -321,7 +343,7 @@ async def test_sync_keeps_real_customer_on_placeholder_sku(monkeypatch):
         }
     }
     booking = parse_checkfront_payload(payload)
-    event = await sync_checkfront_booking(repo, booking)
+    event = await sync_checkfront_booking(repo, booking, VENUE_ID)
     assert event is not None
     assert event.event_name == "Brian Party (HPJF-140826)"
     assert event.players == ["Brian Party"]
@@ -330,7 +352,7 @@ async def test_sync_keeps_real_customer_on_placeholder_sku(monkeypatch):
 @pytest.mark.asyncio
 async def test_sync_skips_placeholder_bookings(monkeypatch):
     monkeypatch.setenv("CHECKFRONT_GROUP_MODE", "booking")
-    repo = EventRepository(FakeMongoClient())
+    repo = venue_repo()
     payload = {
         "booking": {
             "booking_id": 403,
@@ -341,14 +363,14 @@ async def test_sync_skips_placeholder_bookings(monkeypatch):
         }
     }
     booking = parse_checkfront_payload(payload)
-    event = await sync_checkfront_booking(repo, booking)
+    event = await sync_checkfront_booking(repo, booking, VENUE_ID)
     assert event is None
 
 
 @pytest.mark.asyncio
 async def test_sync_accepts_arrived_stop_status(monkeypatch):
     monkeypatch.setenv("CHECKFRONT_GROUP_MODE", "booking")
-    repo = EventRepository(FakeMongoClient())
+    repo = venue_repo()
     payload = {
         "booking": {
             **SAMPLE_BOOKING["booking"],
@@ -356,7 +378,7 @@ async def test_sync_accepts_arrived_stop_status(monkeypatch):
         }
     }
     booking = parse_checkfront_payload(payload)
-    event = await sync_checkfront_booking(repo, booking)
+    event = await sync_checkfront_booking(repo, booking, VENUE_ID)
     assert event is not None
     assert event.players == ["Jordan Smith"]
 
@@ -372,10 +394,10 @@ async def test_pull_checkfront_bookings(monkeypatch):
         async def get_booking(self, booking_id: str, *, code: str | None = None):
             return API_BOOKING_DETAIL
 
-    repo = EventRepository(FakeMongoClient())
+    repo = venue_repo()
     from app.services.checkfront_pull import pull_checkfront_bookings
 
-    result = await pull_checkfront_bookings(repo, client=FakeApi())
+    result = await pull_checkfront_bookings(repo, client=FakeApi(), account=CheckfrontAccount(owner=VENUE_ID))
     assert result.synced == 1
     assert result.events[0].players == ["Jordan Smith"]
 

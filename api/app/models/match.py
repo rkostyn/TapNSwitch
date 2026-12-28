@@ -39,6 +39,8 @@ class Match(BaseModel):
     locked_at: Optional[datetime] = None
     is_finished: bool = False
     finished_at: Optional[datetime] = None
+    # Set as the Match's delete starts: its Rounds and Throws take no more changes
+    is_being_removed: bool = False
     arena_id: Optional[str] = None
     # Swiss round (1, 2, ...) of a swiss-paired group match
     swiss_round: Optional[int] = None

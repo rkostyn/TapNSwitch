@@ -1,7 +1,7 @@
 <script setup lang="ts">
   // The screen an Invite link opens: create a User, then go and log in.
   import { ref } from 'vue'
-  import { apiErrorMessage, errorStatus, register } from '../api'
+  import { apiErrorMessage, errorStatus, failureForLog, register } from '../api'
 
   const props = defineProps<{ invite: string }>()
 
@@ -28,7 +28,7 @@
       })
       createdUsername.value = user.username
     } catch (e) {
-      console.error('Creating the User failed', e)
+      console.error('Creating the User failed:', failureForLog(e))
       error.value = errorStatus(e) === undefined
         ? 'Could not reach the server.'
         : apiErrorMessage(e, 'Could not create the User. Check the username, email and password, then try again.')

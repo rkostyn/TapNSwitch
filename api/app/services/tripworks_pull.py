@@ -45,7 +45,7 @@ async def pull_tripworks_bookings(
         raise
 
     for order in orders:
-        booking = manifest_order_to_booking(order, account.player_field_keys if account else None)
+        booking = manifest_order_to_booking(order, account.player_field_keys)
         if booking is None:
             result.skipped += 1
             continue
@@ -53,9 +53,9 @@ async def pull_tripworks_bookings(
             event = await sync_checkfront_booking(
                 repo,
                 booking,
-                account.owner if account else None,
+                account.owner,
                 source="tripworks",
-                booking_system=(account.system_name if account else None) or "TripWorks",
+                booking_system=account.system_name or "TripWorks",
             )
         except Exception:
             logger.exception("Failed to sync TripWorks booking %s", booking.code)

@@ -1,15 +1,18 @@
 """The signed-in venue account's settings and floor (arenas and lanes)."""
 from fastapi import APIRouter, Depends, HTTPException
+from fastapi.security import HTTPAuthorizationCredentials
 
 from app.db.mongo import DB_NAME, MongoClient
 from app.db.redis import RedisClient
 from app.dependencies import (
+    bearer_scheme,
     create_access_token,
     get_current_user,
     get_mongo_client,
     get_redis_client,
     rate_limit,
     revoke_user_tokens,
+    token_epoch,
 )
 from app.integrations.booking_feed import BookingFeedError
 from app.integrations.checkfront.client import CheckfrontApiError
@@ -273,17 +276,19 @@ async def test_booking(
 @router.put("/account/password", response_model=TokenResponse, dependencies=[Depends(rate_limit(10, 60))])
 async def change_password(
     body: PasswordChange,
+    credentials: HTTPAuthorizationCredentials = Depends(bearer_scheme),
     current_user: str = Depends(get_current_user),
     mongo_client: MongoClient = Depends(get_mongo_client),
     redis_client: RedisClient = Depends(get_redis_client),
 ):
     """Change the caller's password. The current one must match (403). Every
     other device is signed out; the reply is a fresh token for this one."""
-    repo = UserRepository(mongo_client)
-    doc = await repo.get_user_doc(current_user)
-    if not doc or not await repo.verify_user(doc["user_name"], body.current_password):
+    epoch = await token_epoch(credentials.credentials, redis_client)
+    if epoch is None:
+        raise HTTPException(status_code=401, detail="Invalid or expired token")
+    if not await UserRepository(mongo_client).change_password(current_user, body.current_password, body.new_password):
         raise HTTPException(status_code=403, detail="The current password is wrong")
-    await repo.set_password(current_user, body.new_password)
     await revoke_user_tokens(current_user, redis_client)
-    token = await create_access_token(subject=current_user, redis_client=redis_client, expires_seconds=TOKEN_TTL_SECONDS)
+    # Good after this change's own sign-out, but not after another one meanwhile
+    token = await create_access_token(current_user, epoch + 1, redis_client, TOKEN_TTL_SECONDS)
     return TokenResponse(access_token=token, expires_in=TOKEN_TTL_SECONDS)

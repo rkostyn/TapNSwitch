@@ -421,6 +421,7 @@ def test_a_url_that_is_not_public_https_is_refused_on_save(client, secrets_key, 
     dns["internal.example"] = ["10.1.2.3"]
     dns["half-internal.example"] = ["93.184.216.34", "169.254.169.254"]
     dns["mapped.example"] = ["::ffff:192.168.1.1"]
+    dns["site-local.example"] = ["fec0::1"]
     dns["nowhere.example"] = []
     venue = new_account(f"private-url-{system}")
     headers = account_headers(client, venue)
@@ -431,6 +432,8 @@ def test_a_url_that_is_not_public_https_is_refused_on_save(client, secrets_key, 
         "https://internal.example/api",
         "https://half-internal.example/api",
         "https://mapped.example/api",
+        "https://site-local.example/api",
+        "https://[feff::1]/api",
         "https://nowhere.example/api",
         "https://",
         "https://venue.example:port/api",
@@ -534,3 +537,44 @@ def test_a_redirect_to_a_private_host_is_not_followed(client, secrets_key, netwo
     for path in ("/account/booking/test", "/integrations/booking/sync"):
         assert client.post(path, headers=headers).status_code == 502, path
     assert {request.url.host for request in network.requests} == {"93.184.216.34"}
+
+
+def _redirected_to(client, network, name, location):
+    """The request to ``location``, which the Venue's booking system redirects to."""  # glossary-ok: the HTTP header
+    headers = _connect(client, name, *ON_OWN_DOMAIN[2])
+    replies = [httpx.Response(302, headers={"location": location}), httpx.Response(200, json=[])]
+    network.answer = lambda request: replies.pop(0)
+    assert client.post("/account/booking/test", headers=headers).status_code == 200
+    first, second = network.requests
+    assert first.headers["x-api-key"] == "key" and "authorization" in first.headers
+    return second
+
+
+@pytest.mark.parametrize("location", [
+    "https://elsewhere.example/bookings",
+    "//elsewhere.example/bookings",
+    "https://book.venue.example:8443/bookings",
+    "https://book.venue.example.elsewhere.example/bookings",
+])
+def test_a_redirect_to_another_origin_gets_no_credentials(client, secrets_key, network, location):
+    redirected = _redirected_to(client, network, "redirect-away", location)
+    assert not {"authorization", "x-api-key"} & set(redirected.headers)
+    assert redirected.headers["accept"] == "application/json"
+
+
+@pytest.mark.parametrize("location", ["/v2/bookings", "https://BOOK.venue.example:443/v2/bookings"])
+def test_a_redirect_within_the_same_origin_keeps_the_credentials(client, secrets_key, network, location):
+    redirected = _redirected_to(client, network, "redirect-within", location)
+    assert redirected.headers["x-api-key"] == "key" and "authorization" in redirected.headers
+
+
+def test_credentials_stay_dropped_after_a_redirect_to_another_origin(client, secrets_key, network):
+    headers = _connect(client, "redirect-back", *ON_OWN_DOMAIN[2])
+    replies = [
+        httpx.Response(302, headers={"location": "https://elsewhere.example/a"}),
+        httpx.Response(302, headers={"location": "https://book.venue.example/chosen-by-elsewhere"}),
+        httpx.Response(200, json=[]),
+    ]
+    network.answer = lambda request: replies.pop(0)
+    assert client.post("/account/booking/test", headers=headers).status_code == 200
+    assert ["authorization" in request.headers for request in network.requests] == [True, False, False]

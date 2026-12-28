@@ -55,6 +55,23 @@ async def limit_sign_ins(username: str, redis_client: RedisClient) -> None:
     await _count_request(redis_client, f"sign-in:{name_hash}", "sign-in with one username", 10, 60)
 
 
+async def verify_sign_in(
+    username: str, password: str, mongo_client: MongoClient, redis_client: RedisClient,
+) -> tuple[str, int] | None:
+    """The id of the User who signs in with these, and the sign-out epoch for
+    their token; None if they don't match an enabled User. The epoch is read
+    before the password is checked, so a password reset or a sign-out everywhere
+    while the sign-in is under way ends its session too."""
+    from app.repositories.user_repository import UserRepository
+
+    repo = UserRepository(mongo_client)
+    user = await repo.get_user_doc_by_name(username)
+    epoch = await sign_out_epoch(user["user_id"], redis_client) if user else 0
+    user_id = await repo.verify_user_id(username, password)
+    # Another id: the name went to someone else meanwhile, so the epoch isn't theirs
+    return (user_id, epoch) if user_id and user and user_id == user["user_id"] else None
+
+
 # Tokens name their user by id ("uid:<user_id>"), so a renamed user stays
 # signed in. Tokens from before then hold the user name.
 _ID_PREFIX = "uid:"
@@ -74,6 +91,11 @@ def _epoch_key(subject: str) -> str:
     return f"auth:epoch:{subject}"
 
 
+async def sign_out_epoch(subject: str, redis_client: RedisClient) -> int:
+    """How many times ``subject`` was signed out everywhere: tokens from an older epoch don't work."""
+    return await redis_client.get(_epoch_key(subject)) or 0
+
+
 _APP_TOKEN_PREFIX = "auth:token"
 ADMIN_TOKEN_PREFIX = "auth:admin_token"
 
@@ -83,15 +105,11 @@ REPLACED_TOKEN_SECONDS = 60
 
 
 async def create_access_token(
-    subject: str, redis_client: RedisClient, expires_seconds: int = 3600, key_prefix: str = _APP_TOKEN_PREFIX,
+    subject: str, epoch: int, redis_client: RedisClient, expires_seconds: int = 3600, key_prefix: str = _APP_TOKEN_PREFIX,
 ) -> str:
-    """A new token for ``subject``. It remembers the user's sign-out epoch so
-    ``revoke_user_tokens`` can end all their app and admin sessions at once."""
-    epoch = await redis_client.get(_epoch_key(subject)) or 0
-    return await _store_new_token(subject, epoch, redis_client, expires_seconds, key_prefix)
-
-
-async def _store_new_token(subject: str, epoch: int, redis_client: RedisClient, expires_seconds: int, key_prefix: str) -> str:
+    """A new token for ``subject``. It remembers the user's sign-out ``epoch`` so
+    ``revoke_user_tokens`` can end all their app and admin sessions at once. Pass
+    the epoch from before the check that let them in, not the one after it."""
     token = secrets.token_urlsafe(32)
     await redis_client.set(f"{key_prefix}:{_hash_token(token)}", f"{_ID_PREFIX}{subject}|{epoch}", expire=expires_seconds)
     logger.info("Access token created")
@@ -109,9 +127,15 @@ async def replace_access_token(token: str, subject: str, redis_client: RedisClie
     if stored is None:
         return None
     _, epoch = _split_epoch(stored)
-    new_token = await _store_new_token(subject, epoch, redis_client, expires_seconds, _APP_TOKEN_PREFIX)
+    new_token = await create_access_token(subject, epoch, redis_client, expires_seconds)
     await redis_client.shorten(key, REPLACED_TOKEN_SECONDS)
     return new_token
+
+
+async def token_epoch(token: str, redis_client: RedisClient) -> int | None:
+    """The sign-out epoch an app token was made in, or None if it is gone."""
+    stored = await redis_client.get(f"{_APP_TOKEN_PREFIX}:{_hash_token(token)}")
+    return None if stored is None else _split_epoch(stored)[1]
 
 
 def _split_epoch(stored: str) -> tuple[str, int]:
@@ -137,7 +161,7 @@ async def token_user(
         return None
     subject, epoch = _split_epoch(stored)
     user = await _subject_user(subject, mongo_client)
-    if not user or user.get("disabled") or epoch < (await redis_client.get(_epoch_key(user["user_id"])) or 0):
+    if not user or user.get("disabled") or epoch < await sign_out_epoch(user["user_id"], redis_client):
         logger.warning("Revoked token presented")
         return None
     return user

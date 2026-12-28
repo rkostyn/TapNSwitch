@@ -13,13 +13,13 @@ def fake_redis():
 
 
 async def test_create_access_token_returns_string(fake_redis):
-    token = await create_access_token("testsubject", redis_client=fake_redis, expires_seconds=60)
+    token = await create_access_token("testsubject", 0, redis_client=fake_redis, expires_seconds=60)
     assert isinstance(token, str)
     assert len(token) > 0
 
 
 async def test_token_stored_as_hash_not_plaintext(fake_redis):
-    token = await create_access_token("testsubject", redis_client=fake_redis, expires_seconds=60)
+    token = await create_access_token("testsubject", 0, redis_client=fake_redis, expires_seconds=60)
 
     # Raw token must NOT be stored as-is
     raw = await fake_redis.get(f"auth:token:{token}")
@@ -38,7 +38,7 @@ async def test_expired_token_returns_401(client):
 
     try:
         token = await create_access_token(
-            "test-user-id-fixed", redis_client=short_lived_redis, expires_seconds=60
+            "test-user-id-fixed", 0, redis_client=short_lived_redis, expires_seconds=60
         )
         headers = {"Authorization": f"Bearer {token}"}
         assert client.get("/auth/user", headers=headers).status_code == 200

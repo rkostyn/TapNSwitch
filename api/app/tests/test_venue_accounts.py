@@ -7,6 +7,8 @@ import uuid
 import pytest
 
 from app.db.mongo import DB_NAME
+from app.repositories.user_repository import UserRepository
+from app.routes.admin import _delete_user
 from app.tests.conftest import _fake_mongo, _fake_redis
 from app.tests.helpers import SECRETS_KEY, account_headers, login, new_account
 from app.tests.test_admin_routes import admin_cookies
@@ -201,6 +203,33 @@ def test_booking_event_takes_the_owners_default_ruleset(client, secrets_key, mon
                            headers={"X-Checkfront-Webhook-Key": key})
     assert response.status_code == 200, response.text
     assert response.json()["ruleset"] == "urban"
+
+
+@pytest.mark.parametrize("group_mode", ["booking", "session"])
+@pytest.mark.parametrize("removed", ["already", "still under way"])
+def test_a_booking_arriving_while_its_user_is_deleted_leaves_no_event(
+    client, secrets_key, monkeypatch, redis_client, group_mode, removed,
+):
+    monkeypatch.setenv("CHECKFRONT_GROUP_MODE", group_mode)
+    account = new_account("wh-leaving")
+    user_id = account["user_id"]
+    key = client.put(f"/admin/users/{user_id}/checkfront", cookies=admin_cookies(), json={}).json()["webhook_key"]
+    events = _fake_mongo._get_or_create(DB_NAME, "events")
+    insert = events.insert_one
+
+    async def insert_after_the_delete_looked_for_events(doc):
+        if removed == "already":
+            assert await _delete_user(_fake_mongo, redis_client, user_id)
+        else:
+            await UserRepository(_fake_mongo).update_fields(user_id, {"disabled": True})
+        return await insert(doc)
+
+    monkeypatch.setattr(events, "insert_one", insert_after_the_delete_looked_for_events)
+    response = client.post(f"/integrations/checkfront/webhook/{user_id}", json=SAMPLE_BOOKING,
+                           headers={"X-Checkfront-Webhook-Key": key})
+
+    assert response.status_code == 202, response.text
+    assert [doc for doc in events._docs if doc["owner"] == user_id] == []
 
 
 def test_environment_credentials_connect_no_venue(client, monkeypatch):

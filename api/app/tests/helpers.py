@@ -7,7 +7,9 @@ import bcrypt
 from cryptography.fernet import Fernet
 
 from app.db.mongo import DB_NAME
+from app.repositories.event_repository import EventRepository
 from app.tests.conftest import _fake_mongo
+from app.tests.fakes import FakeMongoClient
 
 # The key Venue secrets (Checkfront credentials) are sealed with in tests
 SECRETS_KEY = Fernet.generate_key().decode()
@@ -98,6 +100,16 @@ def new_account(prefix: str, password: str = "venuepassword", is_admin: bool = F
     }
     _fake_mongo._get_or_create(DB_NAME, "users")._docs.append(doc)
     return {"user_id": doc["user_id"], "name": name, "password": password}
+
+
+VENUE_ID = "venue-user-id"
+
+
+def venue_repo():
+    """Events in a store of their own, whose only User is ``VENUE_ID``."""
+    mongo = FakeMongoClient()
+    mongo._get_or_create(DB_NAME, "users")._docs.append({"user_id": VENUE_ID, "user_name": "venue"})
+    return EventRepository(mongo)
 
 
 def login(client, account, password=None):

@@ -4,6 +4,7 @@ from app.integrations.checkfront.parser import parse_checkfront_payload
 from app.repositories.event_repository import EventRepository
 from app.services.checkfront_events import sync_checkfront_booking
 from app.tests.fakes import FakeMongoClient
+from app.tests.helpers import VENUE_ID, venue_repo
 from app.tests.test_checkfront_integration import SAMPLE_BOOKING
 from app.venue import guess_arena_ids, lane_label, lanes_for_arena_ids, suggested_arena_count
 
@@ -36,7 +37,7 @@ def test_guess_arena_ids_from_checkfront_item_name():
 @pytest.mark.asyncio
 async def test_checkfront_sync_stores_lane_hints(monkeypatch):
     monkeypatch.setenv("CHECKFRONT_GROUP_MODE", "booking")
-    repo = EventRepository(FakeMongoClient())
+    repo = venue_repo()
     payload = {
         "booking": {
             **SAMPLE_BOOKING["booking"],
@@ -53,7 +54,7 @@ async def test_checkfront_sync_stores_lane_hints(monkeypatch):
         }
     }
     booking = parse_checkfront_payload(payload)
-    event = await sync_checkfront_booking(repo, booking)
+    event = await sync_checkfront_booking(repo, booking, VENUE_ID)
     assert event is not None
     assert event.checkfront_item_skus == ["red-arena-2hr"]
     assert event.checkfront_qty == 8

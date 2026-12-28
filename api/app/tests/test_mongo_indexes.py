@@ -26,6 +26,11 @@ def _booking(booking_id: str = "157") -> CheckfrontBooking:
     return CheckfrontBooking(booking_id=booking_id, code="KMVQ-060314", status="PAID", customer_name="Jordan Smith")
 
 
+async def _add_users(mongo_client, *user_ids: str) -> None:
+    users = await mongo_client.get_collection(DB_NAME, "users")
+    await users.insert_many([{"user_id": u, "user_name": u, "email": f"{u}@example.com"} for u in user_ids])
+
+
 async def _checkfront_events(mongo_client, booking_id: str) -> list[dict]:
     events = await mongo_client.get_collection(DB_NAME, "events")
     return await events.find({"checkfront_booking_id": booking_id}).to_list()
@@ -43,15 +48,17 @@ async def test_importing_a_booking_twice_returns_the_event_it_already_made(real_
             owner=VENUE,
         )
 
-    first = await create()
-    second = await create()
+    first, first_created = await create()
+    second, second_created = await create()
 
+    assert (first_created, second_created) == (True, False)
     assert second.event_id == first.event_id
     assert len(await _checkfront_events(real_mongo, "157")) == 1
 
 
 async def test_a_booking_delivered_twice_at_once_makes_one_event(real_mongo, monkeypatch):
     monkeypatch.setenv("CHECKFRONT_GROUP_MODE", "booking")
+    await _add_users(real_mongo, VENUE)
     repo = EventRepository(real_mongo)
 
     first, second = await asyncio.gather(
@@ -65,6 +72,7 @@ async def test_a_booking_delivered_twice_at_once_makes_one_event(real_mongo, mon
 
 async def test_two_venues_can_each_import_a_booking_with_the_same_id(real_mongo, monkeypatch):
     monkeypatch.setenv("CHECKFRONT_GROUP_MODE", "booking")
+    await _add_users(real_mongo, VENUE, "other-venue-id")
     repo = EventRepository(real_mongo)
 
     ours = await sync_checkfront_booking(repo, _booking(), VENUE)

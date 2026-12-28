@@ -7,6 +7,7 @@
     syncBookings,
     errorDetail,
     errorStatus,
+    failureForLog,
     type ApiEvent,
     type BookingStatus,
   } from '../api'
@@ -256,11 +257,11 @@
         // Expected: wrong credentials, already explained to the user
         error.value = 'Wrong password. Please check your password and try again.'
       } else if (status !== undefined) {
-        console.error('Login failed', e)
+        console.error('Login failed:', failureForLog(e))
         const detail = errorDetail(e)
         error.value = typeof detail === 'string' ? detail : 'Login failed. Please try again.'
       } else {
-        console.error('Login request did not reach the server', e)
+        console.error('Login failed:', failureForLog(e))
         error.value = 'Could not reach the server.'
       }
     } finally {

@@ -87,10 +87,12 @@ class EventRepository:
         qty: int = 1,
         suggested_count: int | None = None,
         suggested_ids: list[str] | None = None,
-        owner: str | None = None,
+        owner: str,
         source: str = "checkfront",
         booking_system: str | None = None,
-    ) -> Event:
+    ) -> tuple[Event, bool]:
+        """The Event of a Booking, and whether this call stored it. False when
+        another import of the same Booking got in first: the Event is that one's."""
         collection = await self._collection()
         players = event_create.players
         doc = new_event_document(
@@ -125,20 +127,20 @@ class EventRepository:
             if existing is None:
                 raise
             logger.info("Checkfront booking %s already imported as %s", booking_id, existing.event_id)
-            return existing
+            return existing, False
         logger.info("Checkfront event created: %s (booking %s)", doc["event_id"], booking_id)
-        return Event(**doc)
+        return Event(**doc), True
 
-    async def get_event_by_checkfront_booking_id(self, booking_id: str, owner: str | None = None) -> Event | None:
+    async def get_event_by_checkfront_booking_id(self, booking_id: str, owner: str) -> Event | None:
         collection = await self._collection()
-        query = merge_mongo_filters({"checkfront_booking_id": booking_id}, *_scoped(owner))
+        query = {"checkfront_booking_id": booking_id, **owner_condition(owner)}
         doc = await collection.find_one(query, {"_id": 0})
         return Event(**doc) if doc else None
 
-    async def get_event_by_checkfront_session_key(self, session_key: str, owner: str | None = None) -> Event | None:
+    async def get_event_by_checkfront_session_key(self, session_key: str, owner: str) -> Event | None:
         collection = await self._collection()
         cursor = collection.find(
-            merge_mongo_filters({"checkfront_session_key": session_key, "is_finished": False}, *_scoped(owner)),
+            {"checkfront_session_key": session_key, "is_finished": False, **owner_condition(owner)},
             {"_id": 0},
         ).sort("timestamp", -1).limit(1)
         docs = await cursor.to_list(length=1)
@@ -236,6 +238,16 @@ class EventRepository:
         collection = await self._collection()
         cursor = collection.find({}, {"_id": 0}).sort(sort_field, -1).limit(limit)
         return [Event(**doc) async for doc in cursor]
+
+    async def start_delete(self, event_id: str) -> bool:
+        """Finish the Event before its delete, so nothing more is scored in it.
+        False if it is unknown."""
+        collection = await self._collection()
+        result = await collection.update_one(
+            {"event_id": event_id},
+            {"$set": {"is_finished": True, "finished_at": datetime.now(UTC), "arena_ids": []}},
+        )
+        return result.matched_count == 1
 
     async def delete_event(self, event_id: str) -> bool:
         collection = await self._collection()

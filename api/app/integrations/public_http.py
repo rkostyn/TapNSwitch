@@ -26,6 +26,8 @@ def _blocked(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
         or ip.is_multicast
         or ip.is_reserved
         or ip.is_unspecified
+        # fec0::/10, the old IPv6 private range, which is_private leaves out
+        or (ip.version == 6 and ip.is_site_local)
     )
 
 

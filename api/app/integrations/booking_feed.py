@@ -39,16 +39,29 @@ class BookingFeedError(Exception):
         self.status_code = status_code
 
 
-async def _get_following(client: httpx.AsyncClient, url: str, **kwargs) -> httpx.Response:
-    """GET ``url`` and any redirects. ``client`` checks the host of each one."""
+_ACCEPT = {"Accept": "application/json"}
+
+
+def _origin(url: str) -> tuple[str, str, int | None]:
+    parsed = httpx.URL(url)  # as the request reads it, without a default port
+    return parsed.scheme, parsed.host, parsed.port
+
+
+async def _get_following(client: httpx.AsyncClient, url: str, *, credentials: dict[str, Any]) -> httpx.Response:
+    """GET ``url`` and any redirects. ``client`` checks the host of each one. The
+    ``credentials`` (request arguments) are the Venue's for ``url``: once a
+    redirect leads to another origin, they are no longer sent."""
+    entered = _origin(url)
     for _ in range(5):
-        response = await client.get(url, follow_redirects=False, **kwargs)
+        response = await client.get(url, follow_redirects=False, **credentials)
         if response.status_code not in _REDIRECTS:
             return response
         location = response.headers.get("location")
         if not location:
             raise BookingFeedError("The booking API redirected without a new URL")
         url = urljoin(url, location)
+        if _origin(url) != entered:
+            credentials = {"headers": _ACCEPT}
     raise BookingFeedError("The booking API redirected too many times")
 
 
@@ -190,7 +203,7 @@ class BookingFeedClient:
         return cls(url=account.api_url, api_key=account.api_key, api_secret=account.api_secret)
 
     def _request_kwargs(self) -> dict[str, Any]:
-        headers = {"Accept": "application/json"}
+        headers = dict(_ACCEPT)
         auth = None
         if self._api_key and self._api_secret:
             auth = (self._api_key, self._api_secret)
@@ -204,7 +217,7 @@ class BookingFeedClient:
     async def list_bookings(self) -> list[dict]:
         try:
             async with public_client() as client:
-                response = await _get_following(client, self._url, **self._request_kwargs())
+                response = await _get_following(client, self._url, credentials=self._request_kwargs())
         except PublicUrlError as exc:
             raise BookingFeedError(str(exc)) from exc
         if response.status_code in (401, 403):

@@ -500,7 +500,7 @@ async def test_checkfront_event_is_standard(mongo_client):
     repo = EventRepository(mongo_client)
     # Even if a caller hands in a tournament EventCreate, imports are standard.
     create = EventCreate(event_name="Group", players=["A", "B"], event_type="tournament")
-    event = await repo.create_checkfront_event(create, booking_id="pm-1", booking_code="PM-1", session_key=None)
+    event, _ = await repo.create_checkfront_event(create, booking_id="pm-1", booking_code="PM-1", session_key=None, owner="venue-user-id")
     assert (event.event_type, event.pairing_style) == ("standard", "round_robin")
 
 
@@ -511,10 +511,10 @@ async def test_checkfront_event_takes_its_ruleset_like_any_event(mongo_client):
 
     repo = EventRepository(mongo_client)
     urban = EventCreate(event_name="Group", players=["A", "B"], ruleset="urban")
-    event = await repo.create_checkfront_event(urban, booking_id="pm-2", booking_code="PM-2", session_key=None)
+    event, _ = await repo.create_checkfront_event(urban, booking_id="pm-2", booking_code="PM-2", session_key=None, owner="venue-user-id")
     assert event.ruleset == "urban"
     unset = EventCreate(event_name="Group", players=["A", "B"])
-    event = await repo.create_checkfront_event(unset, booking_id="pm-3", booking_code="PM-3", session_key=None)
+    event, _ = await repo.create_checkfront_event(unset, booking_id="pm-3", booking_code="PM-3", session_key=None, owner="venue-user-id")
     assert event.ruleset == "iatf"
 
 
