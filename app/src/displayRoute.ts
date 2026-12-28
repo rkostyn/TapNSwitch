@@ -1,4 +1,4 @@
-// Deep links that open a display instead of the scoring app. Hash links
+// Deep links that open a display, or an Invite, instead of the scoring app. Hash links
 // (/#/tv/...) work on any static host; plain paths work where the server
 // falls back to index.html.
 
@@ -8,6 +8,8 @@ export type DisplayRoute =
   | { kind: 'tv'; laneUuid: string }
   /** A tournament's on-deck and standings board */
   | { kind: 'board'; eventId: string }
+  /** An Invite: the screen to create a User */
+  | { kind: 'invite'; invite: string }
 
 const UUID = '[0-9a-fA-F-]{36}'
 
@@ -17,6 +19,9 @@ export function parseDisplayRoute(hash: string, pathname: string): DisplayRoute 
   if (tv?.[1]) return { kind: 'tv', laneUuid: tv[1].toLowerCase() }
   const board = raw.match(new RegExp(`^/board/(${UUID})/?$`))
   if (board?.[1]) return { kind: 'board', eventId: board[1].toLowerCase() }
+  // Hash only: a path would put the Invite in server logs
+  const invite = hash.match(/^#\/invite\/([^/]+)\/?$/)
+  if (invite?.[1]) return { kind: 'invite', invite: invite[1] }
   return { kind: 'app' }
 }
 

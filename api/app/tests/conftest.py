@@ -43,9 +43,6 @@ def _seed_test_data():
         "created_at": datetime.now(UTC),
         "is_admin": False,
     })
-    tokens = _fake_mongo._get_or_create(DB_NAME, "registration_tokens")
-    # One token for test_register to consume
-    tokens._docs.append({"token": "test-reg-token"})
 
 
 _seed_test_data()

@@ -35,7 +35,7 @@ class _AsyncTemplateResponse(Response):
     async def __call__(self, scope, receive, send):
         content = await self.template.render_async(self.context)
         self.body = content.encode("utf-8")
-        self.init_headers()
+        self.headers["content-length"] = str(len(self.body))
         await super().__call__(scope, receive, send)
 
 

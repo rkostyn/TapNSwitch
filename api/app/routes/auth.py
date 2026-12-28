@@ -6,7 +6,7 @@ import hashlib
 from fastapi import APIRouter, Body, Depends, HTTPException
 from fastapi.security import HTTPAuthorizationCredentials
 
-from app.db.mongo import DB_NAME, MongoClient
+from app.db.mongo import MongoClient
 from app.db.redis import RedisClient
 from app.dependencies import (
     bearer_scheme,
@@ -20,6 +20,7 @@ from app.dependencies import (
 from app.logger import get_logger
 from app.models.auth import LoginRequest, RegisterRequest, RegisterResponse, TokenResponse
 from app.models.user import User, UserCreate
+from app.repositories.invite_repository import InviteRepository
 from app.repositories.user_repository import UserRepository
 
 logger = get_logger(__name__)
@@ -35,33 +36,30 @@ TOKEN_TTL_SECONDS = 604800
 
 @router.post("/register", response_model=RegisterResponse, dependencies=[Depends(rate_limit(5, 60))])
 async def register(body: RegisterRequest = Body(...), mongo_client: MongoClient = Depends(get_mongo_client)):
+    """Create a User from an Invite, which works once."""
     logger.info("Register attempt")
-    db = await mongo_client.get_database(DB_NAME)
-    # Check if registration token is valid
-    token_doc = await db['registration_tokens'].find_one({"token": body.registration_token})
-    if not token_doc:
-        logger.warning("Invalid registration token")
-        raise HTTPException(status_code=400, detail="Invalid registration token")
-    # Create user — only consume the token after success so failures don't burn it
-    repo = UserRepository(mongo_client)
+    invites = InviteRepository(mongo_client)
+    # Claimed before the User is created, so two registrations at once can't share it
+    invite = await invites.claim(body.invite)
+    if not invite:
+        logger.warning("Registration refused: unknown, used or expired Invite")
+        raise HTTPException(
+            status_code=400,
+            detail="This Invite is not valid: it has expired or was already used. Ask for a new Invite.",
+        )
     try:
-        user_create = UserCreate(
-            user_name=body.username,
-            email=body.email,
-            password=body.password,
-            registration_token=body.registration_token
+        user = await UserRepository(mongo_client).create_user(
+            UserCreate(user_name=body.username, email=body.email, password=body.password)
         )
-        user = await repo.create_user(user_create)
-        await db['registration_tokens'].delete_one({"token": body.registration_token})
-        logger.info("User registered successfully")
-        return RegisterResponse(
-            user_id=user.user_id,
-            username=user.user_name,
-            email=user.email
-        )
-    except ValueError as e:
+    except Exception as e:
+        # No User came of it, so the Invite can be tried again
+        await invites.restore(invite)
         logger.warning("Registration failed: %s", e)
-        raise HTTPException(status_code=400, detail=str(e)) from e
+        if isinstance(e, ValueError):
+            raise HTTPException(status_code=400, detail=str(e)) from e
+        raise
+    logger.info("User registered successfully")
+    return RegisterResponse(user_id=user.user_id, username=user.user_name, email=user.email)
 
 
 @router.post("/login", response_model=TokenResponse, dependencies=[Depends(rate_limit(10, 60))])

@@ -13,6 +13,15 @@ describe('display deep links', () => {
     expect(parseDisplayRoute(`#/board/${LANE}`, '/')).toEqual({ kind: 'board', eventId: LANE })
   })
 
+  it('opens an Invite, keeping the case of its token', () => {
+    expect(parseDisplayRoute('#/invite/aB3_x-Z', '/')).toEqual({ kind: 'invite', invite: 'aB3_x-Z' })
+  })
+
+  it('takes an Invite only from the hash, which browsers never send to a server', () => {
+    expect(parseDisplayRoute('', '/invite/aB3_x-Z')).toEqual({ kind: 'app' })
+    expect(parseDisplayRoute('#/invite/', '/')).toEqual({ kind: 'app' })
+  })
+
   it('is the scoring app otherwise', () => {
     expect(parseDisplayRoute('', '/')).toEqual({ kind: 'app' })
     expect(parseDisplayRoute('#/tv/red-1', '/')).toEqual({ kind: 'app' })

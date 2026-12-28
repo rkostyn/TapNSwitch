@@ -475,7 +475,7 @@ class FakeMongoClient:
 
 
 class _FakeDatabase:
-    """Minimal proxy so auth code can do db['registration_tokens']."""
+    """Minimal proxy so code can do db['users']."""
     def __init__(self, client: FakeMongoClient, db_name: str):
         self._client = client
         self._db_name = db_name

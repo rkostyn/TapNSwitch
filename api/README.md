@@ -5,7 +5,7 @@ REST API for scoring and managing axe throwing matches. Built with FastAPI, Mong
 ## Features
 
 - Token-based authentication with rate limiting
-- Invite-only user registration via registration tokens
+- Invite-only registration: an Admin creates an Invite in the admin panel
 - Hierarchical data model: Events → Matches → Rounds → Throws
 - Optimistic locking on events and matches to prevent concurrent write conflicts
 - Prometheus metrics at `/metrics`, when `METRICS_TOKEN` is set
@@ -42,7 +42,7 @@ All variables are read through one `Settings` class in `app/settings.py` (pydant
 | `INITIAL_ADMIN_USERNAME` | `admin` | Username for that first admin |
 | `INITIAL_ADMIN_EMAIL` | `admin@local.dev` | Email for that first admin |
 | `SECRETS_KEY` | — | Fernet key that encrypts each User's stored booking system API key and secret, and its Checkfront webhook key. Needed before credentials can be saved in the admin panel. Make one with `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`; changing it makes them unreadable until re-entered |
-| `APP_URL` | — | Public address of the scoring app, used for the lane TV links in the admin panel (e.g. `https://scores.example.com`). Unset: the panel shows paths only. Also the allowed origin in production when `CORS_ORIGINS` is empty |
+| `APP_URL` | — | Public address of the scoring app, used for the Invite and lane TV links in the admin panel (e.g. `https://scores.example.com`). Unset: the panel shows paths only. Also the allowed origin in production when `CORS_ORIGINS` is empty |
 | `CHECKFRONT_API_CLIENT_IP` | `127.0.0.1` | Sent to Checkfront as `X-Forwarded-For` |
 | `CHECKFRONT_SYNC_INTERVAL_SECONDS` | `0` | Background pull interval; `0` disables it. Must be an integer |
 | `CHECKFRONT_GROUP_MODE` | `session` | `booking` (one event per booking) or `session` (merge by time slot + item); anything else means `session` |
@@ -142,13 +142,15 @@ Event
 
 | Method | Path | Auth | Description |
 |---|---|---|---|
-| `POST` | `/auth/register` | No | Register with an invite token |
+| `POST` | `/auth/register` | No | Create a User from an Invite: `username`, `email`, `password` and `invite`. 400 if the Invite is unknown, used or expired |
 | `POST` | `/auth/login` | No | Login, returns bearer token |
 | `POST` | `/auth/refresh` | Yes | A new token in place of the presented one, which stops working 60 seconds later |
 | `POST` | `/auth/logout` | Yes | Invalidate current token |
 | `GET` | `/auth/user` | Yes | Get current user info |
 
-Login and register expect `credentials` as a base64-encoded `username:password` string.
+Login expects `credentials` as a base64-encoded (UTF-8) `username:password` string.
+
+**Invites:** an Admin creates one under **create Invite** in the admin panel, which shows its link, `{APP_URL}/#/invite/{token}`, only then. The `invites` collection keeps a SHA-256 hash of the token, who created it, when, and when it expires (7 days). Registering takes the Invite out of the store before creating the User, so it works once even for two requests at the same time, and puts it back if no User was created.
 
 ### Events — `/event`
 

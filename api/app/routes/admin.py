@@ -32,6 +32,7 @@ from app.models.ruleset import DEFAULT_RULESET
 from app.models.throw import ThrowSubmit
 from app.models.user import UserDelete
 from app.repositories.event_repository import EventRepository
+from app.repositories.invite_repository import INVITE_LIFETIME, InviteRepository
 from app.repositories.match_repository import MatchRepository
 from app.repositories.round_repository import RoundRepository
 from app.repositories.throw_repository import ThrowRepository
@@ -234,6 +235,29 @@ async def post_create_user(
         )
 
     return RedirectResponse(url="/admin/", status_code=302)
+
+
+@router.get("/invites/create")
+async def get_create_invite(request: Request, _: str = Depends(require_admin_page)):
+    return templates.TemplateResponse(
+        request=request, name="admin/create_invite.html", context={"lifetime_days": INVITE_LIFETIME.days},
+    )
+
+
+@router.post("/invites/create")
+async def post_create_invite(
+    request: Request,
+    admin_user: str = Depends(require_admin_page),
+    mongo_client=Depends(get_mongo_client),
+):
+    """Create an Invite and show its link, the only time it can be seen."""
+    token = await InviteRepository(mongo_client).create(admin_user)
+    return templates.TemplateResponse(
+        request=request,
+        name="admin/create_invite.html",
+        context={"lifetime_days": INVITE_LIFETIME.days, "invite_url": _app_link(f"/invite/{token}")},
+        headers={"Cache-Control": "no-store"},
+    )
 
 
 @router.get("/events/create")

@@ -204,8 +204,17 @@ export interface MatchLockedDetail {
 }
 
 export async function login(username: string, password: string): Promise<{ access_token: string; token_type: string; expires_in: number }> {
-  const credentials = btoa(`${username}:${password}`)
+  // btoa takes one byte per character, so UTF-8 encode first
+  const credentials = btoa(String.fromCharCode(...new TextEncoder().encode(`${username}:${password}`)))
   const { data } = await http.post('/auth/login', { credentials })
+  return data
+}
+
+/** Create a User from an Invite. */
+export async function register(
+  body: { username: string; email: string; password: string; invite: string },
+): Promise<{ user_id: string; username: string; email: string }> {
+  const { data } = await http.post('/auth/register', body)
   return data
 }
 

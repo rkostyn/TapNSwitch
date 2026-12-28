@@ -18,7 +18,6 @@ class UserCreate(BaseModel):
     user_name: str
     email: str
     password: str
-    registration_token: str
 
 
 class UserGet(BaseModel):

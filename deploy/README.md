@@ -39,10 +39,13 @@ admin panel, then put the new values in `.env` and restart.
 Everyday groups and tournaments run in the same deployment; a tournament is an
 event type chosen when the event is created.
 
+To let someone join, use **create Invite** in the admin panel and send them the
+link. It works once and expires in 7 days.
+
 Each user is a venue account with its own floor, Checkfront credentials and
 lane TV links, all managed on the user's page in the admin panel. Set
 `SECRETS_KEY` (a Fernet key) before saving Checkfront credentials, and
-`APP_URL` so the panel shows full TV links. Checkfront credentials are never
+`APP_URL` so the panel shows full TV and Invite links. Checkfront credentials are never
 read from `.env`: each Venue enters its own in Settings and points Checkfront
 at its own webhook URL.
 

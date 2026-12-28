@@ -22,7 +22,7 @@ from app.bootstrap.migrate_tie_breakers import migrate_tie_breaker_rounds
 from app.bootstrap.production_check import check_production_settings
 from app.bootstrap.remove_twin_rounds import remove_twin_rounds
 from app.db.indexes import ensure_indexes
-from app.db.mongo import MongoClient
+from app.db.mongo import DB_NAME, MongoClient
 from app.db.redis import RedisClient
 from app.logger import get_logger, request_id_var
 from app.repositories.event_repository import EventRepository
@@ -85,6 +85,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.mongo_client = client
     redis = RedisClient()
     app.state.redis_client = redis
+    # Plain-text sign-up tokens from before Invites
+    await client.drop_collection(DB_NAME, "registration_tokens")
     # Before the indexes: twin Rounds would keep the unique Round index from being built
     await remove_twin_rounds(client)
     await ensure_indexes(client)

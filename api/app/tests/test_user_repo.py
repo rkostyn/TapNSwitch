@@ -24,7 +24,6 @@ async def _create_testuser(repo):
         user_name="testuser",
         email="test-user@yeetbox.net",
         password="testpassword",
-        registration_token="dummy",
     ))
 
 
@@ -61,7 +60,6 @@ async def test_create_user_duplicate_username(repo):
             user_name="testuser",
             email="other@example.com",
             password="somepassword123",
-            registration_token="dummy",
         ))
 
 
@@ -72,7 +70,6 @@ async def test_create_user_duplicate_email(repo):
             user_name="otheruser",
             email="test-user@yeetbox.net",
             password="somepassword123",
-            registration_token="dummy",
         ))
 
 

@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Admin / Create Invite</title>
+    <link rel="stylesheet" href="/static/admin.css?v=8">
+</head>
+<body>
+
+<header>
+    <h1>axes / <a href="/admin/">admin</a> / create Invite</h1>
+    <div class="header-actions">
+        <a href="/admin/logout">logout</a>
+    </div>
+</header>
+
+<div class="detail-page">
+    {% if invite_url %}
+    <div style="font-size: 0.75rem; color: #3dba73; margin-bottom: 10px;">Invite created. Copy the link now: it is not shown again.</div>
+    <table class="detail-table">
+        <tr>
+            <td class="detail-key">Invite link</td>
+            <td class="detail-value"><code style="overflow-wrap: anywhere;">{{ invite_url }}</code></td>
+        </tr>
+    </table>
+    <p style="font-size: 0.75rem; margin-top: 10px;">It lets one person create a User, and expires in {{ lifetime_days }} days.</p>
+    <div style="margin-top: 16px;">
+        <a href="/admin/" class="btn-save" style="display:inline-flex; align-items:center; text-decoration:none;">Back to admin</a>
+    </div>
+    {% else %}
+    <p style="font-size: 0.75rem;">An Invite is a link that lets one person create a User. It works once and expires in {{ lifetime_days }} days. The link is shown only when you create it.</p>
+    <form method="post" action="/admin/invites/create">
+        <div style="margin-top: 16px; display: flex; gap: 8px;">
+            <button type="submit" class="btn-save">Create Invite</button>
+            <a href="/admin/" class="btn-cancel" style="display:inline-flex; align-items:center; text-decoration:none;">Cancel</a>
+        </div>
+    </form>
+    {% endif %}
+</div>
+
+</body>
+</html>

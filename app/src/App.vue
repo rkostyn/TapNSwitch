@@ -6,6 +6,7 @@
   import ScoreBoard from './components/ScoreBoard.vue'
   import AppHeader from './components/AppHeader.vue'
   import TvLaneView from './components/TvLaneView.vue'
+  import InviteView from './components/InviteView.vue'
   import TournamentBoard from './components/TournamentBoard.vue'
   import { displayPlayer } from './roster'
   import { arenaLabel, laneLabel } from './venue'
@@ -196,6 +197,7 @@
 <template>
   <TvLaneView v-if="displayRoute.kind === 'tv'" :laneUuid="displayRoute.laneUuid" />
   <TournamentBoard v-else-if="displayRoute.kind === 'board'" :eventId="displayRoute.eventId" />
+  <InviteView v-else-if="displayRoute.kind === 'invite'" :invite="displayRoute.invite" />
   <div v-else class="page">
     <AppHeader
       :title="matchContext?.eventName ?? ''"
