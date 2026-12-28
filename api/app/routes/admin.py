@@ -1,7 +1,6 @@
 import base64
 import binascii
 import functools
-import hashlib
 import secrets
 import string
 from datetime import datetime
@@ -16,6 +15,7 @@ from app.dependencies import (
     ADMIN_TOKEN_PREFIX,
     TooManyRequests,
     create_access_token,
+    forget_token,
     get_mongo_client,
     get_redis_client,
     limit_sign_ins,
@@ -157,11 +157,11 @@ async def _sign_in(request: Request, credentials: str, mongo_client, redis_clien
         logger.warning("Failed admin login attempt")
         return _login_error(request, "Invalid username or password")
 
-    if not await UserRepository(mongo_client).is_admin(username):
+    user_id, epoch = signed_in
+    if not await UserRepository(mongo_client).is_active_admin(user_id):
         logger.warning("Non-admin user attempted admin login: %s", username)
         return _login_error(request, "Invalid username or password")
 
-    user_id, epoch = signed_in
     token = await create_access_token(user_id, epoch, redis_client, expires_seconds=3600, key_prefix=ADMIN_TOKEN_PREFIX)
     logger.info("Admin login successful for %s", username)
     response = RedirectResponse(url="/admin/", status_code=302)
@@ -173,7 +173,7 @@ async def _sign_in(request: Request, credentials: str, mongo_client, redis_clien
 async def get_logout(request: Request, redis_client: RedisClient = Depends(get_redis_client)):
     token = request.cookies.get(_COOKIE_NAME)
     if token:
-        await redis_client.delete(f"{ADMIN_TOKEN_PREFIX}:{hashlib.sha256(token.encode()).hexdigest()}")
+        await forget_token(token, redis_client, key_prefix=ADMIN_TOKEN_PREFIX)
     response = RedirectResponse(url="/admin/login", status_code=302)
     response.delete_cookie(_COOKIE_NAME)
     return response

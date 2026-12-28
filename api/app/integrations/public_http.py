@@ -87,6 +87,19 @@ class _PublicHttpsTransport(httpx.AsyncBaseTransport):
         await self._inner.aclose()
 
 
+async def get_public(url: str, *, system: str, error: type[Exception], **request) -> httpx.Response:
+    """GET ``url`` from the booking system named ``system``. ``error`` when its
+    host isn't public, or it redirects: its credentials go to no other URL."""
+    try:
+        async with public_client() as client:
+            response = await client.get(url, **request)
+    except PublicUrlError as exc:
+        raise error(str(exc)) from exc
+    if response.is_redirect:
+        raise error(f"{system} redirected the request. Check the API URL")
+    return response
+
+
 def public_client() -> httpx.AsyncClient:
     """A client that only reaches public https hosts. PublicUrlError otherwise."""
     return httpx.AsyncClient(transport=_PublicHttpsTransport(), timeout=30.0)

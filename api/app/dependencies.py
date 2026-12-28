@@ -8,14 +8,11 @@ from app.client_ip import client_ip
 from app.db.mongo import MongoClient
 from app.db.redis import RedisClient
 from app.logger import get_logger
+from app.token_hash import token_hash
 
 logger = get_logger(__name__)
 
 bearer_scheme = HTTPBearer()
-
-
-def _hash_token(token: str) -> str:
-    return hashlib.sha256(token.encode()).hexdigest()
 
 
 def get_mongo_client(request: Request) -> MongoClient:
@@ -111,7 +108,7 @@ async def create_access_token(
     ``revoke_user_tokens`` can end all their app and admin sessions at once. Pass
     the epoch from before the check that let them in, not the one after it."""
     token = secrets.token_urlsafe(32)
-    await redis_client.set(f"{key_prefix}:{_hash_token(token)}", f"{_ID_PREFIX}{subject}|{epoch}", expire=expires_seconds)
+    await redis_client.set(f"{key_prefix}:{token_hash(token)}", f"{_ID_PREFIX}{subject}|{epoch}", expire=expires_seconds)
     logger.info("Access token created")
     return token
 
@@ -122,7 +119,7 @@ async def replace_access_token(token: str, subject: str, redis_client: RedisClie
 
     The new token keeps the old one's epoch, so signing out everywhere while a
     refresh is under way ends it too."""
-    key = f"{_APP_TOKEN_PREFIX}:{_hash_token(token)}"
+    key = f"{_APP_TOKEN_PREFIX}:{token_hash(token)}"
     stored = await redis_client.get(key)
     if stored is None:
         return None
@@ -134,8 +131,13 @@ async def replace_access_token(token: str, subject: str, redis_client: RedisClie
 
 async def token_epoch(token: str, redis_client: RedisClient) -> int | None:
     """The sign-out epoch an app token was made in, or None if it is gone."""
-    stored = await redis_client.get(f"{_APP_TOKEN_PREFIX}:{_hash_token(token)}")
+    stored = await redis_client.get(f"{_APP_TOKEN_PREFIX}:{token_hash(token)}")
     return None if stored is None else _split_epoch(stored)[1]
+
+
+async def forget_token(token: str, redis_client: RedisClient, key_prefix: str = _APP_TOKEN_PREFIX) -> None:
+    """End the one session ``token`` is for."""
+    await redis_client.delete(f"{key_prefix}:{token_hash(token)}")
 
 
 def _split_epoch(stored: str) -> tuple[str, int]:
@@ -156,7 +158,7 @@ async def token_user(
 ) -> dict | None:
     """The User ``token`` signs in, or None once it has expired or been revoked,
     or the User is disabled or no longer exists."""
-    stored = await redis_client.get(f"{key_prefix}:{_hash_token(token)}")
+    stored = await redis_client.get(f"{key_prefix}:{token_hash(token)}")
     if stored is None:
         return None
     subject, epoch = _split_epoch(stored)

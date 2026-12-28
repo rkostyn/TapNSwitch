@@ -8,9 +8,9 @@ import secrets
 from dataclasses import dataclass, field
 
 from app.db.mongo import MongoClient
-from app.integrations.public_http import PublicUrlError, assert_public_https
 from app.repositories.user_repository import UserRepository
-from app.secrets_box import decrypt, decrypt_or_plain, encrypt, encrypt_if_plain
+from app.secrets_box import decrypt, decrypt_or_plain, encrypt
+from app.services.booking_credentials import checked_api_url, credentials_unreadable, store_api_key
 from app.services.errors import ConflictError, NotFoundError
 
 
@@ -54,35 +54,6 @@ async def pollable_accounts(mongo_client: MongoClient) -> list[CheckfrontAccount
     repo = UserRepository(mongo_client)
     accounts = [_from_doc(doc) for doc in await repo.users_with_checkfront() if not doc.get("disabled")]
     return [a for a in accounts if a and a.api_configured]
-
-
-def credentials_unreadable(stored: dict, api_key: str, api_secret: str) -> bool:
-    """Whether a stored credential didn't decrypt, because SECRETS_KEY changed."""
-    return bool((stored.get("api_key") and not api_key) or (stored.get("api_secret") and not api_secret))
-
-
-async def checked_api_url(raw: str, *, strip_rest: bool = False) -> str:
-    """The API URL as it is stored. ConflictError unless it is public https; a
-    blank one is allowed, for a Venue with no API details yet."""
-    api_url = (raw or "").strip().rstrip("/")
-    # TripWorks serves its API under /rest on the Venue host. Other systems
-    # may use a path that ends in /rest, so only TripWorks loses that suffix.
-    if strip_rest and api_url.endswith("/rest"):
-        api_url = api_url[: -len("/rest")]
-    if api_url:
-        try:
-            await assert_public_https(api_url)
-        except PublicUrlError as exc:
-            raise ConflictError(str(exc)) from exc
-    return api_url
-
-
-def store_api_key(stored: dict, new_key: str) -> None:
-    """Put the API key in ``stored`` encrypted. A blank one keeps what is there."""
-    if new_key:
-        stored["api_key"] = encrypt(new_key)
-    elif stored.get("api_key"):
-        stored["api_key"] = encrypt_if_plain(stored["api_key"])
 
 
 def summary(doc: dict) -> dict:

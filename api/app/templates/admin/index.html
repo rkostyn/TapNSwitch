@@ -257,7 +257,7 @@
 async function deleteDoc(collection, docId) {
     const label = collection.replace(/s$/, '');
     const question = collection === 'users'
-        ? 'Delete this User and all their Events, Matches and scores? This cannot be undone.'
+        ? {{ delete_user_question | tojson }}
         : 'Delete this ' + label + '?';
     if (!confirm(question)) return;
     try {

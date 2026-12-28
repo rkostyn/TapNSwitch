@@ -1,7 +1,7 @@
 from typing import Any
 
 from app.integrations.checkfront.parser import iter_checkfront_index_entries
-from app.integrations.public_http import PublicUrlError, public_client
+from app.integrations.public_http import get_public
 from app.logger import get_logger
 from app.settings import get_settings
 
@@ -47,18 +47,9 @@ class CheckfrontApiClient:
 
     async def _get(self, path: str, *, params: dict[str, Any] | None = None) -> dict[str, Any]:
         url = f"{self._base_url}/{path.lstrip('/')}"
-        try:
-            async with public_client() as client:
-                response = await client.get(
-                    url,
-                    params=params,
-                    auth=self._auth,
-                    headers=self._headers(),
-                )
-        except PublicUrlError as exc:
-            raise CheckfrontApiError(str(exc)) from exc
-        if response.is_redirect:
-            raise CheckfrontApiError("Checkfront redirected the request. Check the API URL")
+        response = await get_public(
+            url, system="Checkfront", error=CheckfrontApiError, params=params, auth=self._auth, headers=self._headers(),
+        )
         if response.status_code >= 400:
             logger.warning("Checkfront API %s failed: %s", path, response.status_code)
             raise CheckfrontApiError(

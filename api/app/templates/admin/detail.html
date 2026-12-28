@@ -92,7 +92,7 @@ function cancelEdit() {
 
 async function confirmDelete() {
     {% if collection == "users" %}
-    if (!confirm("Delete this User and all their Events, Matches and scores? This cannot be undone.")) return;
+    if (!confirm({{ delete_user_question | tojson }})) return;
     {% else %}
     if (!confirm("Delete this {{ collection | replace('s', '') }} permanently?")) return;
     {% endif %}

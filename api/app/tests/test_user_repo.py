@@ -97,13 +97,13 @@ async def test_delete_user_not_found(repo):
     assert result is False
 
 
-async def test_is_admin_false_by_default(repo):
-    await _create_testuser(repo)
-    assert await repo.is_admin("testuser") is False
+async def test_a_new_user_is_not_an_admin(repo):
+    user = await _create_testuser(repo)
+    assert await repo.is_active_admin(user.user_id) is False
 
 
-async def test_is_admin_nonexistent_user(repo):
-    assert await repo.is_admin("doesnotexist") is False
+async def test_a_user_who_does_not_exist_is_not_an_admin(repo):
+    assert await repo.is_active_admin("doesnotexist") is False
 
 
 async def test_create_user_admin_non_admin(repo):
@@ -111,12 +111,12 @@ async def test_create_user_admin_non_admin(repo):
     assert user.user_name == "adminuser1"
     assert user.email == "adminuser1@example.com"
     assert user.user_id
-    assert await repo.is_admin("adminuser1") is False
+    assert await repo.is_active_admin(user.user_id) is False
 
 
 async def test_create_user_admin_with_admin_flag(repo):
-    await repo.create_user_admin("adminuser2", "adminuser2@example.com", "password123", is_admin=True)
-    assert await repo.is_admin("adminuser2") is True
+    user = await repo.create_user_admin("adminuser2", "adminuser2@example.com", "password123", is_admin=True)
+    assert await repo.is_active_admin(user.user_id) is True
 
 
 async def test_has_any_admin_false_until_admin(repo):

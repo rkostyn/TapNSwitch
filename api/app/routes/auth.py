@@ -1,7 +1,6 @@
 
 import base64
 import binascii
-import hashlib
 
 from fastapi import APIRouter, Body, Depends, HTTPException
 from fastapi.security import HTTPAuthorizationCredentials
@@ -11,6 +10,7 @@ from app.db.redis import RedisClient
 from app.dependencies import (
     bearer_scheme,
     create_access_token,
+    forget_token,
     get_current_user,
     get_mongo_client,
     get_redis_client,
@@ -116,7 +116,7 @@ async def logout(
     credentials: HTTPAuthorizationCredentials = Depends(bearer_scheme),
     redis_client: RedisClient = Depends(get_redis_client),
 ):
-    await redis_client.delete(f"auth:token:{hashlib.sha256(credentials.credentials.encode()).hexdigest()}")
+    await forget_token(credentials.credentials, redis_client)
     logger.info("User logged out")
     return {"message": "ok"}
 

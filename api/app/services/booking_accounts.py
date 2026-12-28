@@ -8,9 +8,11 @@ name is called at the saved URL.
 from dataclasses import dataclass, field
 
 from app.db.mongo import MongoClient
+from app.integrations.tripworks.client import TripworksApiClient, without_rest
 from app.repositories.user_repository import UserRepository
 from app.secrets_box import decrypt, decrypt_or_plain, encrypt
 from app.services import checkfront_accounts
+from app.services.booking_credentials import checked_api_url, credentials_unreadable, store_api_key
 from app.services.checkfront_accounts import CheckfrontAccount
 from app.services.errors import ConflictError, NotFoundError
 
@@ -83,9 +85,7 @@ def _from_checkfront(doc: dict, system_name: str = "") -> BookingAccount | None:
         api_secret=account.api_secret,
         webhook_key=account.webhook_key,
         player_field_keys=list(account.player_field_keys),
-        unreadable=checkfront_accounts.credentials_unreadable(
-            doc["checkfront"], account.api_key, account.api_secret
-        ),
+        unreadable=credentials_unreadable(doc["checkfront"], account.api_key, account.api_secret),
     )
 
 
@@ -104,7 +104,7 @@ def _from_stored(doc: dict, stored: dict) -> BookingAccount | None:
         api_key=api_key,
         api_secret=secret,
         player_field_keys=list(stored.get("player_field_keys") or []),
-        unreadable=checkfront_accounts.credentials_unreadable(stored, api_key, secret),
+        unreadable=credentials_unreadable(stored, api_key, secret),
     )
     return account if account.system else None
 
@@ -176,9 +176,8 @@ async def save(mongo_client: MongoClient, user_id: str, fields: dict) -> dict:
         return created
 
     stored = dict(doc.get("booking") or {})
-    api_url = await checkfront_accounts.checked_api_url(
-        fields.get("api_url") or "", strip_rest=slug == "tripworks"
-    )
+    typed_url = fields.get("api_url") or ""
+    api_url = await checked_api_url(without_rest(typed_url) if slug == "tripworks" else typed_url)
     # A new system or host must not keep the previous credentials. A blank
     # one only means "keep it" when the Venue is editing the same connection.
     changed = stored.get("system") != slug or (stored.get("api_url") or "") != api_url
@@ -197,7 +196,7 @@ async def save(mongo_client: MongoClient, user_id: str, fields: dict) -> dict:
         stored["api_key"] = ""
         stored.pop("webhook_key", None)
     else:
-        checkfront_accounts.store_api_key(stored, (fields.get("api_key") or "").strip())
+        store_api_key(stored, (fields.get("api_key") or "").strip())
         if token:
             stored["api_secret"] = encrypt(token)
     await repo.update_fields(user_id, {"booking": stored}, unset=("checkfront",))
@@ -221,7 +220,6 @@ async def test_connection(mongo_client: MongoClient, user_id: str) -> int:
     if account.system == "checkfront":
         return await checkfront_accounts.test_connection(mongo_client, user_id)
     if account.system == "tripworks":
-        from app.integrations.tripworks.client import TripworksApiClient
         from app.services.tripworks_pull import venue_today
 
         client = TripworksApiClient.from_account(account)

@@ -1,9 +1,9 @@
-import hashlib
 import secrets
 from datetime import UTC, datetime, timedelta
 
 from app.db.mongo import DB_NAME, MongoClient
 from app.logger import get_logger
+from app.token_hash import token_hash
 
 logger = get_logger(__name__)
 
@@ -12,10 +12,6 @@ INVITE_LIFETIME = timedelta(days=7)
 
 def _now() -> datetime:
     return datetime.now(UTC)
-
-
-def _hash(token: str) -> str:
-    return hashlib.sha256(token.encode()).hexdigest()
 
 
 class InviteRepository:
@@ -33,7 +29,7 @@ class InviteRepository:
         now = _now()
         collection = await self._collection()
         await collection.insert_one({
-            "token_hash": _hash(token),
+            "token_hash": token_hash(token),
             "created_by": created_by,
             "created_at": now,
             "expires_at": now + INVITE_LIFETIME,
@@ -47,7 +43,7 @@ class InviteRepository:
         User came of it."""
         collection = await self._collection()
         # The TTL index removes expired Invites too, but only about once a minute
-        return await collection.find_one_and_delete({"token_hash": _hash(token), "expires_at": {"$gt": _now()}})
+        return await collection.find_one_and_delete({"token_hash": token_hash(token), "expires_at": {"$gt": _now()}})
 
     async def restore(self, invite: dict) -> None:
         collection = await self._collection()

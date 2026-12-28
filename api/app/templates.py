@@ -75,6 +75,10 @@ templates = _AsyncJinja2Templates(
     enable_async=True,
 )
 
+# Asked before deleting a User, wherever the admin panel offers it
+templates.env.globals["delete_user_question"] = (
+    "Delete this User and all their Events, Matches and scores? This cannot be undone."
+)
 templates.env.filters["datetimeformat"] = template_filters.datetimeformat
 templates.env.filters["retrieve_x_latest"] = template_filters.retrieve_x_latest
 templates.env.filters["find_related"] = template_filters.find_related

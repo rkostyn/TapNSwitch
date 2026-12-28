@@ -1,7 +1,7 @@
 """TripWorks REST client. Each Venue has its own host; the key is a bearer token."""
 from typing import Any
 
-from app.integrations.public_http import PublicUrlError, public_client
+from app.integrations.public_http import get_public
 from app.logger import get_logger
 
 logger = get_logger(__name__)
@@ -13,12 +13,15 @@ class TripworksApiError(Exception):
         self.status_code = status_code
 
 
+def without_rest(url: str) -> str:
+    """TripWorks serves its API under /rest on the Venue host: ``url`` without
+    it, as it is stored. Other systems may use a path that ends in /rest."""
+    return url.strip().rstrip("/").removesuffix("/rest")
+
+
 class TripworksApiClient:
     def __init__(self, *, base_url: str, api_key: str):
-        base = base_url.strip().rstrip("/")
-        if base.endswith("/rest"):
-            base = base[: -len("/rest")]
-        self._base_url = base
+        self._base_url = without_rest(base_url)
         self._api_key = api_key.strip()
 
     @classmethod
@@ -35,13 +38,9 @@ class TripworksApiClient:
 
     async def _get(self, path: str, *, params: dict[str, Any] | None = None) -> dict[str, Any]:
         url = f"{self._base_url}/{path.lstrip('/')}"
-        try:
-            async with public_client() as client:
-                response = await client.get(url, params=params, headers=self._headers())
-        except PublicUrlError as exc:
-            raise TripworksApiError(str(exc)) from exc
-        if response.is_redirect:
-            raise TripworksApiError("TripWorks redirected the request. Check the API URL")
+        response = await get_public(
+            url, system="TripWorks", error=TripworksApiError, params=params, headers=self._headers(),
+        )
         if response.status_code == 401:
             raise TripworksApiError("TripWorks refused the API key", status_code=401)
         if response.status_code == 403:
