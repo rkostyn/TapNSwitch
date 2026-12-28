@@ -42,14 +42,14 @@ def rate_limit(limit: int, window: int = 60):
 _ID_PREFIX = "uid:"
 
 
-async def resolve_subject(stored: str, mongo_client: MongoClient) -> str | None:
-    """The user id a stored token value (without its epoch) belongs to."""
-    if stored.startswith(_ID_PREFIX):
-        return stored[len(_ID_PREFIX):]
+async def _subject_user(stored: str, mongo_client: MongoClient) -> dict | None:
+    """The User a stored token value (without its epoch) names, if they still exist."""
     from app.repositories.user_repository import UserRepository
 
-    doc = await UserRepository(mongo_client).get_user_doc_by_name(stored)
-    return doc["user_id"] if doc else None
+    repo = UserRepository(mongo_client)
+    if stored.startswith(_ID_PREFIX):
+        return await repo.get_user_doc(stored[len(_ID_PREFIX):])
+    return await repo.get_user_doc_by_name(stored)
 
 
 def _epoch_key(subject: str) -> str:
@@ -109,19 +109,20 @@ async def revoke_user_tokens(subject: str, redis_client: RedisClient) -> None:
     logger.info("Revoked all tokens for %s", subject)
 
 
-async def token_subject(
+async def token_user(
     token: str, redis_client: RedisClient, mongo_client: MongoClient, key_prefix: str = _APP_TOKEN_PREFIX,
-) -> str | None:
-    """The id of the user ``token`` signs in, or None once it has expired or been revoked."""
+) -> dict | None:
+    """The User ``token`` signs in, or None once it has expired or been revoked,
+    or the User is disabled or no longer exists."""
     stored = await redis_client.get(f"{key_prefix}:{_hash_token(token)}")
     if stored is None:
         return None
-    name, epoch = _split_epoch(stored)
-    subject = await resolve_subject(name, mongo_client)
-    if subject is None or epoch < (await redis_client.get(_epoch_key(subject)) or 0):
+    subject, epoch = _split_epoch(stored)
+    user = await _subject_user(subject, mongo_client)
+    if not user or user.get("disabled") or epoch < (await redis_client.get(_epoch_key(user["user_id"])) or 0):
         logger.warning("Revoked token presented")
         return None
-    return subject
+    return user
 
 
 async def get_current_user(
@@ -130,9 +131,9 @@ async def get_current_user(
     mongo_client: MongoClient = Depends(get_mongo_client),
 ) -> str:
     """The signed-in user's id."""
-    subject = await token_subject(credentials.credentials, redis_client, mongo_client)
-    if subject is None:
+    user = await token_user(credentials.credentials, redis_client, mongo_client)
+    if user is None:
         logger.warning("Invalid or expired token presented")
         raise HTTPException(status_code=401, detail="Invalid or expired token")
-    logger.info("Authenticated user: %s", subject)
-    return subject
+    logger.info("Authenticated user: %s", user["user_id"])
+    return user["user_id"]

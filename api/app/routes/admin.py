@@ -18,7 +18,7 @@ from app.dependencies import (
     get_mongo_client,
     get_redis_client,
     revoke_user_tokens,
-    token_subject,
+    token_user,
 )
 from app.integrations.booking_feed import BookingFeedError
 from app.integrations.checkfront.client import CheckfrontApiError
@@ -55,11 +55,8 @@ async def _get_admin_user(request: Request, redis_client: RedisClient, mongo_cli
     token = request.cookies.get(_COOKIE_NAME)
     if not token:
         return None
-    user_id = await token_subject(token, redis_client, mongo_client, key_prefix=ADMIN_TOKEN_PREFIX)
-    doc = await UserRepository(mongo_client).get_user_doc(user_id) if user_id else None
-    if not doc or doc.get("disabled") or not doc.get("is_admin"):
-        return None
-    return user_id
+    user = await token_user(token, redis_client, mongo_client, key_prefix=ADMIN_TOKEN_PREFIX)
+    return user["user_id"] if user and user.get("is_admin") else None
 
 
 class AdminLoginRequired(Exception):
@@ -195,7 +192,6 @@ _REPO_DELETE = {
     "matches": lambda mc: functools.partial(cascade.delete_match, mc),
     "rounds":  lambda mc: RoundRepository(mc).delete_round,
     "throws":  lambda mc: ThrowRepository(mc).delete_throw,
-    "users":   lambda mc: functools.partial(_delete_user, mc),
 }
 
 
@@ -368,17 +364,16 @@ async def delete_admin_doc(
     doc_id: str,
     _: str = Depends(require_admin_api),
     mongo_client=Depends(get_mongo_client),
+    redis_client: RedisClient = Depends(get_redis_client),
 ):
+    if collection == "users":
+        if not await _delete_user(mongo_client, redis_client, doc_id):
+            return JSONResponse(status_code=404, content={"detail": "User not found"})
+        return
     if collection not in _REPO_DELETE:
         return JSONResponse(status_code=404, content={"detail": "Unknown collection"})
 
-    delete_fn = _REPO_DELETE[collection](mongo_client)
-
-    if collection == "users":
-        user_doc = await UserRepository(mongo_client).get_user_doc(doc_id)
-        if not user_doc:
-            return JSONResponse(status_code=404, content={"detail": "User not found"})
-    deleted = await delete_fn(doc_id)
+    deleted = await _REPO_DELETE[collection](mongo_client)(doc_id)
 
     if not deleted:
         return JSONResponse(status_code=404, content={"detail": "Document not found"})
@@ -426,13 +421,20 @@ async def get_admin_detail(
 # User (venue account) controls
 # ---------------------------------------------------------------------------
 
-async def _delete_user(mongo_client, user_id: str) -> bool:
+async def _delete_user(mongo_client, redis_client: RedisClient, user_id: str) -> bool:
+    """Delete a User with everything they own. False if the User is unknown.
+
+    They are locked out first and go last: nothing new can be made meanwhile,
+    and if a step fails the User is still there to delete again."""
     repo = UserRepository(mongo_client)
     doc = await repo.get_user_doc(user_id)
-    if not doc or not await repo.delete_user(UserDelete(user_id=user_id, user_name=doc["user_name"], email=doc.get("email") or "")):
+    if not doc:
         return False
+    await repo.update_fields(user_id, {"disabled": True})
+    await revoke_user_tokens(user_id, redis_client)
+    await cascade.delete_owned_by(mongo_client, user_id)
     await delete_floor(mongo_client, user_id)
-    return True
+    return await repo.delete_user(UserDelete(user_id=user_id, user_name=doc["user_name"], email=doc.get("email") or ""))
 
 
 def _app_link(path: str) -> str:

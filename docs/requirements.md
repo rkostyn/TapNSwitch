@@ -23,7 +23,8 @@ A User is an account that signs in, not a Player (users != players).
   - Each Venue sets its own booking system credentials under Settings in the app (an admin can also set them in the admin panel).
   - Each User sets a default Ruleset (IATF or Urban) in the Scoring section of Settings. It is stored on the server, so every Client signed in to that User shares it; IATF when unset. The new event form, a new Casual Match's Match Settings and Events created from Bookings start on it. Changing it never changes an existing Event or Match.
   - The admin panel can set a User's password, venue name, admin access, disabled state, booking system credentials, sign them out everywhere, and list/copy/regenerate their Lane TV links.
-  - Revoking a User's admin access, disabling or deleting them, or signing them out everywhere ends their admin panel sessions on their next request. All but deleting also sign them out of the app.
+  - Revoking a User's admin access, disabling or deleting them, or signing them out everywhere ends their app and admin panel sessions on their next request.
+  - Deleting a User removes everything they own: their Events with those Events' Matches, Rounds, Throws and Tie Breaker attempts, their Casual Matches, their Floor and their Lane TV links.
   - One User can be signed in on many Clients (iPads, phones, computers) at once; each Client has its own client_id.
 
 When a user puts in the wrong password and the API returns a 401, notify them of the password being wrong.

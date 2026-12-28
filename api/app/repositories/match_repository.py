@@ -59,6 +59,12 @@ class MatchRepository:
         cursor = collection.find({"event_id": event_id}, {"_id": 0, "match_id": 1})
         return [doc["match_id"] async for doc in cursor]
 
+    async def get_match_ids_outside_events(self, owner: str) -> list[str]:
+        """The ids of the Matches ``owner`` has outside any Event."""
+        collection = await self._collection()
+        cursor = collection.find({"owner": owner, "event_id": None}, {"_id": 0, "match_id": 1})
+        return [doc["match_id"] async for doc in cursor]
+
     async def insert_matches(self, docs: list[dict]) -> list[Match]:
         collection = await self._collection()
         await collection.insert_many(docs)

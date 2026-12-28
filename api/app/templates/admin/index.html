@@ -255,7 +255,10 @@
 <script>
 async function deleteDoc(collection, docId) {
     const label = collection.replace(/s$/, '');
-    if (!confirm('Delete this ' + label + '?')) return;
+    const question = collection === 'users'
+        ? 'Delete this User and all their Events, Matches and scores? This cannot be undone.'
+        : 'Delete this ' + label + '?';
+    if (!confirm(question)) return;
     try {
         const resp = await fetch('/admin/' + collection + '/' + docId, { method: 'DELETE' });
         if (resp.ok || resp.status === 204) {

@@ -1,4 +1,3 @@
-import asyncio
 import hashlib
 
 import pytest
@@ -39,10 +38,12 @@ async def test_expired_token_returns_401(client):
 
     try:
         token = await create_access_token(
-            "testsubject", redis_client=short_lived_redis, expires_seconds=1
+            "test-user-id-fixed", redis_client=short_lived_redis, expires_seconds=60
         )
-        await asyncio.sleep(2)
-        response = client.get("/auth/user", headers={"Authorization": f"Bearer {token}"})
+        headers = {"Authorization": f"Bearer {token}"}
+        assert client.get("/auth/user", headers=headers).status_code == 200
+        short_lived_redis.advance(61)
+        response = client.get("/auth/user", headers=headers)
         assert response.status_code == 401
     finally:
         if original is not None:

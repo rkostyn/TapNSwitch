@@ -3,6 +3,7 @@ import pytest
 
 from app.db.mongo import DB_NAME
 from app.tests.conftest import _fake_mongo
+from app.tests.helpers import account_headers, new_account
 from app.tests.test_admin_routes import admin_cookies
 
 
@@ -100,3 +101,39 @@ def test_admin_delete_unknown_event_is_404(client):
     response = client.delete("/admin/events/no-such-event", cookies=admin_cookies())
     assert response.status_code == 404
     assert response.json() == {"detail": "Document not found"}
+
+
+def _match_outside_any_event(client, headers):
+    """A Casual Match with a Round and a Throw; returns its id."""
+    pair = {"player_1_id": "a", "player_2_id": "b", "sequence": 1}
+    match_id = client.post("/match", json=pair, headers=headers).json()["match_id"]
+    round_id = client.post("/round", json={**pair, "match_id": match_id}, headers=headers).json()["round_id"]
+    throw = {"player_id": "a", "round_id": round_id, "match_id": match_id, "points": 3}
+    assert client.post("/throw/submit", json=throw, headers=headers).status_code == 200
+    return match_id
+
+
+def test_deleting_a_user_removes_everything_they_own(client):
+    leaving, staying = new_account("leaving"), new_account("staying")
+    theirs, others = account_headers(client, leaving), account_headers(client, staying)
+    token = theirs["Authorization"].removeprefix("Bearer ")
+    first, second = _event_with_play(client, token), _event_with_play(client, token)
+    casual = _match_outside_any_event(client, theirs)
+    kept_event, kept_matches = _event_with_play(client, others["Authorization"].removeprefix("Bearer "))
+    kept_casual = _match_outside_any_event(client, others)
+
+    assert client.delete(f"/admin/users/{leaving['user_id']}", cookies=admin_cookies()).status_code == 204
+
+    _assert_gone(*first)
+    _assert_gone(*second)
+    for collection in ("matches", "rounds", "throws"):
+        assert _docs(collection, match_id=casual) == []
+    assert client.get(f"/event/{kept_event}", headers=others).status_code == 200
+    for match_id in (*kept_matches, kept_casual):
+        assert client.get(f"/match/{match_id}", headers=others).status_code == 200
+        assert _docs("rounds", match_id=match_id) and _docs("throws", match_id=match_id)
+
+
+def test_deleting_an_unknown_user_is_404(client):
+    response = client.delete("/admin/users/no-such-user", cookies=admin_cookies())
+    assert response.status_code == 404

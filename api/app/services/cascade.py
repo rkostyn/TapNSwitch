@@ -1,4 +1,4 @@
-"""Deleting an event or match together with everything under it.
+"""Deleting an event or match together with everything under it, or all of a User's.
 
 Events own matches, matches own rounds and throws (throws also carry the
 event id). Without this, children linger until the one-year TTL index removes
@@ -41,3 +41,12 @@ async def delete_event(mongo_client: MongoClient, event_id: str) -> bool:
     await ThrowRepository(mongo_client).delete_throws_by_event(event_id)
     logger.info("Cascade-deleted event %s (%d matches)", event_id, len(match_ids))
     return True
+
+
+async def delete_owned_by(mongo_client: MongoClient, user_id: str) -> None:
+    """Delete all of a User's Events, and their Matches outside any Event, with
+    everything under them."""
+    for event_id in await EventRepository(mongo_client).get_event_ids_by_owner(user_id):
+        await delete_event(mongo_client, event_id)
+    for match_id in await MatchRepository(mongo_client).get_match_ids_outside_events(user_id):
+        await delete_match(mongo_client, match_id)

@@ -189,6 +189,11 @@ class EventRepository:
         cursor = collection.find(query, {"_id": 0}).sort("start_timestamp", 1)
         return [Event(**doc) async for doc in cursor]
 
+    async def get_event_ids_by_owner(self, owner: str) -> list[str]:
+        collection = await self._collection()
+        cursor = collection.find(owner_condition(owner), {"_id": 0, "event_id": 1})
+        return [doc["event_id"] async for doc in cursor]
+
     async def get_open_events(self, owner: str | None = None) -> list[Event]:
         collection = await self._collection()
         query = merge_mongo_filters({"is_finished": False}, *_scoped(owner))

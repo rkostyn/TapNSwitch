@@ -91,7 +91,11 @@ function cancelEdit() {
 }
 
 async function confirmDelete() {
+    {% if collection == "users" %}
+    if (!confirm("Delete this User and all their Events, Matches and scores? This cannot be undone.")) return;
+    {% else %}
     if (!confirm("Delete this {{ collection | replace('s', '') }} permanently?")) return;
+    {% endif %}
     const resp = await fetch("/admin/{{ collection }}/{{ doc_id }}", { method: "DELETE" });
     if (resp.ok || resp.status === 204) {
         window.location.href = "/admin/";

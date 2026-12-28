@@ -1,7 +1,7 @@
 """Taking away a User's or an Admin's access ends their sessions at once."""
 import pytest
 
-from app.dependencies import revoke_user_tokens
+from app.dependencies import create_access_token, revoke_user_tokens
 from app.routes.auth import TOKEN_TTL_SECONDS
 from app.tests.conftest import _fake_redis
 from app.tests.helpers import account_headers, admin_sign_in, headers, new_account
@@ -156,3 +156,32 @@ def test_a_refresh_racing_sign_out_everywhere_does_not_escape_it(client, redis_c
     monkeypatch.setattr(redis_client, "get", signed_out_after_the_check)
     new = _refresh(client, old)
     assert _status(client, new) == 401
+
+
+# ---------------------------------------------------------------------------
+# Removing a User
+# ---------------------------------------------------------------------------
+
+def test_a_deleted_users_tokens_are_refused(client):  # glossary-ok: a User, not a Player
+    account = new_account("gone")
+    ipad_one, ipad_two = account_headers(client, account), account_headers(client, account)
+
+    _delete_user(client, account)
+
+    for session in (ipad_one, ipad_two):
+        assert _status(client, session) == 401
+        assert client.get("/event", headers=session).status_code == 401
+        assert client.post("/auth/refresh", headers=session).status_code == 401
+
+
+async def test_a_token_naming_a_user_who_does_not_exist_is_refused(client, redis_client):
+    token = await create_access_token("no-such-user-id", redis_client=redis_client)
+    assert client.get("/event", headers=headers(token)).status_code == 401
+
+
+async def test_a_disabled_users_token_is_refused_whenever_it_was_made(client, redis_client):
+    # A sign-in that was under way while the User was being disabled
+    account = new_account("late-sign-in")
+    _set_flags(client, account, disabled=True)
+    token = await create_access_token(account["user_id"], redis_client=redis_client)
+    assert client.get("/event", headers=headers(token)).status_code == 401
