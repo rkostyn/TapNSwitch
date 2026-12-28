@@ -19,6 +19,18 @@ jobs:
           fetch-depth: 0
       - run: python3 scripts/check-glossary.py origin/${{ github.base_ref }}
 
+  glossary-tests:
+    name: Glossary check tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      # pytest alone, at the version the API suite pins
+      - run: pip install "$(grep '^pytest==' api/requirements-dev.txt)"
+      - run: python -m pytest -q scripts/tests
+
   api:
     name: API lint and tests
     runs-on: ubuntu-latest

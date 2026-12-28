@@ -5,7 +5,8 @@ Usage: scripts/check-glossary.py [base-ref]   (default: origin/main)
 
 Only lines added since the merge base are checked, uncommitted and untracked
 ones included, so older wording is left for its own rename. Only prose is read:
-Markdown, comments, docstrings, Vue and HTML template text and string literals
+Markdown, comments, docstrings, Vue and HTML template text, the HTML attributes
+people see or hear (alt, title, aria-label, meta content) and string literals
 with a space in them. Plurals count. Code names such
 as `account` or `ScoreBoard` pass. An _Avoid_ entry with a qualifier, such as
 "Round (alone)", needs judgement and is left to review. Add `glossary-ok` to a
@@ -18,9 +19,15 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 GLOSSARY = ROOT / "GLOSSARY.md"
-SKIP_FILES = {"GLOSSARY.md", "scripts/check-glossary.py"}
+SKIP_FILES = {"GLOSSARY.md", "scripts/check-glossary.py", "scripts/tests/test_check_glossary.py"}
 CODE_SUFFIXES = (".py", ".ts", ".js", ".vue", ".sh")
 STRING = re.compile(r"""("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|`(?:[^`\\]|\\.)*`)""")
+
+TAG = re.compile(r"""<[a-z](?:"[^"]*"|'[^']*'|[^"'>])*>""", re.I)
+ATTRIBUTE = re.compile(r"""([^\s"'=<>/]+)\s*=\s*("[^"]*"|'[^']*'|[^\s"'>]+)""")
+PROSE_ATTRIBUTES = {"alt", "title", "aria-label"}
+# A URL, path, file name or email address standing as an attribute's value or inside it
+ADDRESS = re.compile(r"""[^\s"']*(?:[/@]|\w\.\w)[^\s"']*""")
 
 
 def read_glossary() -> tuple[list[str], dict[str, str]]:
@@ -50,11 +57,28 @@ def spaced_strings(code: str) -> str:
     return " ".join(s for s in STRING.findall(code) if " " in s)
 
 
-def html_prose_lines(text: str) -> dict[int, str]:
-    """The text of an HTML (Jinja) template, and the prose in its scripts."""
-    def blank(match: re.Match[str]) -> str:
-        return re.sub(r"[^\n]", " ", match.group(0))  # keeps line numbers
+def blank_text(text: str) -> str:
+    return re.sub(r"[^\n]", " ", text)  # keeps line numbers
 
+
+def blank(match: re.Match[str]) -> str:
+    return blank_text(match.group(0))
+
+
+def attribute_prose(tag: re.Match[str]) -> str:
+    """A tag with all but the values of its prose attributes blanked."""
+    html = tag.group(0)
+    names = PROSE_ATTRIBUTES | ({"content"} if re.match(r"<meta\b", html, re.I) else set())
+    kept, end = "", 0
+    for attribute in ATTRIBUTE.finditer(html):
+        if attribute.group(1).lower() in names:
+            kept += blank_text(html[end:attribute.start(2)]) + ADDRESS.sub(blank, attribute.group(2))
+            end = attribute.end()
+    return kept + blank_text(html[end:])
+
+
+def html_prose_lines(text: str) -> dict[int, str]:
+    """The text and prose attributes of an HTML (Jinja) template, and the prose in its scripts."""
     prose: dict[int, str] = {}
     for script in re.finditer(r"<script\b[^>]*>(.*?)</script>", text, re.S | re.I):
         first = text.count("\n", 0, script.start(1))
@@ -63,6 +87,7 @@ def html_prose_lines(text: str) -> dict[int, str]:
     text = re.sub(r"<(script|style)\b.*?</\1>", blank, text, flags=re.S | re.I)
     text = re.sub(r"\{\{.*?\}\}|\{%.*?%\}", blank, text, flags=re.S)
     text = re.sub(r"<!--|-->|\{#|#\}", "  ", text)
+    text = TAG.sub(attribute_prose, text)
     text = re.sub(r"<[^<>]*>", blank, text)
     for i, line in enumerate(text.split("\n"), 1):
         prose[i] = f"{prose.get(i, '')} {line}"
