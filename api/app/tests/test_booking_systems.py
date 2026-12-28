@@ -4,8 +4,8 @@ from cryptography.fernet import Fernet
 
 from app.db.mongo import DB_NAME
 from app.integrations.tripworks.manifest import manifest_order_to_booking
-from app.tests.fakes import _matches_filter
 from app.tests.conftest import _fake_mongo, _fake_redis
+from app.tests.fakes import _matches_filter
 from app.tests.helpers import account_headers, new_account
 
 
