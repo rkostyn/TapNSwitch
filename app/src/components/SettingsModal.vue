@@ -91,7 +91,7 @@
     booking.value = settings
     systemName.value = settings.system_name ?? ''
     cfUrl.value = settings.api_url ?? ''
-    cfKey.value = settings.api_key ?? ''
+    cfKey.value = ''
     cfFields.value = settings.player_field_keys ?? ''
     cfSecret.value = ''
   }
@@ -319,7 +319,7 @@
           <section class="section">
             <h3 class="section-title">Booking system</h3>
             <p class="hint">Bookings from this Venue's system become Events. Type the system this Venue uses, then its API details. Leave the name blank if the Venue doesn't use one.</p>
-            <p v-if="booking?.unreadable" class="hint warn">The stored API secret can't be read any more. Enter it again.</p>
+            <p v-if="booking?.unreadable" class="hint warn">The stored API key or secret can't be read any more. Enter it again.</p>
             <label class="modal-label" for="bk-system">Booking system</label>
             <input id="bk-system" class="modal-input" v-model="systemName" placeholder="Name of the booking system" maxlength="80" autocomplete="off" :disabled="busy" />
             <label class="modal-label" for="cf-url">API URL</label>
@@ -332,7 +332,15 @@
               :disabled="busy"
             />
             <label class="modal-label" for="cf-key">API key</label>
-            <input id="cf-key" class="modal-input" v-model="cfKey" autocomplete="off" :disabled="busy" />
+            <input
+              id="cf-key"
+              class="modal-input"
+              type="password"
+              v-model="cfKey"
+              autocomplete="new-password"
+              :placeholder="booking?.has_api_key ? 'Stored. Leave blank to keep it' : ''"
+              :disabled="busy"
+            />
             <label class="modal-label" for="cf-secret">API secret</label>
             <input
               id="cf-secret"
@@ -343,6 +351,7 @@
               :placeholder="booking?.has_secret ? 'Stored. Leave blank to keep it' : 'Optional when the key is a bearer token'"
               :disabled="busy"
             />
+            <p class="hint">The API key and secret are never shown again. Changing the system or the API URL removes them, so enter them again.</p>
             <label class="modal-label" for="cf-fields">Thrower name fields (optional)</label>
             <input
               id="cf-fields"

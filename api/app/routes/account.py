@@ -171,7 +171,7 @@ async def get_checkfront(
     current_user: str = Depends(get_current_user),
     mongo_client: MongoClient = Depends(get_mongo_client),
 ):
-    """The account's Checkfront settings, without its secret or webhook key."""
+    """The User's Checkfront settings, without its API key, secret or webhook key."""
     return await _checkfront_summary(mongo_client, current_user)
 
 
@@ -181,7 +181,7 @@ async def put_checkfront(
     current_user: str = Depends(get_current_user),
     mongo_client: MongoClient = Depends(get_mongo_client),
 ):
-    """Store the account's credentials. A blank secret keeps the stored one. A
+    """Store the User's credentials. A blank key or secret keeps the stored one. A
     webhook key is made the first time, or on request, and returned only then."""
     created = await checkfront_accounts.save(mongo_client, current_user, body.model_dump())
     return {**await _checkfront_summary(mongo_client, current_user), **created}
@@ -229,7 +229,7 @@ async def get_booking(
     current_user: str = Depends(get_current_user),
     mongo_client: MongoClient = Depends(get_mongo_client),
 ):
-    """The User's booking system and API details, without its secrets."""
+    """The User's booking system and API details, without its API key or secret."""
     return await _booking_summary(mongo_client, current_user)
 
 
@@ -239,7 +239,7 @@ async def put_booking(
     current_user: str = Depends(get_current_user),
     mongo_client: MongoClient = Depends(get_mongo_client),
 ):
-    """Store the system name and credentials. A blank secret keeps the stored one."""
+    """Store the system name and credentials. A blank key or secret keeps the stored one."""
     created = await booking_accounts.save(mongo_client, current_user, body.model_dump())
     return {**await _booking_summary(mongo_client, current_user), **created}
 

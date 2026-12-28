@@ -7,6 +7,7 @@ from app.integrations.tripworks.manifest import manifest_order_to_booking
 from app.tests.conftest import _fake_mongo, _fake_redis
 from app.tests.fakes import _matches_filter
 from app.tests.helpers import account_headers, new_account
+from app.tests.test_admin_routes import admin_cookies
 
 
 @pytest.fixture(autouse=True)
@@ -215,7 +216,7 @@ def test_a_new_url_does_not_keep_the_old_secret(client, secrets_key):
     })
     assert switched.status_code == 200, switched.text
     assert "api_secret" not in stored()
-    assert stored()["api_key"] == "new-key"
+    assert switched.json()["has_api_key"] is True
 
 
 def test_only_tripworks_drops_a_trailing_rest_path(client, secrets_key):
@@ -321,3 +322,138 @@ def test_booking_filter_matches_tripworks_events():
         {"source": "tripworks", "is_finished": False},
         {"source": {"$in": ["checkfront", "tripworks", "booking"]}, "is_finished": False},
     )
+
+
+# ---------------------------------------------------------------------------
+# API keys are write-only and encrypted
+# ---------------------------------------------------------------------------
+
+def _user_doc(account):
+    return next(
+        doc for doc in _fake_mongo._get_or_create(DB_NAME, "users")._docs
+        if doc["user_id"] == account["user_id"]
+    )
+
+
+SYSTEMS = [
+    ("Checkfront", "https://venue.checkfront.com/api/3.0"),
+    ("TripWorks", "https://venue.tripworks.com"),
+    ("MyBooker", "https://api.mybooker.example/bookings"),
+]
+
+
+@pytest.mark.parametrize(("system", "url"), SYSTEMS)
+def test_an_api_key_is_encrypted_and_never_sent_back(client, secrets_key, system, url):
+    venue = new_account(f"write-only-{system}")
+    headers = account_headers(client, venue)
+    assert not client.get("/account/booking", headers=headers).json().get("has_api_key")
+
+    saved = client.put("/account/booking", headers=headers, json={
+        "system_name": system, "api_url": url, "api_key": "PLAINKEY", "api_secret": "PLAINSECRET",
+    })
+    assert saved.status_code == 200, saved.text
+    pages = [saved, client.get("/account/booking", headers=headers)]
+    if system == "Checkfront":
+        pages.append(client.get("/account/checkfront", headers=headers))
+    for page in pages:
+        assert page.json()["has_api_key"] is True
+        assert "api_key" not in page.json()
+        assert "PLAINKEY" not in page.text and "PLAINSECRET" not in page.text
+    doc = _user_doc(venue)
+    assert "PLAINKEY" not in str(doc) and "PLAINSECRET" not in str(doc)
+
+    page = client.get(f"/admin/users/{venue['user_id']}", cookies=admin_cookies())
+    assert page.status_code == 200
+    assert "PLAINKEY" not in page.text
+    # Not even the encrypted values belong on the page
+    assert "gAAAA" not in page.text
+
+
+@pytest.fixture
+def sent_credentials(monkeypatch):
+    """The key and secret each connection test would send to the booking system."""
+    from app.integrations.booking_feed import BookingFeedClient
+    from app.integrations.checkfront.client import CheckfrontApiClient
+
+    sent = []
+
+    async def checkfront(self, *, start_date="today", status_id=None):
+        sent.append(self._auth)
+        return []
+
+    async def feed(self):
+        sent.append((self._api_key, self._api_secret))
+        return []
+
+    monkeypatch.setattr(CheckfrontApiClient, "list_bookings", checkfront)
+    monkeypatch.setattr(BookingFeedClient, "list_bookings", feed)
+    return sent
+
+
+@pytest.mark.parametrize(("system", "url"), [SYSTEMS[0], SYSTEMS[2]])
+def test_a_blank_api_key_keeps_the_stored_one_and_a_new_one_replaces_it(
+    client, secrets_key, sent_credentials, system, url,
+):
+    headers = account_headers(client, new_account(f"rotate-{system}"))
+
+    def save(**fields):
+        response = client.put("/account/booking", headers=headers, json={"system_name": system, "api_url": url, **fields})
+        assert response.status_code == 200, response.text
+        assert client.post("/account/booking/test", headers=headers).status_code == 200
+
+    save(api_key="old-key", api_secret="secret")
+    save(player_field_keys="thrower")
+    save(api_key="new-key")
+    assert sent_credentials == [("old-key", "secret"), ("old-key", "secret"), ("new-key", "secret")]
+
+
+def test_a_new_checkfront_url_does_not_keep_the_old_credentials(client, secrets_key):
+    headers = account_headers(client, new_account("switch-checkfront"))
+    first = client.put("/account/booking", headers=headers, json={
+        "system_name": "Checkfront", "api_url": "https://venue.checkfront.com/api/3.0",
+        "api_key": "key", "api_secret": "secret",
+    }).json()
+    assert first["configured"] is True
+    moved = client.put("/account/booking", headers=headers, json={
+        "system_name": "Checkfront", "api_url": "https://elsewhere.example/api/3.0",
+    }).json()
+    assert (moved["has_api_key"], moved["has_secret"], moved["configured"]) == (False, False, False)
+    # The webhook key is how Checkfront calls us, so it isn't tied to the URL
+    assert moved["has_webhook_key"] is True
+
+
+@pytest.mark.parametrize(("system", "url"), [SYSTEMS[0], SYSTEMS[2]])
+def test_a_plain_text_key_from_before_still_works_and_is_encrypted_on_save(
+    client, secrets_key, sent_credentials, system, url,
+):
+    from app.secrets_box import encrypt
+
+    venue = new_account(f"legacy-{system}")
+    headers = account_headers(client, venue)
+    credentials = {"api_url": url, "api_key": "LEGACYKEY", "api_secret": encrypt("secret")}
+    if system == "Checkfront":
+        _user_doc(venue)["checkfront"] = credentials
+    else:
+        _user_doc(venue)["booking"] = {"system": "other", "system_name": system, **credentials}
+
+    shown = client.get("/account/booking", headers=headers)
+    assert shown.json()["has_api_key"] is True and shown.json()["unreadable"] is False
+    assert "LEGACYKEY" not in shown.text
+    assert client.post("/account/booking/test", headers=headers).status_code == 200
+
+    saved = client.put("/account/booking", headers=headers, json={"system_name": system, "api_url": url})
+    assert saved.status_code == 200, saved.text
+    assert "LEGACYKEY" not in str(_user_doc(venue))
+    assert client.post("/account/booking/test", headers=headers).status_code == 200
+    assert sent_credentials == [("LEGACYKEY", "secret")] * 2
+
+
+@pytest.mark.parametrize(("system", "url"), [SYSTEMS[0], SYSTEMS[2]])
+def test_an_api_key_the_server_can_no_longer_decrypt_is_reported(client, secrets_key, monkeypatch, system, url):
+    headers = account_headers(client, new_account(f"unreadable-{system}"))
+    client.put("/account/booking", headers=headers, json={"system_name": system, "api_url": url, "api_key": "key"})
+    monkeypatch.setenv("SECRETS_KEY", Fernet.generate_key().decode())
+    shown = client.get("/account/booking", headers=headers).json()
+    assert shown["unreadable"] is True
+    assert shown["has_api_key"] is False
+    assert shown["configured"] is False

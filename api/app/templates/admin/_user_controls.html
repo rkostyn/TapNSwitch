@@ -32,7 +32,7 @@
         <div class="related-header">Booking system</div>
         <p class="control-hint">Bookings from this Venue's system become Events. Type the system this Venue uses, then its API details. Leave the name blank if the Venue doesn't use one.</p>
         {% if u.booking.unreadable %}
-        <p class="control-hint warn">The stored secret cannot be decrypted with the current SECRETS_KEY. Enter it again.</p>
+        <p class="control-hint warn">The stored API key or secret cannot be decrypted with the current SECRETS_KEY. Enter it again.</p>
         {% endif %}
         {% if not u.secrets_key_set %}
         <p class="control-hint warn">SECRETS_KEY is not set on the server, so credentials cannot be stored yet.</p>
@@ -40,11 +40,13 @@
         <div class="control-grid">
             <label>booking system <input class="edit-input" id="bk-system" value="{{ u.booking.system_name or '' }}" placeholder="Name of the booking system" maxlength="80"></label>
             <label>API URL <input class="edit-input" id="bk-url" value="{{ u.booking.api_url or '' }}" placeholder="https://"></label>
-            <label>API key <input class="edit-input" id="bk-key" value="{{ u.booking.api_key or '' }}" autocomplete="off"></label>
+            <label>API key <input class="edit-input" id="bk-key" type="password" autocomplete="off"
+                placeholder="{{ 'stored — leave blank to keep' if u.booking.has_api_key else '' }}"></label>
             <label>API secret <input class="edit-input" id="bk-secret" type="password" autocomplete="off"
                 placeholder="{{ 'stored — leave blank to keep' if u.booking.has_secret else 'Optional when the key is a bearer token' }}"></label>
             <label>Player field keys <input class="edit-input" id="bk-fields" value="{{ u.booking.player_field_keys or '' }}" placeholder="comma separated, optional"></label>
         </div>
+        <p class="control-hint">The API key and secret are never shown again. Changing the system or the API URL removes them, so enter them again.</p>
         <div class="control-row">
             <button class="btn-save" onclick="saveBooking(false)">save</button>
             <button class="btn-cancel" onclick="testBooking()">test connection</button>

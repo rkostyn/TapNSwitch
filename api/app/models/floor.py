@@ -113,8 +113,8 @@ class PasswordChange(BaseModel):
 class CheckfrontSettings(BaseModel):
     """An account's Checkfront credentials as entered in Settings."""
     api_url: str = Field(default="", max_length=512)
+    # A blank key or secret keeps the stored one
     api_key: str = Field(default="", max_length=256)
-    # Blank keeps the stored secret
     api_secret: str = Field(default="", max_length=256)
     player_field_keys: str = Field(default="", max_length=512)
     new_webhook_key: bool = False
@@ -124,8 +124,8 @@ class BookingSettings(BaseModel):
     """The booking system a venue typed, plus the API details that system needs."""
     system_name: str = Field(default="", max_length=80)
     api_url: str = Field(default="", max_length=512)
+    # A blank key or secret keeps the stored one. TripWorks stores its API key as the secret.
     api_key: str = Field(default="", max_length=512)
-    # Blank keeps the stored secret. TripWorks stores its API key here.
     api_secret: str = Field(default="", max_length=512)
     player_field_keys: str = Field(default="", max_length=512)
     new_webhook_key: bool = False

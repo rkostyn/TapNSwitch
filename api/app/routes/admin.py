@@ -397,8 +397,8 @@ async def get_admin_detail(
 
     id_field = _COLLECTION_ID_FIELD[collection]
     db_collection = await mongo_client.get_collection(DB_NAME, collection)
-    # Checkfront secrets are summarised by the user controls, never shown raw
-    exclude = {"_id": 0, "password_hash": 0, "checkfront": 0} if collection == "users" else {"_id": 0}
+    # Booking credentials are summarised by the user controls, never shown raw
+    exclude = {"_id": 0, "password_hash": 0, "checkfront": 0, "booking": 0} if collection == "users" else {"_id": 0}
     doc = await db_collection.find_one({id_field: doc_id}, exclude)
 
     if not doc:
@@ -567,7 +567,7 @@ async def admin_set_checkfront(
     _: str = Depends(require_admin_api),
     mongo_client=Depends(get_mongo_client),
 ):
-    """Store the venue's Checkfront credentials. A blank secret keeps the
+    """Store the venue's Checkfront credentials. A blank key or secret keeps the
     stored one. A webhook key is generated the first time (or on request) and
     returned once."""
     return await checkfront_accounts.save(mongo_client, user_id, body.model_dump())

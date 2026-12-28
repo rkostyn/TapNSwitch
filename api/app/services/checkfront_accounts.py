@@ -1,14 +1,15 @@
 """Per-user (per-venue) Checkfront credentials.
 
-A user's ``checkfront`` field holds its API URL and key in the clear and its
-API secret and webhook key encrypted (see ``app.secrets_box``).
+A user's ``checkfront`` field holds its API URL in the clear and its API key,
+API secret and webhook key encrypted (see ``app.secrets_box``). An API key stored
+before keys were encrypted is plain text until the next save.
 """
 import secrets
 from dataclasses import dataclass, field
 
 from app.db.mongo import MongoClient
 from app.repositories.user_repository import UserRepository
-from app.secrets_box import decrypt, encrypt
+from app.secrets_box import decrypt, decrypt_or_plain, encrypt, encrypt_if_plain
 from app.services.errors import ConflictError, NotFoundError
 
 
@@ -33,7 +34,7 @@ def _from_doc(doc: dict) -> CheckfrontAccount | None:
     return CheckfrontAccount(
         owner=doc["user_id"],
         api_url=stored.get("api_url", ""),
-        api_key=stored.get("api_key", ""),
+        api_key=decrypt_or_plain(stored.get("api_key") or "") or "",
         api_secret=decrypt(stored["api_secret"]) or "" if stored.get("api_secret") else "",
         webhook_key=decrypt(stored["webhook_key"]) or "" if stored.get("webhook_key") else "",
         player_field_keys=list(stored.get("player_field_keys") or []),
@@ -54,27 +55,40 @@ async def pollable_accounts(mongo_client: MongoClient) -> list[CheckfrontAccount
     return [a for a in accounts if a and a.api_configured]
 
 
+def credentials_unreadable(stored: dict, api_key: str, api_secret: str) -> bool:
+    """Whether a stored credential didn't decrypt, because SECRETS_KEY changed."""
+    return bool((stored.get("api_key") and not api_key) or (stored.get("api_secret") and not api_secret))
+
+
+def store_api_key(stored: dict, new_key: str) -> None:
+    """Put the API key in ``stored`` encrypted. A blank one keeps what is there."""
+    if new_key:
+        stored["api_key"] = encrypt(new_key)
+    elif stored.get("api_key"):
+        stored["api_key"] = encrypt_if_plain(stored["api_key"])
+
+
 def summary(doc: dict) -> dict:
-    """What the admin panel and Settings show: never the secrets themselves."""
+    """What the admin panel and Settings show: never the credentials themselves."""
     account = _from_doc(doc)
     if account is None:
         return {"configured": False}
     return {
         "configured": account.api_configured,
         "api_url": account.api_url,
-        "api_key": account.api_key,
+        "has_api_key": bool(account.api_key),
         "has_secret": bool(account.api_secret),
         "has_webhook_key": bool(account.webhook_key),
         "player_field_keys": ", ".join(account.player_field_keys),
-        "unreadable": bool(doc.get("checkfront")) and (
-            bool(doc["checkfront"].get("api_secret")) and not account.api_secret
-        ),
+        "unreadable": credentials_unreadable(doc["checkfront"], account.api_key, account.api_secret),
     }
 
 
 async def save(mongo_client: MongoClient, user_id: str, fields: dict) -> dict:
-    """Store credentials. A blank secret keeps the stored one; ``new_webhook_key``
-    generates a fresh webhook key. Returns the new webhook key when one was made."""
+    """Store credentials. A blank key or secret keeps the stored one, unless the
+    API URL changed: credentials are only ever sent to the URL they were entered
+    for. ``new_webhook_key`` generates a fresh webhook key. Returns the new
+    webhook key when one was made."""
     repo = UserRepository(mongo_client)
     doc = await repo.get_user_doc(user_id)
     if doc is None:
@@ -83,8 +97,11 @@ async def save(mongo_client: MongoClient, user_id: str, fields: dict) -> dict:
     api_url = (fields.get("api_url") or "").strip().rstrip("/")
     if api_url and not api_url.startswith("https://"):
         raise ConflictError("The Checkfront API URL must start with https://")
+    if (stored.get("api_url") or "") != api_url:
+        stored.pop("api_key", None)
+        stored.pop("api_secret", None)
     stored["api_url"] = api_url
-    stored["api_key"] = (fields.get("api_key") or "").strip()
+    store_api_key(stored, (fields.get("api_key") or "").strip())
     if (fields.get("api_secret") or "").strip():
         stored["api_secret"] = encrypt(fields["api_secret"].strip())
     stored["player_field_keys"] = [

@@ -784,15 +784,15 @@ export async function removeLane(laneId: string): Promise<Floor> {
   return data
 }
 
-/** The account's Checkfront settings. Secrets are never sent back. */
+/** The User's Checkfront settings. The API key and secrets are never sent back. */
 export interface CheckfrontSettings {
   configured: boolean
   api_url?: string
-  api_key?: string
+  has_api_key?: boolean
   has_secret?: boolean
   has_webhook_key?: boolean
   player_field_keys?: string
-  /** The stored secret can't be decrypted (the server's key changed); enter it again */
+  /** The stored API key or secret can't be decrypted (the server's key changed); enter it again */
   unreadable?: boolean
   /** API path of this account's webhook */
   webhook_path: string
@@ -813,8 +813,8 @@ export async function getCheckfrontSettings(): Promise<CheckfrontSettings> {
 
 export async function saveCheckfrontSettings(settings: {
   api_url: string
+  /** A blank key or secret keeps the stored one */
   api_key: string
-  /** Blank keeps the stored secret */
   api_secret: string
   player_field_keys: string
   new_webhook_key?: boolean
@@ -833,14 +833,14 @@ export async function testCheckfront(): Promise<{ ok: boolean; bookings_today: n
   return data
 }
 
-/** The User's booking system. Secrets are never sent back. */
+/** The User's booking system. The API key and secret are never sent back. */
 export interface BookingSettings {
   system: string
   system_name: string
   supported: boolean
   configured: boolean
   api_url?: string
-  api_key?: string
+  has_api_key?: boolean
   has_secret?: boolean
   has_webhook_key?: boolean
   player_field_keys?: string
@@ -857,6 +857,7 @@ export async function getBookingSettings(): Promise<BookingSettings> {
 export async function saveBookingSettings(settings: {
   system_name: string
   api_url: string
+  /** A blank key or secret keeps the stored one */
   api_key: string
   api_secret: string
   player_field_keys: string
