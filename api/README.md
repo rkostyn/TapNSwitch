@@ -65,7 +65,7 @@ Each account owns:
 - **Lane TV links:** every lane has a UUID. A TV opens `{APP_URL}/#/tv/{lane_uuid}` and stays on that lane. Links are listed, copied and replaced under Settings and in the admin panel; removing a lane or replacing its link retires the old one.
 - **A lane TV timeout** (`tv_idle_minutes`, default 60, `0` = never): a TV goes back to "Waiting for match" once its lane has had no new score for that long.
 
-The admin panel's user page also sets the password (which signs the account out everywhere), the venue name and TV timeout, admin access and disabled state, and has **sign out everywhere**. Tokens carry the account's sign-out epoch, so bumping it ends every token at once.
+The admin panel's user page also sets the password (which signs the User out everywhere), the venue name and TV timeout, admin access and disabled state, and has **sign out everywhere**. App and admin panel tokens carry the User's sign-out epoch, so bumping it ends every session at once; a new password, disabling, revoking admin and **sign out everywhere** all bump it. Every admin panel request also looks the User up, and is refused once they are gone, disabled or no longer an Admin.
 
 ## Lanes, lane TVs and the tournament board
 
@@ -223,7 +223,7 @@ Login and register expect `credentials` as a base64-encoded `username:password` 
 
 ## Admin Panel
 
-A browser-based admin interface is available at `/admin/login`. Requires a user account with `is_admin: true`.
+A browser-based admin interface is available at `/admin/login`. Requires a User with `is_admin: true`, checked on every request.
 
 To create an initial admin user:
 

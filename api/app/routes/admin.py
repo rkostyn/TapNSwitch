@@ -13,11 +13,12 @@ from pydantic import BaseModel, Field
 from app.db.mongo import DB_NAME
 from app.db.redis import RedisClient
 from app.dependencies import (
+    ADMIN_TOKEN_PREFIX,
     create_access_token,
     get_mongo_client,
     get_redis_client,
-    resolve_subject,
     revoke_user_tokens,
+    token_subject,
 )
 from app.integrations.booking_feed import BookingFeedError
 from app.integrations.checkfront.client import CheckfrontApiError
@@ -46,16 +47,19 @@ from app.templates import templates
 logger = get_logger(__name__)
 
 _COOKIE_NAME = "admin_session"
-_ADMIN_TOKEN_PREFIX = "auth:admin_token"
 
 
 async def _get_admin_user(request: Request, redis_client: RedisClient, mongo_client) -> str | None:
-    """The signed-in admin's user id."""
+    """The signed-in Admin's user id. The User is looked up on every request, so
+    one who is demoted, disabled or gone is out of the admin panel at once."""
     token = request.cookies.get(_COOKIE_NAME)
     if not token:
         return None
-    stored = await redis_client.get(f"{_ADMIN_TOKEN_PREFIX}:{hashlib.sha256(token.encode()).hexdigest()}")
-    return await resolve_subject(stored, mongo_client) if stored else None
+    user_id = await token_subject(token, redis_client, mongo_client, key_prefix=ADMIN_TOKEN_PREFIX)
+    doc = await UserRepository(mongo_client).get_user_doc(user_id) if user_id else None
+    if not doc or doc.get("disabled") or not doc.get("is_admin"):
+        return None
+    return user_id
 
 
 class AdminLoginRequired(Exception):
@@ -145,7 +149,7 @@ async def post_login(
             request=request, name="admin/login.html", context={"error": "Invalid username or password"}
         )
 
-    token = await create_access_token(subject=user_id, redis_client=redis_client, expires_seconds=3600, key_prefix=_ADMIN_TOKEN_PREFIX)
+    token = await create_access_token(subject=user_id, redis_client=redis_client, expires_seconds=3600, key_prefix=ADMIN_TOKEN_PREFIX)
     logger.info("Admin login successful for %s", username)
     response = RedirectResponse(url="/admin/", status_code=302)
     response.set_cookie(_COOKIE_NAME, token, httponly=True, samesite="strict", secure=True)
@@ -156,7 +160,7 @@ async def post_login(
 async def get_logout(request: Request, redis_client: RedisClient = Depends(get_redis_client)):
     token = request.cookies.get(_COOKIE_NAME)
     if token:
-        await redis_client.delete(f"{_ADMIN_TOKEN_PREFIX}:{hashlib.sha256(token.encode()).hexdigest()}")
+        await redis_client.delete(f"{ADMIN_TOKEN_PREFIX}:{hashlib.sha256(token.encode()).hexdigest()}")
     response = RedirectResponse(url="/admin/login", status_code=302)
     response.delete_cookie(_COOKIE_NAME)
     return response
@@ -523,7 +527,8 @@ async def admin_set_flags(
     fields = {k: v for k, v in body.model_dump().items() if v is not None}
     if fields:
         await repo.update_fields(user_id, fields)
-    if body.disabled:
+    # Also on losing admin, so making them an Admin again can't revive an old admin session
+    if body.disabled or (doc.get("is_admin") and body.is_admin is False):
         await revoke_user_tokens(user_id, redis_client)
     logger.info("Admin %s set %s on %s", admin_user, fields, doc["user_name"])
     return {"ok": True}

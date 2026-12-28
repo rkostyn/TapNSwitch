@@ -25,6 +25,7 @@
                 {{ 'enable' if u.disabled else 'disable' }}</button>
             <button class="btn-delete" onclick="signOutEverywhere()">sign out everywhere</button>
         </div>
+        <p class="control-hint">Revoking admin, disabling and signing out everywhere end this User's app and admin panel sessions at once.</p>
     </section>
 
     <section class="control-section">
@@ -125,7 +126,7 @@ function setFlags(flags) {
 }
 
 function signOutEverywhere() {
-    if (!confirm("Sign this account out on every device?")) return;
+    if (!confirm("Sign this User out of the app and the admin panel on every device?")) return;
     run(() => call("POST", "/signout"));
 }
 

@@ -85,7 +85,7 @@ def win(client, token, match, winner):
 
 # --- Venue accounts ------------------------------------------------------------
 
-def new_account(prefix: str, password: str = "venuepassword") -> dict:
+def new_account(prefix: str, password: str = "venuepassword", is_admin: bool = False) -> dict:
     """A fresh venue User with its own name, so tests never share a floor."""
     name = f"{prefix}-{uuid.uuid4().hex[:8]}"
     doc = {
@@ -94,7 +94,7 @@ def new_account(prefix: str, password: str = "venuepassword") -> dict:
         "email": f"{name}@example.com",
         "password_hash": bcrypt.hashpw(password.encode(), bcrypt.gensalt(4)).decode(),
         "created_at": datetime.now(UTC),
-        "is_admin": False,
+        "is_admin": is_admin,
     }
     _fake_mongo._get_or_create(DB_NAME, "users")._docs.append(doc)
     return {"user_id": doc["user_id"], "name": name, "password": password}
@@ -110,6 +110,15 @@ def account_headers(client, account):
     response = login(client, account)
     assert response.status_code == 200, response.text
     return headers(response.json()["access_token"])
+
+
+def admin_sign_in(client, account):
+    """The session cookie of an Admin signed in to the admin panel."""
+    raw = f"{account['name']}:{account['password']}".encode()  # glossary-ok: code name
+    response = client.post("/admin/login", data={"credentials": base64.b64encode(raw).decode()},
+                           follow_redirects=False)
+    assert response.status_code == 302, response.text
+    return {"admin_session": response.cookies["admin_session"]}
 
 
 # --- Clients and the Lock ----------------------------------------------------

@@ -522,7 +522,7 @@ class FakeRedisClient:
             self._evict(key)
             return None
         v = self._store.get(key)
-        return json.loads(v) if v is not None else None
+        return json.loads(v) if v is not None else self._counters.get(key)
 
     async def incr(self, key: str) -> int:
         if self._expired(key):

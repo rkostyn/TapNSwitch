@@ -56,23 +56,42 @@ def _epoch_key(subject: str) -> str:
     return f"auth:epoch:{subject}"
 
 
-async def create_access_token(subject: str, redis_client: RedisClient, expires_seconds: int = 3600, key_prefix: str = "auth:token") -> str:
-    """A new token for ``subject``. App tokens remember the user's sign-out
-    epoch so ``revoke_user_tokens`` can end them all at once."""
+_APP_TOKEN_PREFIX = "auth:token"
+ADMIN_TOKEN_PREFIX = "auth:admin_token"
+
+
+async def create_access_token(
+    subject: str, redis_client: RedisClient, expires_seconds: int = 3600, key_prefix: str = _APP_TOKEN_PREFIX,
+) -> str:
+    """A new token for ``subject``. It remembers the user's sign-out epoch so
+    ``revoke_user_tokens`` can end all their app and admin sessions at once."""
     token = secrets.token_urlsafe(32)
-    value = f"{_ID_PREFIX}{subject}"
-    if key_prefix == "auth:token":
-        value = f"{value}|{await redis_client.get(_epoch_key(subject)) or 0}"
-    await redis_client.set(f"{key_prefix}:{_hash_token(token)}", value, expire=expires_seconds)
+    epoch = await redis_client.get(_epoch_key(subject)) or 0
+    await redis_client.set(f"{key_prefix}:{_hash_token(token)}", f"{_ID_PREFIX}{subject}|{epoch}", expire=expires_seconds)
     logger.info("Access token created")
     return token
 
 
 async def revoke_user_tokens(subject: str, redis_client: RedisClient) -> None:
-    """Sign ``subject`` out on every device: tokens from an older epoch stop working."""
-    epoch = await redis_client.get(_epoch_key(subject)) or 0
-    await redis_client.set(_epoch_key(subject), epoch + 1)
+    """Sign ``subject`` out everywhere: app and admin tokens from an older epoch stop working."""
+    await redis_client.incr(_epoch_key(subject))
     logger.info("Revoked all tokens for %s", subject)
+
+
+async def token_subject(
+    token: str, redis_client: RedisClient, mongo_client: MongoClient, key_prefix: str = _APP_TOKEN_PREFIX,
+) -> str | None:
+    """The id of the user ``token`` signs in, or None once it has expired or been revoked."""
+    stored = await redis_client.get(f"{key_prefix}:{_hash_token(token)}")
+    if stored is None:
+        return None
+    # Tokens issued before sign-out epochs existed carry no epoch (0)
+    name, _, epoch = stored.rpartition("|") if "|" in stored else (stored, "", "0")
+    subject = await resolve_subject(name, mongo_client)
+    if subject is None or int(epoch or 0) < (await redis_client.get(_epoch_key(subject)) or 0):
+        logger.warning("Revoked token presented")
+        return None
+    return subject
 
 
 async def get_current_user(
@@ -81,15 +100,9 @@ async def get_current_user(
     mongo_client: MongoClient = Depends(get_mongo_client),
 ) -> str:
     """The signed-in user's id."""
-    stored = await redis_client.get(f"auth:token:{_hash_token(credentials.credentials)}")
-    if stored is None:
+    subject = await token_subject(credentials.credentials, redis_client, mongo_client)
+    if subject is None:
         logger.warning("Invalid or expired token presented")
-        raise HTTPException(status_code=401, detail="Invalid or expired token")
-    # Tokens issued before sign-out epochs existed carry no epoch (0)
-    name, _, epoch = stored.rpartition("|") if "|" in stored else (stored, "", "0")
-    subject = await resolve_subject(name, mongo_client)
-    if subject is None or int(epoch or 0) < (await redis_client.get(_epoch_key(subject)) or 0):
-        logger.warning("Revoked token presented")
         raise HTTPException(status_code=401, detail="Invalid or expired token")
     logger.info("Authenticated user: %s", subject)
     return subject
