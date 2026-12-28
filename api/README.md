@@ -15,8 +15,8 @@ REST API for scoring and managing axe throwing matches. Built with FastAPI, Mong
 
 - **Framework:** FastAPI (async)
 - **Database:** MongoDB (via the PyMongo async driver)
-- **Cache / Sessions:** Redis
-- **Auth:** Bearer tokens (stored as SHA-256 hashes in Redis, TTL 1 hour)
+- **Cache / Sessions:** Redis 7 or later
+- **Auth:** Bearer tokens (stored as SHA-256 hashes in Redis, TTL 1 week; admin panel sessions 1 hour)
 
 ## Environment Variables
 
@@ -144,6 +144,7 @@ Event
 |---|---|---|---|
 | `POST` | `/auth/register` | No | Register with an invite token |
 | `POST` | `/auth/login` | No | Login, returns bearer token |
+| `POST` | `/auth/refresh` | Yes | A new token in place of the presented one, which stops working 60 seconds later |
 | `POST` | `/auth/logout` | Yes | Invalidate current token |
 | `GET` | `/auth/user` | Yes | Get current user info |
 

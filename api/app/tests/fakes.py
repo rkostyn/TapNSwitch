@@ -497,10 +497,18 @@ class FakeRedisClient:
         self._store: dict[str, str] = {}     # json-serialised values (set/get)
         self._counters: dict[str, int] = {}  # integer counters (incr)
         self._expires: dict[str, float] = {} # monotonic expiry timestamps
+        self._skipped = 0.0                  # seconds advance() moved the clock
+
+    def _now(self) -> float:
+        return time.monotonic() + self._skipped
+
+    def advance(self, seconds: float):
+        """Move this store's clock forward, so keys expire without waiting."""
+        self._skipped += seconds
 
     def _expired(self, key: str) -> bool:
         exp = self._expires.get(key)
-        return exp is not None and time.monotonic() > exp
+        return exp is not None and self._now() > exp
 
     def _evict(self, key: str):
         self._store.pop(key, None)
@@ -513,7 +521,7 @@ class FakeRedisClient:
     async def set(self, key: str, value, expire: int = None):
         self._store[key] = json.dumps(value)
         if expire is not None:
-            self._expires[key] = time.monotonic() + expire
+            self._expires[key] = self._now() + expire
         else:
             self._expires.pop(key, None)
 
@@ -535,12 +543,17 @@ class FakeRedisClient:
             self._evict(key)
         self._counters[key] = self._counters.get(key, 0) + 1
         if self._counters[key] == 1:
-            self._expires[key] = time.monotonic() + window
+            self._expires[key] = self._now() + window
         return self._counters[key]
 
     async def expire(self, key: str, seconds: int):
         if key in self._store or key in self._counters:
-            self._expires[key] = time.monotonic() + seconds
+            self._expires[key] = self._now() + seconds
+
+    async def shorten(self, key: str, seconds: int):
+        expires = self._now() + seconds
+        if (key in self._store or key in self._counters) and expires < self._expires.get(key, float("inf")):
+            self._expires[key] = expires
 
     async def acquire_lock(self, key: str, ttl_seconds: int):
         if self._expired(key):
@@ -549,7 +562,7 @@ class FakeRedisClient:
             return None
         token = uuid.uuid4().hex
         self._store[key] = token
-        self._expires[key] = time.monotonic() + ttl_seconds
+        self._expires[key] = self._now() + ttl_seconds
         return token
 
     async def release_lock(self, key: str, token: str):

@@ -1,8 +1,10 @@
 """Taking away a User's or an Admin's access ends their sessions at once."""
 import pytest
 
+from app.dependencies import revoke_user_tokens
+from app.routes.auth import TOKEN_TTL_SECONDS
 from app.tests.conftest import _fake_redis
-from app.tests.helpers import account_headers, admin_sign_in, new_account
+from app.tests.helpers import account_headers, admin_sign_in, headers, new_account
 from app.tests.test_admin_routes import admin_cookies
 
 
@@ -11,6 +13,14 @@ def _no_rate_limits():
     """These tests sign in a lot; the per-minute limits are tested elsewhere."""
     for key in [k for k in _fake_redis._counters if k.startswith("rate_limit:")]:
         del _fake_redis._counters[key]
+
+
+@pytest.fixture
+def clock(redis_client):
+    """Moves the token store's time forward; put back afterwards."""
+    before = redis_client._skipped
+    yield redis_client
+    redis_client._skipped = before
 
 
 def _admin_panel(client, cookies):
@@ -75,3 +85,74 @@ def test_making_a_user_an_admin_keeps_their_clients_signed_in(client):
     app_session = account_headers(client, account)
     _set_flags(client, account, is_admin=True)
     assert client.get("/auth/user", headers=app_session).status_code == 200
+
+
+# ---------------------------------------------------------------------------
+# A refresh replaces the token it was asked with
+# ---------------------------------------------------------------------------
+
+def _refresh(client, session):
+    response = client.post("/auth/refresh", headers=session)
+    assert response.status_code == 200, response.text
+    return headers(response.json()["access_token"])
+
+
+def _status(client, session):
+    return client.get("/auth/user", headers=session).status_code
+
+
+def test_a_refreshed_token_stops_working_after_a_minute(client, clock):
+    old = account_headers(client, new_account("refresh"))
+    new = _refresh(client, old)
+
+    clock.advance(55)
+    assert _status(client, old) == 200
+    clock.advance(6)
+    assert _status(client, old) == 401
+    assert _status(client, new) == 200
+
+
+def test_refreshing_again_with_the_old_token_does_not_keep_it_alive(client, clock):
+    old = account_headers(client, new_account("again"))
+    _refresh(client, old)
+
+    clock.advance(50)
+    retried = _refresh(client, old)  # the first reply was lost on the way
+    clock.advance(11)
+    assert _status(client, old) == 401
+    assert _status(client, retried) == 200
+
+
+def test_refreshing_a_token_about_to_expire_does_not_lengthen_it(client, clock):
+    old = account_headers(client, new_account("late"))
+    clock.advance(TOKEN_TTL_SECONDS - 10)
+    _refresh(client, old)
+    clock.advance(11)
+    assert _status(client, old) == 401
+
+
+def test_a_refresh_leaves_other_clients_signed_in(client, clock):
+    account = new_account("two-ipads")
+    ipad_one, ipad_two = account_headers(client, account), account_headers(client, account)
+    _refresh(client, ipad_one)
+    clock.advance(61)
+    assert _status(client, ipad_one) == 401
+    assert _status(client, ipad_two) == 200
+
+
+def test_a_refresh_racing_sign_out_everywhere_does_not_escape_it(client, redis_client, monkeypatch):
+    account = new_account("race")
+    old = account_headers(client, account)
+    read = redis_client.get
+
+    async def signed_out_after_the_check(key):
+        # The User is signed out everywhere once the old token has been let through
+        value = await read(key)
+        if key.startswith("auth:epoch:"):
+            monkeypatch.setattr(redis_client, "get", read)
+            await revoke_user_tokens(account["user_id"], redis_client)
+        return value
+
+    monkeypatch.setattr(redis_client, "get", signed_out_after_the_check)
+    new = _refresh(client, old)
+    assert _status(client, new) == 401

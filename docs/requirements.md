@@ -30,6 +30,7 @@ When a user puts in the wrong password and the API returns a 401, notify them of
 When a user is successfully logged in, remove the login and register buttons and replace it with the users name.
 When a user logs in their token is valid for a week.  
 If a users token is older than 12 hours, refresh the token without prompting the user.
+A refresh replaces that Client's token: the old one stops working 60 seconds later, so a lost reply doesn't sign the Client out. Other Clients keep their own tokens.
 When a user is logged in, show the events button, allowing them to create events.
   - On the left of the username, and you show the client ID?
 Any event, throw, match is only stored in mongodb for a year.  

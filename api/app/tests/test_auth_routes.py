@@ -47,7 +47,7 @@ def test_refresh_token(client):
     new_token = data["access_token"]
     assert new_token != old_token
 
-    # The new token authenticates, and the old one stays valid until expiry
+    # The new token authenticates, and the old one still does for its last minute
     assert client.get("/auth/user", headers={"Authorization": f"Bearer {new_token}"}).status_code == 200
     assert client.get("/auth/user", headers={"Authorization": f"Bearer {old_token}"}).status_code == 200
 

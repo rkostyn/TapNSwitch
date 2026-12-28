@@ -68,6 +68,12 @@ async def test_expire_delegates(redis_wrapper):
     redis_wrapper._mock.expire.assert_awaited_once_with("k", 60)
 
 
+async def test_shorten_never_lengthens_a_keys_life(redis_wrapper):
+    redis_wrapper._mock.expire = AsyncMock()
+    await redis_wrapper.shorten("k", 60)
+    redis_wrapper._mock.expire.assert_awaited_once_with("k", 60, lt=True)
+
+
 async def test_delete_delegates(redis_wrapper):
     redis_wrapper._mock.delete = AsyncMock()
     await redis_wrapper.delete("k")

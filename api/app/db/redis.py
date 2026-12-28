@@ -39,6 +39,10 @@ class RedisClient:
     async def expire(self, key: str, seconds: int):
         await self.redis.expire(key, seconds)
 
+    async def shorten(self, key: str, seconds: int):
+        """Expire a key ``seconds`` from now, unless it already goes sooner. Atomic; needs Redis 7."""
+        await self.redis.expire(key, seconds, lt=True)
+
     async def incr_with_expire(self, key: str, window: int) -> int:
         """Atomically increment a counter and set its TTL on first use (Lua script)."""
         script = (

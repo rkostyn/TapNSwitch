@@ -15,6 +15,7 @@ from app.dependencies import (
     get_mongo_client,
     get_redis_client,
     rate_limit,
+    replace_access_token,
 )
 from app.logger import get_logger
 from app.models.auth import LoginRequest, RegisterRequest, RegisterResponse, TokenResponse
@@ -93,14 +94,17 @@ async def login(body: LoginRequest, mongo_client: MongoClient = Depends(get_mong
 
 @router.post("/refresh", response_model=TokenResponse, dependencies=[Depends(rate_limit(10, 60))])
 async def refresh(
+    credentials: HTTPAuthorizationCredentials = Depends(bearer_scheme),
     current_user: str = Depends(get_current_user),
     redis_client: RedisClient = Depends(get_redis_client),
 ):
     """
-    Issue a fresh token for the authenticated user. The presented token stays
-    valid until its natural expiry so in-flight requests are not broken.
+    Issue a fresh token in place of the presented one, which keeps working for
+    another 60 seconds so a lost reply or an in-flight request is not cut off.
     """
-    token = await create_access_token(subject=current_user, redis_client=redis_client, expires_seconds=TOKEN_TTL_SECONDS)
+    token = await replace_access_token(credentials.credentials, current_user, redis_client, TOKEN_TTL_SECONDS)
+    if token is None:
+        raise HTTPException(status_code=401, detail="Invalid or expired token")
     logger.info("Token refreshed for %s", current_user)
     return TokenResponse(access_token=token, expires_in=TOKEN_TTL_SECONDS)
 

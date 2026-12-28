@@ -60,16 +60,47 @@ _APP_TOKEN_PREFIX = "auth:token"
 ADMIN_TOKEN_PREFIX = "auth:admin_token"
 
 
+# How long a token still works once a refresh has replaced it, in case the reply was lost
+REPLACED_TOKEN_SECONDS = 60
+
+
 async def create_access_token(
     subject: str, redis_client: RedisClient, expires_seconds: int = 3600, key_prefix: str = _APP_TOKEN_PREFIX,
 ) -> str:
     """A new token for ``subject``. It remembers the user's sign-out epoch so
     ``revoke_user_tokens`` can end all their app and admin sessions at once."""
-    token = secrets.token_urlsafe(32)
     epoch = await redis_client.get(_epoch_key(subject)) or 0
+    return await _store_new_token(subject, epoch, redis_client, expires_seconds, key_prefix)
+
+
+async def _store_new_token(subject: str, epoch: int, redis_client: RedisClient, expires_seconds: int, key_prefix: str) -> str:
+    token = secrets.token_urlsafe(32)
     await redis_client.set(f"{key_prefix}:{_hash_token(token)}", f"{_ID_PREFIX}{subject}|{epoch}", expire=expires_seconds)
     logger.info("Access token created")
     return token
+
+
+async def replace_access_token(token: str, subject: str, redis_client: RedisClient, expires_seconds: int) -> str | None:
+    """A new app token for ``subject`` in place of ``token``, which stops working
+    within REPLACED_TOKEN_SECONDS. None if ``token`` is already gone.
+
+    The new token keeps the old one's epoch, so signing out everywhere while a
+    refresh is under way ends it too."""
+    key = f"{_APP_TOKEN_PREFIX}:{_hash_token(token)}"
+    stored = await redis_client.get(key)
+    if stored is None:
+        return None
+    _, epoch = _split_epoch(stored)
+    new_token = await _store_new_token(subject, epoch, redis_client, expires_seconds, _APP_TOKEN_PREFIX)
+    await redis_client.shorten(key, REPLACED_TOKEN_SECONDS)
+    return new_token
+
+
+def _split_epoch(stored: str) -> tuple[str, int]:
+    """A stored token value's subject and sign-out epoch. Tokens issued before
+    epochs existed carry none (0)."""
+    name, separator, epoch = stored.rpartition("|")
+    return (name, int(epoch or 0)) if separator else (stored, 0)
 
 
 async def revoke_user_tokens(subject: str, redis_client: RedisClient) -> None:
@@ -85,10 +116,9 @@ async def token_subject(
     stored = await redis_client.get(f"{key_prefix}:{_hash_token(token)}")
     if stored is None:
         return None
-    # Tokens issued before sign-out epochs existed carry no epoch (0)
-    name, _, epoch = stored.rpartition("|") if "|" in stored else (stored, "", "0")
+    name, epoch = _split_epoch(stored)
     subject = await resolve_subject(name, mongo_client)
-    if subject is None or int(epoch or 0) < (await redis_client.get(_epoch_key(subject)) or 0):
+    if subject is None or epoch < (await redis_client.get(_epoch_key(subject)) or 0):
         logger.warning("Revoked token presented")
         return None
     return subject
