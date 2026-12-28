@@ -600,62 +600,63 @@ def test_admin_create_throw_rejects_a_score_invalid_for_the_ruleset(client, auth
 
 
 # ---------------------------------------------------------------------------
-# POST /admin/create/player  (JSON API)
+# Players belong to an Event, so the panel has no players collection
 # ---------------------------------------------------------------------------
 
-def test_admin_create_player_json_unauthenticated(client):
-    response = client.post("/admin/create/player", json={"player_name": "New Player"})
-    assert response.status_code == 401
+@pytest.mark.parametrize("method", ["PATCH", "DELETE"])
+def test_admin_players_is_not_a_collection(client, method):
+    response = client.request(method, "/admin/players/some-player-id", json={"player_name": "Alice"}, cookies=admin_cookies())
+    assert response.status_code == 404
+    assert response.json() == {"detail": "Unknown collection"}
 
 
-def test_admin_create_player_json_success(client):
-    response = client.post(
-        "/admin/create/player",
-        json={"player_name": "Admin Created Player"},
+def test_admin_players_has_no_detail_page(client):
+    response = client.get("/admin/players/some-player-id", cookies=admin_cookies())
+    assert response.status_code == 404
+    assert "Unknown collection: players" in response.text
+
+
+def test_admin_cannot_create_a_player_outside_an_event(client):
+    response = client.post("/admin/create/player", json={"player_name": "Alice"}, cookies=admin_cookies())
+    assert response.status_code in (404, 405)
+
+
+def test_admin_index_does_not_list_or_create_players(client):
+    page = client.get("/admin/", cookies=admin_cookies()).text
+    assert "/admin/players/" not in page
+    assert "New Player" not in page
+    assert "No players found" not in page
+
+
+def test_admin_detail_pages_do_not_link_to_player_pages(client, auth_token):
+    match_id, round_id = _make_match_and_round(client, auth_token)
+    throw_id = client.post(
+        "/admin/create/throw",
+        json={"match_id": match_id, "round_id": round_id, "player_id": "p1", "points": 3},
         cookies=admin_cookies(),
-    )
-    assert response.status_code == 200
-    assert "player_id" in response.json()
-
-
-def test_admin_create_player_json_duplicate(client):
-    client.post(
-        "/admin/create/player",
-        json={"player_name": "Dup Admin Player"},
-        cookies=admin_cookies(),
-    )
-    response = client.post(
-        "/admin/create/player",
-        json={"player_name": "Dup Admin Player"},
-        cookies=admin_cookies(),
-    )
-    assert response.status_code == 400
-    assert "detail" in response.json()
+    ).json()["throw_id"]
+    for path in (f"matches/{match_id}", f"rounds/{round_id}", f"throws/{throw_id}"):
+        response = client.get(f"/admin/{path}", cookies=admin_cookies())
+        assert response.status_code == 200
+        assert "p1" in response.text
+        assert "/admin/players/" not in response.text
 
 
 # ---------------------------------------------------------------------------
 # Auth dependencies and body validation
 # ---------------------------------------------------------------------------
 
-@pytest.mark.parametrize("path", ["event", "match", "round", "throw", "player"])
+@pytest.mark.parametrize("path", ["event", "match", "round", "throw"])
 def test_admin_create_json_unauthenticated_beats_validation(client, path):
     response = client.post(f"/admin/create/{path}", json={"nonsense": True})
     assert response.status_code == 401
     assert response.json() == {"detail": "Unauthorized"}
 
 
-@pytest.mark.parametrize("path", ["event", "match", "round", "throw", "player"])
+@pytest.mark.parametrize("path", ["event", "match", "round", "throw"])
 def test_admin_create_json_invalid_body_is_422(client, path):
     response = client.post(f"/admin/create/{path}", json={"nonsense": True}, cookies=admin_cookies())
     assert response.status_code == 422
-
-
-def test_admin_create_player_json_success_and_duplicate(client):
-    body = {"player_name": "admin-json-player"}
-    first = client.post("/admin/create/player", json=body, cookies=admin_cookies())
-    assert first.status_code == 200 and "player_id" in first.json()
-    second = client.post("/admin/create/player", json=body, cookies=admin_cookies())
-    assert second.status_code == 400
 
 
 def test_admin_html_redirects_are_independent_responses(client):

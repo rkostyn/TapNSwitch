@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <title>Admin</title>
-    <link rel="stylesheet" href="/static/admin.css?v=7">
+    <link rel="stylesheet" href="/static/admin.css?v=8">
 </head>
 <body>
 
@@ -120,29 +120,6 @@
             </div>
             {% else %}
             <div class="entry ts">No throws found.</div>
-            {% endfor %}
-        </div>
-    </div>
-
-    <!-- PLAYERS -->
-    <div class="col">
-        <div class="col-header">
-            Players
-            <button class="btn-add" onclick="openModal('player')" title="New player">+</button>
-        </div>
-        <div class="col-body">
-            {% for row in "players" | retrieve_x_latest(25, "created_at") %}
-            <div class="entry">
-                <div class="entry-actions">
-                    <a class="entry-info" href="/admin/players/{{ row.player_id }}">i</a>
-                    <button class="btn-delete" onclick="deleteDoc('players', '{{ row.player_id }}')">×</button>
-                </div>
-                <div class="id">{{ row.player_id }}</div>
-                <div class="detail">{{ row.player_name }}</div>
-                {% if row.created_at %}<div class="ts">{{ row.created_at | datetimeformat }}</div>{% endif %}
-            </div>
-            {% else %}
-            <div class="entry ts">No players found.</div>
             {% endfor %}
         </div>
     </div>
@@ -271,28 +248,6 @@
         <div class="modal-actions">
             <button class="btn-cancel" onclick="closeModal('throw')">cancel</button>
             <button class="btn-save" onclick="submitModal('throw')">create</button>
-        </div>
-    </div>
-</div>
-
-<!-- New Player -->
-<div class="modal-backdrop" id="modal-player" onclick="if(event.target===this)closeModal('player')">
-    <div class="modal">
-        <div class="modal-title">New Player</div>
-        <div class="modal-error" id="modal-err-player"></div>
-        <form id="form-player" onsubmit="return false">
-            <div class="modal-field">
-                <label>Player Name</label>
-                <input type="text" name="player_name" autocomplete="off" required>
-            </div>
-            <div class="modal-field">
-                <label>User ID <span style="color:#555">(optional)</span></label>
-                <input type="text" name="user_id" autocomplete="off">
-            </div>
-        </form>
-        <div class="modal-actions">
-            <button class="btn-cancel" onclick="closeModal('player')">cancel</button>
-            <button class="btn-save" onclick="submitModal('player')">create</button>
         </div>
     </div>
 </div>

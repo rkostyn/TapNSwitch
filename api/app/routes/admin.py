@@ -26,14 +26,12 @@ from app.logger import get_logger
 from app.models.event import EventCreate
 from app.models.floor import AccountUpdate, BookingSettings
 from app.models.match import MatchCreate
-from app.models.player import PlayerCreate
 from app.models.round import RoundCreate
 from app.models.ruleset import DEFAULT_RULESET
 from app.models.throw import ThrowSubmit
 from app.models.user import UserDelete
 from app.repositories.event_repository import EventRepository
 from app.repositories.match_repository import MatchRepository
-from app.repositories.player_repository import PlayerRepository
 from app.repositories.round_repository import RoundRepository
 from app.repositories.throw_repository import ThrowRepository
 from app.repositories.user_repository import UserRepository
@@ -175,7 +173,6 @@ _COLLECTION_ID_FIELD = {
     "rounds": "round_id",
     "throws": "throw_id",
     "users": "user_id",
-    "players": "player_id",
 }
 
 
@@ -184,7 +181,6 @@ _PATCH_ALLOWLIST: dict[str, set[str]] = {
     "matches": {"event_id", "player_1_id", "player_2_id", "sequence", "is_locked", "locked_by", "locked_at", "is_finished", "finished_at"},
     "rounds":  {"match_id", "player_1_id", "player_2_id", "sequence", "is_locked", "locked_by", "locked_at"},
     "throws":  {"match_id", "round_id", "player_id", "event_id", "venue_id", "points", "clutch_called", "is_premier", "is_drop", "timestamp"},
-    "players": {"player_name", "user_id"},
     # user_name is not editable: events and lanes belong to it
     # Events, floors and tokens refer to users by id, so the name can change
     "users":   {"user_name", "email", "venue_name"},
@@ -195,7 +191,6 @@ _REPO_DELETE = {
     "matches": lambda mc: functools.partial(cascade.delete_match, mc),
     "rounds":  lambda mc: RoundRepository(mc).delete_round,
     "throws":  lambda mc: ThrowRepository(mc).delete_throw,
-    "players": lambda mc: PlayerRepository(mc).delete_player,
     "users":   lambda mc: functools.partial(_delete_user, mc),
 }
 
@@ -318,19 +313,6 @@ async def admin_create_throw(
     if result:
         return JSONResponse(status_code=200, content={"throw_id": result["throw_id"]})
     return JSONResponse(status_code=500, content={"detail": "Failed to submit throw"})
-
-
-@router.post("/create/player")
-async def admin_create_player(
-    body: PlayerCreate,
-    _: str = Depends(require_admin_api),
-    mongo_client=Depends(get_mongo_client),
-):
-    try:
-        player = await PlayerRepository(mongo_client).create_player(body)
-    except ValueError as e:
-        return JSONResponse(status_code=400, content={"detail": str(e)})
-    return JSONResponse(status_code=200, content={"player_id": player.player_id})
 
 
 @router.patch("/{collection}/{doc_id}")

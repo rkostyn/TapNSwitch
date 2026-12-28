@@ -48,22 +48,3 @@ async def find_related(ctx, value: str, collection: str, field: str, sort_field:
     col = await mongo_client.get_collection(DB_NAME, collection)
     cursor = col.find({field: value}, {"_id": 0}).sort(sort_field, -1).limit(limit)
     return [doc async for doc in cursor]
-
-
-@jinja2.pass_context
-async def find_player_matches(ctx, player_id: str, limit: int = 100):
-    """
-    Fetch matches where the player appears as either player_1_id or player_2_id.
-
-    Usage: doc.player_id | find_player_matches()
-    """
-    if not player_id:
-        return []
-    request = ctx["request"]
-    mongo_client = request.app.state.mongo_client
-    col = await mongo_client.get_collection(DB_NAME, "matches")
-    cursor = col.find(
-        {"$or": [{"player_1_id": player_id}, {"player_2_id": player_id}]},
-        {"_id": 0},
-    ).sort("timestamp", -1).limit(limit)
-    return [doc async for doc in cursor]

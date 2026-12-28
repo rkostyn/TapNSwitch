@@ -78,4 +78,3 @@ templates = _AsyncJinja2Templates(
 templates.env.filters["datetimeformat"] = template_filters.datetimeformat
 templates.env.filters["retrieve_x_latest"] = template_filters.retrieve_x_latest
 templates.env.filters["find_related"] = template_filters.find_related
-templates.env.filters["find_player_matches"] = template_filters.find_player_matches

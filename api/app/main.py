@@ -35,7 +35,6 @@ from app.routes.errors import domain_error_handler
 from app.routes.event import router as event_router
 from app.routes.lane import router as lane_router
 from app.routes.match import router as match_router
-from app.routes.player import router as player_router
 from app.routes.round import router as round_router
 from app.routes.throw import router as throw_router
 from app.services.booking_accounts import pollable_accounts
@@ -192,7 +191,6 @@ app.include_router(throw_router)
 app.include_router(round_router)
 app.include_router(match_router)
 app.include_router(event_router)
-app.include_router(player_router)
 app.include_router(checkfront_router)
 app.include_router(booking_router)
 app.include_router(lane_router)

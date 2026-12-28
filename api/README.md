@@ -224,15 +224,6 @@ Login and register expect `credentials` as a base64-encoded `username:password` 
 | `GET` | `/tv/{lane_uuid}/stream` | No | A lane TV's state as server-sent events |
 | `GET` | `/event/{event_id}/board` | No | Tournament board: lanes, now / on deck, standings |
 
-### Players — `/player`
-
-| Method | Path | Auth | Description |
-|---|---|---|---|
-| `POST` | `/player` | Yes | Create a player |
-| `GET` | `/player` | No | List all players |
-| `GET` | `/player/{player_id}` | No | Get player by ID |
-| `DELETE` | `/player/{player_id}` | Yes | Delete player |
-
 ## Admin Panel
 
 A browser-based admin interface is available at `/admin/login`. Requires a user account with `is_admin: true`.
