@@ -147,7 +147,7 @@ _Avoid_: Withdrawn
 
 **Removed**:
 A Player taken out of the Event. Their results leave the standings.
-_Avoid_: Withdrawn, deleted
+_Avoid_: Withdrawn, deleted (of a Player)
 
 ### Lanes in play
 

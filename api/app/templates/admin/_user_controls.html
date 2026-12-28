@@ -128,7 +128,7 @@ function setFlags(flags) {
 }
 
 function signOutEverywhere() {
-    if (!confirm("Sign this User out of the app and the admin panel on every device?")) return;
+    if (!confirm("Sign this User out of the app and the admin panel on every Client?")) return;
     run(() => call("POST", "/signout"));
 }
 

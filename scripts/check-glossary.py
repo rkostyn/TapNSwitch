@@ -3,9 +3,10 @@
 
 Usage: scripts/check-glossary.py [base-ref]   (default: origin/main)
 
-Only added lines are checked (`git diff <base>...HEAD`), so older wording is
-left for its own rename. Only prose is read: Markdown, comments, docstrings,
-Vue template text and string literals with a space in them. Code names such
+Only lines added since the merge base are checked, uncommitted and untracked
+ones included, so older wording is left for its own rename. Only prose is read:
+Markdown, comments, docstrings, Vue and HTML template text and string literals
+with a space in them. Plurals count. Code names such
 as `account` or `ScoreBoard` pass. An _Avoid_ entry with a qualifier, such as
 "Round (alone)", needs judgement and is left to review. Add `glossary-ok` to a
 line that must keep the word.
@@ -42,17 +43,38 @@ def word_pattern(word: str) -> re.Pattern[str]:
     # Lower case or a leading capital, never mixed case, so code names pass
     forms = {word, word[:1].upper() + word[1:]}
     # A word in a path such as /account is a route, not prose
-    return re.compile(r"(?<![\w/-])(" + "|".join(map(re.escape, sorted(forms))) + r")(?![\w/-])")
+    return re.compile(r"(?<![\w/-])(" + "|".join(map(re.escape, sorted(forms))) + r")(?:e?s)?(?![\w/-])")
 
 
 def spaced_strings(code: str) -> str:
     return " ".join(s for s in STRING.findall(code) if " " in s)
 
 
+def html_prose_lines(text: str) -> dict[int, str]:
+    """The text of an HTML (Jinja) template, and the prose in its scripts."""
+    def blank(match: re.Match[str]) -> str:
+        return re.sub(r"[^\n]", " ", match.group(0))  # keeps line numbers
+
+    prose: dict[int, str] = {}
+    for script in re.finditer(r"<script\b[^>]*>(.*?)</script>", text, re.S | re.I):
+        first = text.count("\n", 0, script.start(1))
+        for i, line in prose_lines("script.js", script.group(1).split("\n")).items():
+            prose[first + i] = line
+    text = re.sub(r"<(script|style)\b.*?</\1>", blank, text, flags=re.S | re.I)
+    text = re.sub(r"\{\{.*?\}\}|\{%.*?%\}", blank, text, flags=re.S)
+    text = re.sub(r"<!--|-->|\{#|#\}", "  ", text)
+    text = re.sub(r"<[^<>]*>", blank, text)
+    for i, line in enumerate(text.split("\n"), 1):
+        prose[i] = f"{prose.get(i, '')} {line}"
+    return prose
+
+
 def prose_lines(path: str, lines: list[str]) -> dict[int, str]:
     """The prose on each line of a file, by 1-based line number."""
     if path.endswith(".md"):
         return {i: line for i, line in enumerate(lines, 1)}
+    if path.endswith(".html"):
+        return html_prose_lines("\n".join(lines))
     if not path.endswith(CODE_SUFFIXES):
         return {}
     prose: dict[int, str] = {}
@@ -92,12 +114,22 @@ def prose_lines(path: str, lines: list[str]) -> dict[int, str]:
     return prose
 
 
+def git(*args: str) -> str:
+    return subprocess.run(["git", *args], cwd=ROOT, check=True, capture_output=True, text=True).stdout
+
+
+def read_lines(path: str) -> list[str]:
+    return (ROOT / path).read_text(errors="replace").splitlines()
+
+
 def added_lines(base: str) -> dict[str, list[int]]:
-    diff = subprocess.run(
-        ["git", "diff", "--unified=0", "--no-color", f"{base}...HEAD"],
-        cwd=ROOT, check=True, capture_output=True, text=True,
-    ).stdout
-    added: dict[str, list[int]] = {}
+    """Line numbers, in the working tree, added since HEAD left ``base``."""
+    diff = git("diff", "--unified=0", "--no-color", "--no-ext-diff", git("merge-base", base, "HEAD").strip())
+    added: dict[str, list[int]] = {
+        path: list(range(1, len(read_lines(path)) + 1))
+        for path in git("ls-files", "--others", "--exclude-standard").splitlines()
+        if (ROOT / path).is_file()
+    }
     path = None
     for line in diff.splitlines():
         if line.startswith("+++ "):
@@ -111,14 +143,13 @@ def added_lines(base: str) -> dict[str, list[int]]:
 def main() -> int:
     base = sys.argv[1] if len(sys.argv) > 1 else "origin/main"
     terms, avoid = read_glossary()
-    term_pattern = re.compile(r"(?<![\w-])(" + "|".join(map(re.escape, terms)) + r")(?![\w-])", re.I)
+    term_pattern = re.compile(r"(?<![\w-])(" + "|".join(map(re.escape, sorted(terms, key=len, reverse=True))) + r")(?:e?s)?(?![\w-])", re.I)
     checks = [(word_pattern(word), term) for word, term in avoid.items()]
     found = 0
     for path, numbers in added_lines(base).items():
         if path in SKIP_FILES:
             continue
-        lines = subprocess.run(["git", "show", f"HEAD:{path}"], cwd=ROOT, capture_output=True, text=True).stdout
-        lines = lines.splitlines()
+        lines = read_lines(path)
         prose = prose_lines(path, lines)
         for n in numbers:
             if n not in prose or "glossary-ok" in lines[n - 1]:
@@ -132,7 +163,7 @@ def main() -> int:
                 )), None)
                 if match:
                     found += 1
-                    print(f"{path}:{n}: \"{match.group(1)}\" is an _Avoid_ word; use {term} (GLOSSARY.md)")
+                    print(f"{path}:{n}: \"{match.group(0)}\" is an _Avoid_ word; use {term} (GLOSSARY.md)")
     if found:
         print(f"\n{found} glossary issue(s). Reword, or add `glossary-ok` to a line that must keep the word.")
     return 1 if found else 0
