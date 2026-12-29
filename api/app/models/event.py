@@ -3,6 +3,7 @@ from typing import Literal, Optional
 
 from pydantic import BaseModel, Field, model_validator
 
+from app.models.match import DEFAULT_ROUNDS_PER_MATCH, STORED_ROUNDS_PER_MATCH
 from app.models.ruleset import DEFAULT_RULESET, Ruleset
 
 EventType = Literal["standard", "tournament"]
@@ -19,7 +20,7 @@ class EventCreate(BaseModel):
     players: list[str] = Field(min_length=1)
     start_timestamp: Optional[datetime] = None
     swiss_matches_per_player: int = Field(default=2, ge=1, le=20)
-    swiss_rounds_per_match: int = Field(default=2, ge=1, le=10)
+    swiss_rounds_per_match: int = Field(default=DEFAULT_ROUNDS_PER_MATCH, ge=1, le=10)
     event_type: EventType = "standard"
     # How many of the top of the standings go on to the bracket; None: everyone
     bracket_size: Optional[int] = Field(default=None, ge=2, le=128)
@@ -133,7 +134,7 @@ class Event(BaseModel):
     timestamp: datetime
     pairing_style: PairingStyle = "round_robin"
     swiss_matches_per_player: int = 2
-    swiss_rounds_per_match: int = 2
+    swiss_rounds_per_match: int = STORED_ROUNDS_PER_MATCH
     swiss_generated_at: Optional[datetime] = None
     # Swiss: the round paired most recently (0 before the first, and for round robin)
     swiss_round: int = 0

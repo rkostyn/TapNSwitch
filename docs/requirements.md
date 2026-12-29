@@ -105,7 +105,7 @@ As a user I want Pool Play built automatically for the Event's Players:
     - Someone added to a Standard Event mid-Swiss plays from the current Swiss Round on, with no catch-up Matches.
     - The next Swiss Round is only paired when Staff press "Pair Swiss Round N". It takes the place of Generate Scores until the last Swiss Round; if the current Swiss Round still has unfinished matches, ask first.
   - Ability to control how many Swiss Rounds and how many matches for the Event
-  - Default should be 2 matches of 3 rounds per Player (for Swiss: 2 Swiss Rounds), for every new Event, including one made from a Booking. (3 rounds agreed December 2026; still 2 today.)
+  - Default should be 2 matches of 3 rounds per Player (for Swiss: 2 Swiss Rounds), for every new Event, including one made from a Booking. An Event stored without a number of Rounds keeps 2.
   - When a match is completed, move it to the bottom of the list, making it easier to know who is On Deck.
   - If a Player is Late, shuffle their matches to the bottom but before the completed matches.
     - Their matches go to the back of their own Lane Queue; they don't move to another Lane.

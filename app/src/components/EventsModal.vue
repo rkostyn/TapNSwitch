@@ -83,7 +83,7 @@
   const playAllRounds = ref(true)
   // Rounds for the quarterfinals, semifinals and final (blank: as the rest of the bracket)
   const finalsRounds = ref<number | null>(null)
-  const roundsPerMatch = ref(2)
+  const roundsPerMatch = ref(3)
   const swissRounds = ref(2)
   // How every Match in the Event is scored; fixed once the Event is created
   const ruleset = ref<Ruleset>(DEFAULT_RULESET)
@@ -140,7 +140,7 @@
     outOfReach.value = false
     playAllRounds.value = true
     finalsRounds.value = null
-    roundsPerMatch.value = 2
+    roundsPerMatch.value = 3
     swissRounds.value = 2
     // Starts on the User's default; Staff can change it before creating
     void startOnDefault(ruleset)
@@ -172,7 +172,7 @@
         finalsRounds: eventType.value === 'tournament' && finalsRounds.value
           ? Math.min(Math.max(Math.round(finalsRounds.value), 1), 10)
           : null,
-        roundsPerMatch: Math.min(Math.max(Math.round(roundsPerMatch.value) || 2, 1), 10),
+        roundsPerMatch: Math.min(Math.max(Math.round(roundsPerMatch.value) || 3, 1), 10),
         swissRounds: eventType.value === 'tournament' ? Math.min(Math.max(Math.round(swissRounds.value) || 2, 1), 20) : undefined,
         ruleset: ruleset.value,
       })

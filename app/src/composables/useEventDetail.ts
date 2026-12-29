@@ -59,7 +59,7 @@ export function useEventDetail(eventId: () => string, hooks: EventDetailHooks) {
   const newPlayer = ref('')
   const pairingStyle = ref<PairingStyle>('round_robin')
   const configMatches = ref(2)
-  const configRounds = ref(2)
+  const configRounds = ref(3)
   // After Swiss matches exist, adding a player re-opens the generate controls so
   // the schedule can be rebuilt to include them.
   const needsRegen = ref(false)

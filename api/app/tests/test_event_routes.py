@@ -391,7 +391,7 @@ def test_mark_unknown_player_late(client, auth_token):
 def test_event_defaults_swiss_config(client, auth_token):
     event = _create_event(client, auth_token)
     assert event["swiss_matches_per_player"] == 2
-    assert event["swiss_rounds_per_match"] == 2
+    assert event["swiss_rounds_per_match"] == 3
 
 
 def test_update_swiss_config(client, auth_token):
@@ -436,7 +436,7 @@ def test_tournament_event_defaults_to_swiss(client, auth_token):
     counts = {}
     for m in matches:
         assert m["match_type"] == "swiss"
-        assert m["rounds_per_match"] == 2
+        assert m["rounds_per_match"] == 3
         assert m["swiss_round"] == 1
         counts[m["player_1_id"]] = counts.get(m["player_1_id"], 0) + 1
         counts[m["player_2_id"]] = counts.get(m["player_2_id"], 0) + 1

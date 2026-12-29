@@ -6,6 +6,11 @@ from pydantic import BaseModel, Field
 from app.models.ruleset import DEFAULT_RULESET, Ruleset
 from app.models.tie_breaker import TieBreakerAttempt
 
+# Rounds in a Match of a new Event, or a new Match on its own. An Event or a Match
+# stored without the field is older than this default and keeps the 2 it was made with.
+DEFAULT_ROUNDS_PER_MATCH = 3
+STORED_ROUNDS_PER_MATCH = 2
+
 
 class MatchCreate(BaseModel):
     event_id: Optional[str] = Field(default=None, max_length=64)
@@ -13,7 +18,7 @@ class MatchCreate(BaseModel):
     player_2_id: str = Field(min_length=1, max_length=64)
     sequence: int = Field(ge=1)
     match_type: str = Field(default="swiss", pattern="^(swiss|bracket)$")
-    rounds_per_match: int = Field(default=2, ge=1, le=10)
+    rounds_per_match: int = Field(default=DEFAULT_ROUNDS_PER_MATCH, ge=1, le=10)
     # A Casual Match keeps the Ruleset it was created with
     ruleset: Ruleset = DEFAULT_RULESET
 
@@ -29,7 +34,7 @@ class Match(BaseModel):
     player_2_id: Optional[str] = None
     sequence: int
     match_type: str = "swiss"
-    rounds_per_match: int = 2
+    rounds_per_match: int = STORED_ROUNDS_PER_MATCH
     bracket_round: Optional[int] = None
     bracket_slot: Optional[int] = None
     winner_id: Optional[str] = None
