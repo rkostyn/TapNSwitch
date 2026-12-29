@@ -946,6 +946,17 @@ def test_an_edit_that_keeps_an_advanced_bracket_winner_is_allowed(client, auth_t
     assert _get_match(client, auth_token, semi)["winner_id"] == semi["player_1_id"]
 
 
+def test_an_edit_that_would_level_an_advanced_bracket_match_is_refused(client, auth_token):
+    # Level, it would need a Tie Breaker, but it isn't Reopened: its winner is in the final
+    semi, _final, throws = _advanced_semi(client, auth_token)
+
+    response = client.put(f"/throw/{throws[(False, 1)]}", json={"points": 3}, headers=headers(auth_token))
+
+    assert response.status_code == 409
+    stored = _get_match(client, auth_token, semi)
+    assert (stored["is_finished"], stored["winner_id"]) == (True, semi["player_1_id"])
+
+
 def test_an_advanced_bracket_match_cannot_be_reopened(client, auth_token):
     semi, _final, _throws = _advanced_semi(client, auth_token)
 

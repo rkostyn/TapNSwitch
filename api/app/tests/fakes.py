@@ -221,6 +221,19 @@ def _pull_matches(element, condition) -> bool:
     return element == condition
 
 
+def _set_path(doc: dict, path: str, value) -> None:
+    """Set a (possibly dotted) field path. Unlike MongoDB, a path that isn't
+    there yet raises unless only its last part is missing."""
+    *parents, last = path.split(".")
+    target = _get_path(doc, ".".join(parents)) if parents else doc
+    if isinstance(target, list) and last.isdigit() and int(last) < len(target):
+        target[int(last)] = copy.deepcopy(value)
+    elif isinstance(target, dict):
+        target[last] = copy.deepcopy(value)
+    else:
+        raise UnsupportedQueryOperator(f"Fake Mongo's $set can't create the path {path!r}")
+
+
 def _apply_update(doc: dict, update: dict) -> dict:
     """Apply update operators to ``doc`` in place with MongoDB semantics:
     all-or-nothing, one operator per field, unknown operators raise."""
@@ -240,7 +253,7 @@ def _apply_update_ops(doc: dict, update: dict) -> dict:
     for op, fields in update.items():
         if op == "$set":
             for k, v in fields.items():
-                doc[k] = copy.deepcopy(v)
+                _set_path(doc, k, v)
         elif op == "$unset":
             for k in fields:
                 doc.pop(k, None)

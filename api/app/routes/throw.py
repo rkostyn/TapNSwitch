@@ -15,7 +15,7 @@ from app.routes.guards import held_throw_guard, lock_holder, throw_guard
 from app.services.access import owned_event, owned_match, owned_round
 from app.services.errors import ConflictError
 from app.services.match_guards import load_scorable_match
-from app.services.match_results import require_winner_kept, update_match_winner
+from app.services.match_results import require_winner_kept, settle_edited_match
 from app.services.throw_checks import TieBreakerPlace, check_throw
 
 logger = get_logger(__name__)
@@ -57,7 +57,7 @@ async def submit_throw(
         throw_id = success["throw_id"]
     logger.info("Throw submitted with ID: %s", throw_id)
     if match.is_finished:
-        await update_match_winner(mongo_client, match.match_id)
+        await settle_edited_match(mongo_client, match.match_id, holder)
     return {"throw_id": throw_id}
 
 
@@ -147,7 +147,7 @@ async def edit_throw(
     if not updated:
         raise HTTPException(status_code=404, detail="Throw not found")
     if match.is_finished:
-        await update_match_winner(mongo_client, match.match_id)
+        await settle_edited_match(mongo_client, match.match_id, holder)
     return updated
 
 
@@ -155,6 +155,7 @@ async def edit_throw(
 async def delete_throw(
     throw_id: str,
     current_user: str = Depends(get_current_user),
+    holder: str = Depends(lock_holder),
     mongo_client: MongoClient = Depends(get_mongo_client),
 ):
     r = ThrowRepository(mongo_client)
@@ -169,4 +170,4 @@ async def delete_throw(
         raise HTTPException(status_code=404, detail="Throw not found")
     # Keep the stored winner honest when scores change after the match ended
     if match and match.is_finished:
-        await update_match_winner(mongo_client, match.match_id)
+        await settle_edited_match(mongo_client, match.match_id, holder)

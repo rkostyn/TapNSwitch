@@ -1,5 +1,5 @@
 """Whether a Match is decided, so it can be finished: every Round it needs
-is over, and no Tie Breaker attempt is half-thrown. Mirrors isRoundOver and
+is over, and a Match that goes to a Tie Breaker has been settled by it. Mirrors isRoundOver and
 isGameOver in app/src/scoring/rules.ts.
 
 Rounds and Throws are read duck-typed (``round_id``/``sequence``, and
@@ -9,7 +9,7 @@ from typing import Any
 
 from app.models.match import Match
 from app.models.ruleset import RULESETS, Ruleset
-from app.services.tie_breaker import attempt_points
+from app.services.tie_breaker import attempt_points, tie_breaker_winner
 
 # Throws per Player per Round; mirrors THROWS in app/src/scoring/rules.ts
 THROWS_PER_ROUND = 5
@@ -80,6 +80,20 @@ def why_no_tie_breaker(
     return None
 
 
+def needs_tie_breaker(
+    match: Match,
+    rounds: Sequence[Any],
+    throws: Sequence[Any],
+    *,
+    out_of_reach: bool,
+    tiebreakers: bool,
+) -> bool:
+    """``match`` goes to a Tie Breaker (``why_no_tie_breaker``) that has no winner yet."""
+    if why_no_tie_breaker(match, rounds, throws, out_of_reach=out_of_reach, tiebreakers=tiebreakers):
+        return False
+    return tie_breaker_winner(match.tie_breaker, match.player_1_id, match.player_2_id) is None
+
+
 def why_undecided(
     match: Match,
     rounds: Sequence[Any],
@@ -87,10 +101,12 @@ def why_undecided(
     *,
     out_of_reach: bool,
     play_all_rounds: bool,
+    tiebreakers: bool,
 ) -> str | None:
     """Why ``match`` can't be finished yet, or None once it is decided. Its
     Rounds are needed in order until the last one, or with *Play all rounds*
-    off until one Player has won most of them."""
+    off until one Player has won most of them; then the Tie Breaker, if it goes
+    to one. The attempts of a Match no longer level don't count."""
     p1, p2 = match.player_1_id, match.player_2_id
     if not (p1 and p2):
         return None
@@ -102,7 +118,8 @@ def why_undecided(
             return f"Round {sequence} is not finished yet"
         if result:
             wins[result] += 1
-    for number, attempt in enumerate(match.tie_breaker, start=1):
-        if attempt_points(attempt, p1, p2) is None:
-            return f"Tie Breaker attempt {number} is half-thrown: both Players throw before the Match can finish"
-    return None
+    if not needs_tie_breaker(match, rounds, throws, out_of_reach=out_of_reach, tiebreakers=tiebreakers):
+        return None
+    if match.tie_breaker and attempt_points(match.tie_breaker[-1], p1, p2) is None:
+        return f"Tie Breaker attempt {len(match.tie_breaker)} is half-thrown: both Players throw before the Match can finish"
+    return "The Match is level on its Rounds: its Tie Breaker decides it before it can finish"

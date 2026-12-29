@@ -6,6 +6,7 @@ from app.db.mongo import DB_NAME, MongoClient
 from app.logger import get_logger
 from app.models.event import Event
 from app.models.match import Match, MatchCreate
+from app.models.throw import ThrowEdit
 from app.models.tie_breaker import TieBreakerPhase, TieBreakerThrow
 from app.repositories.documents import new_match_document
 
@@ -249,3 +250,24 @@ class MatchRepository:
         if result.modified_count:
             logger.info("Tie Breaker throw %s in attempt %d of match %s", throw.throw_id, index + 1, match_id)
         return bool(result.modified_count)
+
+    async def edit_tie_breaker_throw(self, match_id: str, index: int, position: int, throw_id: str, edit: ThrowEdit) -> bool:
+        """Replace the score of Throw ``throw_id``, stored at ``position`` in Tie
+        Breaker attempt ``index`` (both from 0), keeping its id, Player and
+        timestamp. False, with nothing written, when the Tie Breaker has moved on
+        since it was read: a later attempt exists, or the Match is finished."""
+        collection = await self._collection()
+        stored = f"tie_breaker.{index}.throws.{position}"
+        query = {
+            "match_id": match_id,
+            "is_finished": False,
+            f"{stored}.throw_id": throw_id,
+            f"tie_breaker.{index + 1}": {"$exists": False},
+        }
+        score = {
+            "points": edit.points, "clutch_called": bool(edit.clutch_called), "is_drop": bool(edit.is_drop),
+        }
+        result = await collection.update_one(query, {"$set": {f"{stored}.{field}": v for field, v in score.items()}})
+        if result.matched_count:
+            logger.info("Tie Breaker throw %s of match %s edited", throw_id, match_id)
+        return bool(result.matched_count)

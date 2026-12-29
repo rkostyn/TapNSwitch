@@ -11,7 +11,7 @@ from app.repositories.match_repository import MatchRepository
 from app.repositories.round_repository import RoundRepository
 from app.repositories.throw_repository import ThrowRepository
 from app.services.errors import ConflictError
-from app.services.match_decided import why_undecided
+from app.services.match_decided import needs_tie_breaker, why_undecided
 from app.services.tournament import compute_match_winner
 
 logger = get_logger(__name__)
@@ -69,7 +69,7 @@ async def require_winner_kept(mongo_client: MongoClient, match: Match, change: C
 
 async def require_decided(mongo_client: MongoClient, match: Match) -> None:
     """Refuse to finish ``match`` (409) until it is decided (``why_undecided``),
-    under its Event's Out of reach and Play all rounds settings."""
+    under its Event's Out of reach, Play all rounds and Tie breaker settings."""
     rounds = await RoundRepository(mongo_client).get_rounds_by_match(match.match_id)
     throws = await ThrowRepository(mongo_client).get_throws_by_criteria(ThrowsGet(match_id=match.match_id))
     event = await event_of(mongo_client, match)
@@ -77,9 +77,31 @@ async def require_decided(mongo_client: MongoClient, match: Match) -> None:
         match, rounds, throws,
         out_of_reach=event.out_of_reach if event else False,
         play_all_rounds=event.play_all_rounds if event else True,
+        tiebreakers=event.tiebreakers if event else True,
     )
     if reason:
         raise ConflictError(reason)
+
+
+async def settle_edited_match(mongo_client: MongoClient, match_id: str, holder: str) -> None:
+    """After a score of a finished Match changed: recompute its winner
+    (``update_match_winner``), or Reopen it for ``holder`` when the change
+    leaves it needing a Tie Breaker."""
+    match_repo = MatchRepository(mongo_client)
+    match = await match_repo.get_match(match_id)
+    if not match:
+        return
+    rounds = await RoundRepository(mongo_client).get_rounds_by_match(match_id)
+    throws = await ThrowRepository(mongo_client).get_throws_by_criteria(ThrowsGet(match_id=match_id))
+    event = await event_of(mongo_client, match)
+    level = needs_tie_breaker(
+        match, rounds, throws,
+        out_of_reach=event.out_of_reach if event else False,
+        tiebreakers=event.tiebreakers if event else True,
+    )
+    if level and await match_repo.reopen_match(match_id, holder):
+        return
+    await update_match_winner(mongo_client, match_id)
 
 
 async def update_match_winner(mongo_client: MongoClient, match_id: str) -> str | None:

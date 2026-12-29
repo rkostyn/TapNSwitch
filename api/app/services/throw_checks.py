@@ -14,6 +14,7 @@ from app.services.match_decided import THROWS_PER_ROUND, why_no_tie_breaker
 from app.services.match_guards import require_valid_throw
 from app.services.match_results import event_of
 from app.services.tie_breaker import attempt_points, next_phase
+from app.services.tournament import GHOST_PLAYER_ID
 
 
 @dataclass(frozen=True)
@@ -82,10 +83,13 @@ def check_tie_breaker_throw(match: Match, throw: ThrowSubmit, *, replacing: str 
     once the current attempt is thrown and level. Refused: a Player outside the
     Match (422); an old attempt, one past the next, or one after the Tie Breaker
     is decided (409); a second Throw by the same Player in an attempt (409);
-    a Clutch in a bull-phase attempt (422)."""
+    a Clutch in a bull-phase attempt (422); an edit (``replacing``) of the
+    Ghost's Throw (422)."""
     p1, p2 = match.player_1_id, match.player_2_id
     if throw.player_id not in (p1, p2):
         raise InvalidError("Only the Match's Players throw in its Tie Breaker")
+    if replacing and throw.player_id == GHOST_PLAYER_ID:
+        raise InvalidError("The Ghost scores 0 on every throw: only the Player's Throw can be edited")
     attempts = match.tie_breaker
     number = throw.tie_breaker_attempt
     current = len(attempts)

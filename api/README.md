@@ -190,7 +190,9 @@ Login expects `credentials` as a base64-encoded (UTF-8) `username:password` stri
 | `DELETE` | `/match/{match_id}` | Yes | Delete match |
 | `POST` | `/match/{match_id}/lock` | Yes | Lock match |
 | `POST` | `/match/{match_id}/unlock` | Yes | Unlock match |
-| `POST` | `/match/{match_id}/finish` | Yes | Mark match as finished |
+| `POST` | `/match/{match_id}/finish` | Yes | Mark match as finished; 409 until it is decided, by its Tie Breaker if it goes to one |
+| `POST` | `/match/{match_id}/reopen` | Yes | Reopen a finished match; 409 once a bracket winner has gone through |
+| `PUT` | `/match/{match_id}/tie-breaker/{throw_id}` | Yes | Replace a throw's score in the latest Tie Breaker attempt; 409 for an earlier attempt, 423 once the match is finished |
 
 ### Rounds — `/round`
 
@@ -210,7 +212,10 @@ Login expects `credentials` as a base64-encoded (UTF-8) `username:password` stri
 | `POST` | `/throw/submit` | Yes | Submit a throw |
 | `GET` | `/throw/{throw_id}` | No | Get throw by ID |
 | `GET` | `/throw/search` | No | Search throws by player/round/match/event |
+| `PUT` | `/throw/{throw_id}` | Yes | Replace a throw's score |
 | `DELETE` | `/throw/{throw_id}` | Yes | Delete throw |
+
+Submitting, replacing or deleting a throw in a finished match recomputes its winner, or reopens it when the change leaves it needing a Tie Breaker.
 
 ### Venue and lanes
 

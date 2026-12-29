@@ -2,7 +2,8 @@
 as a Round, and the API refuses a Throw out of turn or out of phase."""
 import pytest
 
-from app.tests.helpers import generate, headers, play, throw_round
+from app.services.tournament import GHOST_PLAYER_ID as GHOST
+from app.tests.helpers import as_client, generate, headers, lock, open_match, play, throw_round
 
 
 @pytest.fixture
@@ -191,6 +192,17 @@ def test_a_landed_clutch_attempt_resets_the_miss_count(client, auth_token, level
     assert tie_breaker_throw(client, auth_token, level_match, 6, "ana", 7, clutch=True).status_code == 200
 
 
+def test_level_plain_throws_at_clutch_leave_the_miss_count(client, auth_token, level_match):
+    both_throw(client, auth_token, level_match, 1, 5)
+    both_throw(client, auth_token, level_match, 2, 0, clutch=True)
+    both_throw(client, auth_token, level_match, 3, 0)
+    both_throw(client, auth_token, level_match, 4, 5)
+    both_throw(client, auth_token, level_match, 5, 0, clutch=True)
+
+    # The third attempt with both on 0: back to bulls
+    assert tie_breaker_throw(client, auth_token, level_match, 6, "ana", 7, clutch=True).status_code == 422
+
+
 def test_only_the_matchs_players_throw_in_its_tie_breaker(client, auth_token, level_match):
     body = {"player_id": "someone-else", "match_id": level_match["match_id"], "tie_breaker_attempt": 1, "points": 5}
     assert client.post("/throw/submit", json=body, headers=headers(auth_token)).status_code == 422
@@ -320,3 +332,219 @@ def test_a_level_bracket_match_has_a_tie_breaker_with_the_setting_off(client, au
     throw_round(client, auth_token, match, 1, [5, 0, 0, 0, 0], [5, 0, 0, 0, 0])
 
     assert tie_breaker_throw(client, auth_token, match, 1, "ana", 5).status_code == 200
+
+
+# --- Finishing a level Match ----------------------------------------------------
+
+def finish(client, token, match):
+    return client.post(f"/match/{match['match_id']}/finish", headers=headers(token))
+
+
+def test_a_level_match_is_not_finished_before_its_tie_breaker(client, auth_token, level_match):
+    response = finish(client, auth_token, level_match)
+
+    assert response.status_code == 409
+    assert "Tie Breaker" in response.json()["detail"]
+    assert get_match(client, auth_token, level_match)["is_finished"] is False
+
+
+def test_a_level_match_is_not_finished_while_its_tie_breaker_is_level(client, auth_token, level_match):
+    both_throw(client, auth_token, level_match, 1, 3)
+    assert finish(client, auth_token, level_match).status_code == 409
+
+    tie_breaker_throw(client, auth_token, level_match, 2, "ana", 3)
+    tie_breaker_throw(client, auth_token, level_match, 2, "ben", 1)
+    assert finish(client, auth_token, level_match).json()["winner_id"] == level_match["ana"]
+
+
+def ghost_match_in_tie_breaker(client, token):
+    """Ana against the Ghost, level on 0s; Ana's first Tie Breaker Throw is still to come."""
+    event = client.post("/event", json={"event_name": "Ghost Night", "players": ["Ana"]}, headers=headers(token)).json()
+    [ana] = (p["player_id"] for p in event["roster"])
+    match = client.post("/match", json={"event_id": event["event_id"], "player_1_id": ana, "player_2_id": GHOST,
+                                        "sequence": 1, "rounds_per_match": 1}, headers=headers(token)).json()
+    throw_round(client, token, match, 1, [0] * 5, [0] * 5)
+    return {**match, "ana": ana, "ghost": GHOST}
+
+
+def test_a_level_ghost_match_is_not_finished_before_its_tie_breaker(client, auth_token):
+    match = ghost_match_in_tie_breaker(client, auth_token)
+    assert finish(client, auth_token, match).status_code == 409
+
+    tie_breaker_throw(client, auth_token, match, 1, "ana", 1)
+    tie_breaker_throw(client, auth_token, match, 1, "ghost", 0)
+    assert finish(client, auth_token, match).json()["winner_id"] == match["ana"]
+
+
+def test_a_level_match_finishes_as_a_tie_with_the_tie_breaker_setting_off(client, auth_token):
+    match = one_round_match(client, auth_token, tiebreakers=False)
+    throw_round(client, auth_token, match, 1, [5, 0, 0, 0, 0], [5, 0, 0, 0, 0])
+
+    response = finish(client, auth_token, match)
+
+    assert response.status_code == 200
+    assert response.json()["winner_id"] is None
+
+
+# --- Correcting a Tie Breaker Throw -----------------------------------------------
+
+def edit_tie_breaker_throw(client, token, match, throw_id, points, clutch=False, auth=None):
+    return client.put(f"/match/{match['match_id']}/tie-breaker/{throw_id}",
+                      json={"points": points, "clutch_called": clutch}, headers=auth or headers(token))
+
+
+def test_a_throw_in_the_latest_attempt_is_corrected_in_place(client, auth_token, level_match):
+    ana = tie_breaker_throw(client, auth_token, level_match, 1, "ana", 5).json()["throw_id"]
+    tie_breaker_throw(client, auth_token, level_match, 1, "ben", 3)
+    before = get_match(client, auth_token, level_match)["tie_breaker"]
+
+    response = edit_tie_breaker_throw(client, auth_token, level_match, ana, 1)
+
+    assert response.status_code == 200
+    before[0]["throws"][0]["points"] = 1
+    assert response.json()["tie_breaker"] == before
+    assert get_match(client, auth_token, level_match)["tie_breaker"] == before
+    # Ben's 3 now beats Ana's 1
+    assert finish(client, auth_token, level_match).json()["winner_id"] == level_match["ben"]
+
+
+def test_a_correction_that_levels_a_decided_attempt_opens_the_next(client, auth_token, level_match):
+    tie_breaker_throw(client, auth_token, level_match, 1, "ana", 5)
+    ben = tie_breaker_throw(client, auth_token, level_match, 1, "ben", 3).json()["throw_id"]
+
+    assert edit_tie_breaker_throw(client, auth_token, level_match, ben, 5).status_code == 200
+
+    # Both on the bull now: up to clutch
+    assert tie_breaker_throw(client, auth_token, level_match, 2, "ana", 7, clutch=True).status_code == 200
+
+
+def test_a_throw_in_an_earlier_attempt_is_not_corrected(client, auth_token, level_match):
+    ana = tie_breaker_throw(client, auth_token, level_match, 1, "ana", 3).json()["throw_id"]
+    tie_breaker_throw(client, auth_token, level_match, 1, "ben", 3)
+    tie_breaker_throw(client, auth_token, level_match, 2, "ben", 1)
+
+    assert edit_tie_breaker_throw(client, auth_token, level_match, ana, 5).status_code == 409
+    assert get_match(client, auth_token, level_match)["tie_breaker"][0]["throws"][0]["points"] == 3
+
+
+def test_a_correction_is_checked_like_a_new_throw(client, auth_token, level_match):
+    ana = tie_breaker_throw(client, auth_token, level_match, 1, "ana", 3).json()["throw_id"]
+
+    assert edit_tie_breaker_throw(client, auth_token, level_match, ana, 2).status_code == 422
+    # No Clutch in a bull-phase attempt
+    assert edit_tie_breaker_throw(client, auth_token, level_match, ana, 7, clutch=True).status_code == 422
+    assert edit_tie_breaker_throw(client, auth_token, level_match, "no-such-throw", 5).status_code == 404
+
+
+def test_a_tie_breaker_throw_is_not_corrected_once_the_match_is_finished(client, auth_token, level_match):
+    ana = tie_breaker_throw(client, auth_token, level_match, 1, "ana", 5).json()["throw_id"]
+    tie_breaker_throw(client, auth_token, level_match, 1, "ben", 3)
+    finish(client, auth_token, level_match)
+    open_match(client, auth_token, level_match["match_id"])
+
+    assert edit_tie_breaker_throw(client, auth_token, level_match, ana, 1).status_code == 423
+
+    client.post(f"/match/{level_match['match_id']}/reopen", headers=headers(auth_token))
+    assert edit_tie_breaker_throw(client, auth_token, level_match, ana, 1).status_code == 200
+
+
+def test_a_correction_needs_the_lock(client, auth_token, level_match):
+    ana = tie_breaker_throw(client, auth_token, level_match, 1, "ana", 5).json()["throw_id"]
+    lock(client, auth_token, level_match["match_id"], "ipad-one")
+
+    refused = edit_tie_breaker_throw(client, auth_token, level_match, ana, 1, auth=as_client(auth_token, "ipad-two"))
+    assert refused.status_code == 423
+    assert refused.json()["detail"]["locked_by"] == "ipad-one"
+    allowed = edit_tie_breaker_throw(client, auth_token, level_match, ana, 1, auth=as_client(auth_token, "ipad-one"))
+    assert allowed.status_code == 200
+
+
+def test_the_ghosts_tie_breaker_throw_is_not_corrected(client, auth_token):
+    match = ghost_match_in_tie_breaker(client, auth_token)
+    ana = tie_breaker_throw(client, auth_token, match, 1, "ana", 1).json()["throw_id"]
+    ghost = tie_breaker_throw(client, auth_token, match, 1, "ghost", 0).json()["throw_id"]
+
+    assert edit_tie_breaker_throw(client, auth_token, match, ghost, 5).status_code == 422
+    assert edit_tie_breaker_throw(client, auth_token, match, ana, 0).status_code == 200
+
+
+# --- Rounds edited around the Tie Breaker --------------------------------------------
+
+def edit_round_throw(client, token, match, player, points):
+    """Change the first Throw ``player`` made in the Match's Rounds."""
+    throws = client.get("/throw/search", params={"match_id": match["match_id"]}, headers=headers(token)).json()
+    first = min((t for t in throws if t["player_id"] == match[player]), key=lambda t: t["timestamp"])
+    return client.put(f"/throw/{first['throw_id']}", json={"points": points}, headers=headers(token))
+
+
+def test_a_match_no_longer_level_is_decided_on_rounds_and_keeps_its_attempts(client, auth_token, level_match):
+    # Ben leads the Tie Breaker's half-thrown attempt when his Round is corrected
+    tie_breaker_throw(client, auth_token, level_match, 1, "ben", 5)
+    assert edit_round_throw(client, auth_token, level_match, "ben", 3).status_code == 200
+
+    refused = tie_breaker_throw(client, auth_token, level_match, 1, "ana", 1)
+    assert refused.status_code == 409
+    response = finish(client, auth_token, level_match)
+
+    assert response.status_code == 200
+    assert response.json()["winner_id"] == level_match["ana"]
+    assert [len(a["throws"]) for a in response.json()["tie_breaker"]] == [1]
+
+
+def test_a_tie_breaker_resumes_when_the_match_is_level_again(client, auth_token, level_match):
+    tie_breaker_throw(client, auth_token, level_match, 1, "ben", 5)
+    edit_round_throw(client, auth_token, level_match, "ben", 3)
+    edit_round_throw(client, auth_token, level_match, "ben", 5)
+
+    assert tie_breaker_throw(client, auth_token, level_match, 1, "ana", 1).status_code == 200
+    assert finish(client, auth_token, level_match).json()["winner_id"] == level_match["ben"]
+
+
+def finished_five_three(client, token, **kwargs):
+    """Ana took the one Round 5 to 3; finished, and open for editing."""
+    match = one_round_match(client, token, **kwargs)
+    throw_round(client, token, match, 1, [5, 0, 0, 0, 0], [3, 0, 0, 0, 0])
+    assert finish(client, token, match).status_code == 200
+    open_match(client, token, match["match_id"])
+    return match
+
+
+@pytest.mark.parametrize("match_type", ["swiss", "bracket"])
+def test_an_edit_that_leaves_a_finished_match_level_reopens_it(client, auth_token, match_type):
+    match = finished_five_three(client, auth_token, match_type=match_type)
+
+    assert edit_round_throw(client, auth_token, match, "ben", 5).status_code == 200
+
+    after = get_match(client, auth_token, match)
+    assert (after["is_finished"], after["winner_id"], after["is_locked"]) == (False, None, True)
+    assert tie_breaker_throw(client, auth_token, match, 1, "ana", 5).status_code == 200
+
+
+def test_a_deleted_throw_put_back_level_reopens_a_finished_match(client, auth_token):
+    match = finished_five_three(client, auth_token)
+    throws = client.get("/throw/search", params={"match_id": match["match_id"]}, headers=headers(auth_token)).json()
+    [ben] = [t for t in throws if t["points"] == 3]
+    assert client.delete(f"/throw/{ben['throw_id']}", headers=headers(auth_token)).status_code == 204
+    assert get_match(client, auth_token, match)["is_finished"] is True
+
+    assert throw_into_round(client, auth_token, match, ben["round_id"], "ben", 5).status_code == 200
+
+    assert get_match(client, auth_token, match)["is_finished"] is False
+
+
+def test_an_edit_that_keeps_a_finished_match_decided_leaves_it_finished(client, auth_token):
+    match = finished_five_three(client, auth_token)
+
+    assert edit_round_throw(client, auth_token, match, "ana", 1).status_code == 200
+
+    after = get_match(client, auth_token, match)
+    assert (after["is_finished"], after["winner_id"]) == (True, match["ben"])
+
+
+def test_a_level_edit_with_the_tie_breaker_setting_off_stays_a_finished_tie(client, auth_token):
+    match = finished_five_three(client, auth_token, tiebreakers=False)
+
+    assert edit_round_throw(client, auth_token, match, "ben", 5).status_code == 200
+
+    after = get_match(client, auth_token, match)
+    assert (after["is_finished"], after["winner_id"]) == (True, None)

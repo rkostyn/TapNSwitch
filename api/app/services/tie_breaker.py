@@ -2,7 +2,7 @@
 Mirrors resolveTiebreakAttempt in app/src/scoring/rules.ts.
 
 Attempts are read duck-typed (``phase``, and ``throws`` with ``player_id`` and
-``points``), so models and test stand-ins both work."""
+``points``, and ``clutch_called`` for the phase), so models and test stand-ins both work."""
 from collections.abc import Sequence
 from typing import Any
 
@@ -15,6 +15,10 @@ MISSED_CLUTCH_LIMIT = 3
 
 def _points(attempt: Any, player_id: str) -> int | None:
     return next((t.points for t in attempt.throws if t.player_id == player_id), None)
+
+
+def _both_called_clutch(attempt: Any) -> bool:
+    return all(t.clutch_called for t in attempt.throws)
 
 
 def attempt_points(attempt: Any, player_1_id: str, player_2_id: str) -> tuple[int, int] | None:
@@ -35,7 +39,8 @@ def tie_breaker_winner(attempts: Sequence[Any], player_1_id: str, player_2_id: s
 def next_phase(attempts: Sequence[Any], player_1_id: str, player_2_id: str, ruleset: Ruleset) -> TieBreakerPhase:
     """The phase of the attempt that follows ``attempts``: both Players hitting
     the bull go up to clutch; three clutch attempts in a row that both miss go
-    back to bulls."""
+    back to bulls. Only both hitting a called Clutch resets that count: level
+    plain Throws above 0 leave it as it is."""
     phase: TieBreakerPhase = "bull"
     missed = 0
     for attempt in attempts:
@@ -47,7 +52,8 @@ def next_phase(attempts: Sequence[Any], player_1_id: str, player_2_id: str, rule
             if value == RULESETS[ruleset].bull:
                 phase = "clutch"
         elif value > 0:
-            missed = 0
+            if _both_called_clutch(attempt):
+                missed = 0
         else:
             missed += 1
             if missed >= MISSED_CLUTCH_LIMIT:
