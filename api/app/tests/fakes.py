@@ -415,7 +415,7 @@ class FakeCollection:
                 return _UpdateResult(1, int(doc != before))
         if upsert:
             seed = {k: v for k, v in filter_query.items() if not k.startswith("$") and not _is_operator_expr(v)}
-            self._docs.append(_apply_update(copy.deepcopy(seed), update))
+            self._insert(_apply_update(copy.deepcopy(seed), update))
         return _UpdateResult(0, 0)
 
     async def delete_one(self, filter_query):

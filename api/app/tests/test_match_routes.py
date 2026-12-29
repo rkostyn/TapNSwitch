@@ -1,7 +1,7 @@
 import pytest
 
 from app.db.mongo import DB_NAME
-from app.tests.helpers import decide, headers, throw_round
+from app.tests.helpers import as_client, decide, headers, throw_round
 
 EVENT_PAYLOAD = {"event_name": "Test Event", "players": ["Alice", "Bob"]}
 MATCH_PAYLOAD = {
@@ -374,7 +374,7 @@ def test_reopen_match_not_found(client, auth_token):
 
 def test_lock_match_by_client_id(client, auth_token):
     match = make_match(client, auth_token)
-    auth = {**headers(auth_token), "X-Client-ID": "ipad-one"}
+    auth = as_client(auth_token, "ipad-one")
     response = client.post(f"/match/{match['match_id']}/lock", headers=auth)
     assert response.status_code == 200
     assert response.json()["locked_by"] == "ipad-one"
@@ -383,15 +383,15 @@ def test_lock_match_by_client_id(client, auth_token):
 def test_lock_conflict_between_devices_same_user(client, auth_token):
     # Two iPads sharing one coach login still conflict with each other
     match = make_match(client, auth_token)
-    client.post(f"/match/{match['match_id']}/lock", headers={**headers(auth_token), "X-Client-ID": "ipad-one"})
-    response = client.post(f"/match/{match['match_id']}/lock", headers={**headers(auth_token), "X-Client-ID": "ipad-two"})
+    client.post(f"/match/{match['match_id']}/lock", headers=as_client(auth_token, "ipad-one"))
+    response = client.post(f"/match/{match['match_id']}/lock", headers=as_client(auth_token, "ipad-two"))
     assert response.status_code == 423
     assert response.json()["detail"]["locked_by"] == "ipad-one"
 
 
 def test_relock_same_device_is_idempotent(client, auth_token):
     match = make_match(client, auth_token)
-    auth = {**headers(auth_token), "X-Client-ID": "ipad-one"}
+    auth = as_client(auth_token, "ipad-one")
     client.post(f"/match/{match['match_id']}/lock", headers=auth)
     response = client.post(f"/match/{match['match_id']}/lock", headers=auth)
     assert response.status_code == 200
@@ -400,10 +400,10 @@ def test_relock_same_device_is_idempotent(client, auth_token):
 
 def test_force_lock_takeover_by_other_device(client, auth_token):
     match = make_match(client, auth_token)
-    client.post(f"/match/{match['match_id']}/lock", headers={**headers(auth_token), "X-Client-ID": "ipad-one"})
+    client.post(f"/match/{match['match_id']}/lock", headers=as_client(auth_token, "ipad-one"))
     response = client.post(
         f"/match/{match['match_id']}/lock?force=true",
-        headers={**headers(auth_token), "X-Client-ID": "ipad-two"},
+        headers=as_client(auth_token, "ipad-two"),
     )
     assert response.status_code == 200
     assert response.json()["locked_by"] == "ipad-two"
@@ -411,10 +411,10 @@ def test_force_lock_takeover_by_other_device(client, auth_token):
 
 def test_unlock_requires_same_device(client, auth_token):
     match = make_match(client, auth_token)
-    client.post(f"/match/{match['match_id']}/lock", headers={**headers(auth_token), "X-Client-ID": "ipad-one"})
-    response = client.post(f"/match/{match['match_id']}/unlock", headers={**headers(auth_token), "X-Client-ID": "ipad-two"})
+    client.post(f"/match/{match['match_id']}/lock", headers=as_client(auth_token, "ipad-one"))
+    response = client.post(f"/match/{match['match_id']}/unlock", headers=as_client(auth_token, "ipad-two"))
     assert response.status_code == 403
-    response = client.post(f"/match/{match['match_id']}/unlock", headers={**headers(auth_token), "X-Client-ID": "ipad-one"})
+    response = client.post(f"/match/{match['match_id']}/unlock", headers=as_client(auth_token, "ipad-one"))
     assert response.status_code == 200
 
 
@@ -426,11 +426,11 @@ def test_throw_blocked_when_other_device_holds_lock(client, auth_token):
         json={"match_id": match_id, "player_1_id": "player_1", "player_2_id": "player_2", "sequence": 1},
         headers=headers(auth_token),
     ).json()["round_id"]
-    client.post(f"/match/{match_id}/lock", headers={**headers(auth_token), "X-Client-ID": "ipad-one"})
+    client.post(f"/match/{match_id}/lock", headers=as_client(auth_token, "ipad-one"))
     payload = {"player_id": "player_1", "round_id": round_id, "match_id": match_id, "points": 3}
-    blocked = client.post("/throw/submit", json=payload, headers={**headers(auth_token), "X-Client-ID": "ipad-two"})
+    blocked = client.post("/throw/submit", json=payload, headers=as_client(auth_token, "ipad-two"))
     assert blocked.status_code == 423
-    allowed = client.post("/throw/submit", json=payload, headers={**headers(auth_token), "X-Client-ID": "ipad-one"})
+    allowed = client.post("/throw/submit", json=payload, headers=as_client(auth_token, "ipad-one"))
     assert allowed.status_code == 200
 
 

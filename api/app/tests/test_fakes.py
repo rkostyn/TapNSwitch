@@ -165,6 +165,14 @@ async def test_inserts_return_the_distinct_id_of_each_stored_document():
     assert [(await coll.find_one({"_id": i}))["k"] for i in ids] == [1, 2, 3]
 
 
+async def test_an_upsert_stores_an_id():
+    coll = FakeCollection()
+    await coll.update_one({"k": 1}, {"$set": {"v": 1}}, upsert=True)
+    stored = await coll.find_one({"k": 1})
+    assert stored["_id"]
+    assert stored["v"] == 1
+
+
 async def test_an_insert_keeps_an_id_it_is_given():
     coll = FakeCollection()
     assert (await coll.insert_one({"_id": "mine"})).inserted_id == "mine"

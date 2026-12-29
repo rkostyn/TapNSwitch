@@ -316,7 +316,7 @@ def test_post_create_user_success_redirects(client, no_rate_limits):
     created = {"name": "created_user_1", "password": "secret123"}
     assert login(client, created).status_code == 200
     # Not an Admin, so the panel refuses them
-    assert post_admin_sign_in(client, created).status_code == 200
+    assert "admin_session" not in post_admin_sign_in(client, created).cookies
 
 
 def test_post_create_user_generated_password(client):
