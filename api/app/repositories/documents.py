@@ -68,6 +68,7 @@ def new_event_document(
         "swiss_round": 0,
         "swiss_standings": None,
         "standings_generated_at": None,
+        "players_locked_at": None,
         "bracket_rounds_per_match": 3,
         "bracket_size": bracket_size,
         "tiebreakers": tiebreakers,

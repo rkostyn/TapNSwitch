@@ -107,7 +107,7 @@ async def test_startup_survives_duplicate_checkfront_events_from_before_the_uniq
 ONE_YEAR_SECONDS = 365 * 24 * 60 * 60
 
 
-@pytest.mark.parametrize("collection_name", ["events", "matches", "rounds", "throws"])
+@pytest.mark.parametrize("collection_name", ["events", "matches", "rounds", "throws", "deleted_bookings"])
 async def test_scoring_data_expires_one_year_after_its_timestamp(real_mongo, collection_name):
     collection = await real_mongo.get_collection(DB_NAME, collection_name)
     info = await collection.index_information()

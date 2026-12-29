@@ -88,11 +88,13 @@ As a user I want to edit a Player from an "Edit" button, even mid-event:
   - Left Early keeps their scores in the standings; Removed takes them out of the standings
   - Either way opponents keep their scores, unthrown Pool Play matches become Ghost Matches, and Bracket opponents advance
   - A Pool Play Match already partly thrown stays as it is: Staff enter scores for the Player who left so it can be finished
-  - Adding the name of a Removed Player asks whether to bring them back with their scores or add a new Player. (Agreed December 2026, not built yet.)
-  - In a Tournament with Swiss Pool Play, the Players are locked from the first Throw of Swiss Round 1 until Staff press Generate Scores. (Agreed December 2026, not built yet.)
+  - Adding the name of a Removed Player asks whether to bring them back with their scores or add a new Player. If several Removed Players share the name, each is listed with their scores to pick from.
+  - In a Tournament with Swiss Pool Play, the Players are locked from the first Throw of Swiss Round 1 until Staff press Generate Scores.
     - While locked, nobody can be added (by hand or from a Booking), leave early, be removed or be brought back. Renaming and Late still work.
     - A Player who goes home stays in the pairings, and Staff enter their scores.
-    - After Generate Scores, Left Early and Removed work again, so a Player who has gone can be taken out before the Bracket is seeded. Adding stays closed.
+    - After Generate Scores, Left Early and Removed work again, so a Player who has gone can be taken out before the Bracket is seeded, or brought back. Adding someone new stays closed.
+    - Editing a score after Generate Scores doesn't lock the Players again. Pairing another Swiss Round does, until Generate Scores is pressed again.
+    - Deleting the first Throw doesn't unlock them, but generating Swiss Round 1 again while it has no Throws does.
     - Standard Events and Round Robin Tournaments are never locked.
 As a user I want Pool Play built automatically for the Event's Players:
   - Default Format is Round Robin (everyone plays everyone once)
@@ -105,14 +107,14 @@ As a user I want Pool Play built automatically for the Event's Players:
     - Someone added to a Standard Event mid-Swiss plays from the current Swiss Round on, with no catch-up Matches.
     - The next Swiss Round is only paired when Staff press "Pair Swiss Round N". It takes the place of Generate Scores until the last Swiss Round; if the current Swiss Round still has unfinished matches, ask first.
   - Ability to control how many Swiss Rounds and how many matches for the Event
-  - Default should be 2 matches of 3 rounds per Player (for Swiss: 2 Swiss Rounds), for every new Event, including one made from a Booking. (3 rounds agreed December 2026; still 2 today.)
+  - Default should be 2 matches of 3 rounds per Player (for Swiss: 2 Swiss Rounds), for every new Event, including one made from a Booking. An Event stored without a number of Rounds keeps 2.
   - When a match is completed, move it to the bottom of the list, making it easier to know who is On Deck.
   - If a Player is Late, shuffle their matches to the bottom but before the completed matches.
     - Their matches go to the back of their own Lane Queue; they don't move to another Lane.
   - Ability to go back to previously played matches and rounds within those matches to adjust scoring
   - Users have a manual button to generate final Pool Play scores to allow Staff to go back and edit, if needed
     - Standings are always worked out live from the Matches and Throws. Generate Scores marks Pool Play as done; the standings on Event Detail and on the Board, and the Bracket's seeds, follow any score edited after it.
-    - Generating the scores or the Bracket while Pool Play Matches are unfinished, in either Format, asks first and says how many are left. (Agreed December 2026, not built yet.)
+    - Generating the scores or the Bracket while Pool Play Matches are unfinished, in either Format, asks first and says how many are left.
   - Following the end of Pool Play, a screen should show all Players with their scores, ranked in the Event's Ruleset order (Round Robin and Swiss alike). Tie Breaker attempts count toward none of these. The standings screen and the Board show the columns of that order.
     - IATF:
       - First, match wins (2-0 above 1-1; a level match counts half; a Ghost Match counts like any other match)
@@ -125,7 +127,7 @@ As a user I want Pool Play built automatically for the Event's Players:
       - Then the number of rounds won
       - Then Opponents' Rounds Won (the rounds won by the Player's Pool Play opponents, added up), more is better
       - Lastly, rounds lost, fewer is better (a level round is neither won nor lost)
-    - For Strength of Schedule and Opponents' Rounds Won, an opponent counts once for each finished Match against them, so a rematch counts twice and a Match not finished doesn't count. A Removed opponent still counts with what they had earned. (Agreed December 2026, not built yet.)
+    - For Strength of Schedule and Opponents' Rounds Won, an opponent counts once for each finished Match against them, so a rematch counts twice and a Match not finished doesn't count. A Removed opponent still counts with what they had earned.
     - Then by name, so the order is always stable
   - The Bracket is seeded in the same order.
   - A manual button to generate the single elimination Bracket
@@ -155,9 +157,10 @@ When a Client picks its next match, favor the matches on its Lane (the Lane it l
   - Matches on other Lanes of the event stay one tap away under "More matches".
 As a user, I have a button to close an event. 
 As a user, by default I don't see closed events.
-As a user, I can delete an Event of mine, open or closed, from Event Detail. (Agreed December 2026, not built yet.)
+As a user, I can delete an Event of mine, open or closed, from Event Detail.
   - It asks twice. The first prompt says how many Matches with scores will be lost for good, and warns if a Match is open on another Client; the second is a final confirm.
-  - Deleting an Event made from a Booking is remembered: Sync and webhooks don't create it again, and the prompt says so.
+  - Deleting an Event made from a Booking is remembered: Sync and webhooks don't create it again, and the prompt says so. Every Booking merged into the Event is remembered, for a year; another Booking for the same session still comes in. The admin panel's delete does the same.
+  - A Client with one of its Matches open says the Match was deleted, and stops trying to save its scores.
 
 Baltimore Floor (keep this simple):
   - 6 Arenas, named by color: red, green, blue, yellow, white, black

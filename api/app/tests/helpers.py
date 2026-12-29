@@ -170,7 +170,8 @@ def new_match(client, token):
     auth = as_client(token, "ipad-one")
     event_id = client.post("/event", json={"event_name": "Lock Event", "players": ["Alice", "Bob"]},
                            headers=auth).json()["event_id"]
-    body = {"event_id": event_id, "player_1_id": "player_1", "player_2_id": "player_2", "sequence": 1}
+    body = {"event_id": event_id, "player_1_id": "player_1", "player_2_id": "player_2", "sequence": 1,
+            "rounds_per_match": 2}
     return client.post("/match", json=body, headers=auth).json()["match_id"]
 
 

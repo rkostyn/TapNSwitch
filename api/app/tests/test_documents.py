@@ -20,7 +20,7 @@ _EVENT_KEYS = {
     "event_id", "event_type", "event_name", "players", "late_players", "created_by", "source",
     "suggested_arena_count", "suggested_arena_ids", "arena_ids", "start_timestamp",
     "timestamp", "pairing_style", "swiss_matches_per_player", "swiss_rounds_per_match", "swiss_round",
-    "swiss_generated_at", "swiss_standings", "standings_generated_at",
+    "swiss_generated_at", "swiss_standings", "standings_generated_at", "players_locked_at",
     "bracket_rounds_per_match", "bracket_generated_at", "is_locked", "locked_by",
     "locked_at", "is_finished", "finished_at",
 }

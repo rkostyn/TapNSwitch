@@ -7,7 +7,7 @@
   import { displayPlayer, listedPlayers } from '../roster'
   import { boardUrl } from '../displayRoute'
   import { rememberedLane } from '../deviceLane'
-  import { bookingSourceLabel, type ApiEvent, type RosterPlayer } from '../api'
+  import { bookingSourceLabel, type ApiEvent, type RemovedPlayer, type RosterPlayer } from '../api'
   import type { SelectMatchPayload } from '../match'
   import { laneLabel } from '../venue'
   import { rulesetTag } from '../scoring/rules'
@@ -21,6 +21,7 @@
     back: []
     selectMatch: [payload: SelectMatchPayload]
     rosterChanged: [event: ApiEvent]
+    deleted: [eventId: string]
   }>()
 
   const clientId = getOrCreateClientId()
@@ -35,6 +36,9 @@
 
   // Close-event confirmation
   const closing = ref(false)
+
+  // Delete-event confirmation: what will be lost, then a final confirm
+  const deleteStep = ref<'losses' | 'final'>('losses')
 
   const {
     event,
@@ -65,7 +69,8 @@
     renameEventPlayer,
     leaveEarly,
     removeFromEvent,
-    returnPlayer,
+    bringBack,
+    removedChoice,
     toggleLate,
     saveConfigAndGenerate,
     regenerateMatches,
@@ -81,6 +86,9 @@
     confirmTakeover,
     changeEventType,
     closeEvent,
+    deleting,
+    askDelete,
+    confirmDelete,
   } = useEventDetail(() => props.eventId, {
     onLoaded(loaded) {
       if (loaded.bracket_generated_at) activeTab.value = 'bracket'
@@ -89,9 +97,16 @@
     onMatchSelected: payload => emit('selectMatch', payload),
     onRosterChanged: updated => emit('rosterChanged', updated),
     onClosed: () => emit('back'),
+    onDeleted: () => emit('deleted', props.eventId),
   })
 
   const roster = computed(() => event.value?.roster ?? [])
+  // Swiss Tournament, from its first Throw until Generate Scores
+  const playersLocked = computed(() => !!event.value?.players_locked)
+
+  // Tells Removed Players of the same name apart
+  const removedScores = (p: RemovedPlayer) =>
+    `${p.matches_played} match${p.matches_played === 1 ? '' : 'es'} played, ${p.match_wins} won, ${p.points} points`
 
   // The bracket cut: how many of the top of the standings go through
   const bracketCut = computed(() => event.value?.bracket_size ?? null)
@@ -175,6 +190,21 @@
 
   onMounted(load)
 
+  // The Bookings the event came from, for the delete prompt; '' for one made by hand
+  const bookingNote = computed(() => {
+    const source = bookingSourceLabel(event.value?.source, event.value?.booking_system)
+    if (!source) return ''
+    const count = event.value?.checkfront_booking_ids?.length ?? 1
+    return count > 1
+      ? `Its ${count} bookings from ${source} won't be imported again.`
+      : `Its booking from ${source} won't be imported again.`
+  })
+
+  async function startDelete() {
+    deleteStep.value = 'losses'
+    await askDelete()
+  }
+
   async function confirmCloseEvent() {
     closing.value = false
     await closeEvent()
@@ -255,6 +285,13 @@
           <span v-if="event.checkfront_booking_code">({{ event.checkfront_booking_code }})</span>.
           Add names below for extra throwers or walk-ins.
         </p>
+        <p v-if="playersLocked" class="lane-note">
+          Players are locked from the first throw of Swiss round 1 until you press Generate Scores: nobody can be
+          added, leave early, be removed or return. If someone goes home, enter their scores for them.
+        </p>
+        <p v-else-if="event.closed_to_new_players && !event.is_finished" class="lane-note">
+          Swiss round 1 has been played, so new players can't join. Type a removed player's name to bring them back.
+        </p>
         <ul class="player-list">
           <li v-for="player in players" :key="player.player_id" class="player-item">
             <div class="player-row">
@@ -295,7 +332,7 @@
                 </p>
                 <div class="player-actions">
                   <button class="outline-pill-btn player-btn" :disabled="busy" @click="departing = null">Cancel</button>
-                  <button class="outline-pill-btn player-btn danger-btn" :disabled="busy" @click="confirmDeparture(player)">
+                  <button class="outline-pill-btn player-btn danger-btn" :disabled="busy || playersLocked" @click="confirmDeparture(player)">
                     {{ departing === 'leave' ? 'Confirm Leave Early' : 'Confirm Remove' }}
                   </button>
                 </div>
@@ -305,10 +342,10 @@
                   <button class="outline-pill-btn player-btn" :disabled="busy" @click="toggleLate(player.player_id)">
                     {{ event.late_players.includes(player.player_id) ? 'Arrived' : 'Mark Late' }}
                   </button>
-                  <button class="outline-pill-btn player-btn" :disabled="busy" @click="departing = 'leave'">Leave Early</button>
+                  <button class="outline-pill-btn player-btn" :disabled="busy || playersLocked" @click="departing = 'leave'">Leave Early</button>
                 </template>
-                <button v-else class="outline-pill-btn player-btn" :disabled="busy" @click="returnPlayer(player.name)">Return</button>
-                <button class="outline-pill-btn player-btn danger-btn" :disabled="busy" @click="departing = 'remove'">Remove</button>
+                <button v-else class="outline-pill-btn player-btn" :disabled="busy || playersLocked" @click="bringBack(player.player_id)">Return</button>
+                <button class="outline-pill-btn player-btn danger-btn" :disabled="busy || playersLocked" @click="departing = 'remove'">Remove</button>
               </div>
             </div>
           </li>
@@ -317,11 +354,11 @@
           <input
             class="modal-input add-player-input"
             v-model="newPlayer"
-            placeholder="New player name"
-            :disabled="busy"
-            @keyup.enter="submitAddPlayer"
+            :placeholder="event.closed_to_new_players ? 'Removed player name' : 'New player name'"
+            :disabled="busy || playersLocked"
+            @keyup.enter="submitAddPlayer()"
           />
-          <button class="modal-submit" :disabled="busy || !newPlayer.trim()" @click="submitAddPlayer">Add</button>
+          <button class="modal-submit" :disabled="busy || playersLocked || !newPlayer.trim()" @click="submitAddPlayer()">Add</button>
         </div>
         </template>
       </section>
@@ -520,7 +557,47 @@
         :disabled="busy"
         @click="closing = true"
       >Close Event</button>
+
+      <!-- Set apart from Close Event, so neither is tapped for the other -->
+      <div class="delete-event">
+        <button class="outline-pill-btn danger-btn" :disabled="busy" @click="startDelete">Delete Event</button>
+      </div>
     </template>
+
+    <!-- Delete event: two popups, closed only by ✕ or Cancel -->
+    <Teleport to="body">
+      <div v-if="deleting" class="modal-overlay">
+        <div class="modal delete-modal" role="dialog" aria-modal="true" aria-labelledby="delete-event-title">
+          <button type="button" class="modal-close" aria-label="Close" @click="deleting = null">✕</button>
+          <template v-if="deleteStep === 'losses'">
+            <h2 id="delete-event-title" class="modal-title">Delete this event?</h2>
+            <p class="confirm-text">
+              <template v-if="deleting.scoredMatches">
+                <strong>{{ deleting.scoredMatches }} match{{ deleting.scoredMatches === 1 ? '' : 'es' }} with scores</strong>
+                in <strong>{{ event?.event_name }}</strong> will be lost for good.
+              </template>
+              <template v-else>No match in <strong>{{ event?.event_name }}</strong> has scores.</template>
+            </p>
+            <p v-if="deleting.openElsewhere" class="regen-note delete-warning">
+              {{ deleting.openElsewhere === 1 ? 'A match is' : `${deleting.openElsewhere} matches are` }} open on another Client. Its scores can't be saved once the event is deleted.
+            </p>
+            <p v-if="bookingNote" class="confirm-text">{{ bookingNote }} You can still create an event for it by hand.</p>
+            <div class="modal-actions">
+              <button class="modal-cancel" @click="deleting = null">Cancel</button>
+              <button class="modal-submit danger" @click="deleteStep = 'final'">Continue</button>
+            </div>
+          </template>
+          <template v-else>
+            <h2 id="delete-event-title" class="modal-title">Are you sure?</h2>
+            <p class="confirm-text"><strong>{{ event?.event_name }}</strong> will be deleted for good. This can't be undone.</p>
+            <div class="modal-actions">
+              <button class="modal-cancel" @click="deleting = null">Cancel</button>
+              <button class="modal-submit danger" @click="confirmDelete">Delete for Good</button>
+            </div>
+          </template>
+        </div>
+      </div>
+    </Teleport>
 
     <!-- Close event confirmation -->
     <div v-if="closing" class="confirm-box">
@@ -530,6 +607,28 @@
       <div class="modal-actions">
         <button class="modal-cancel" @click="closing = false">Cancel</button>
         <button class="modal-submit danger" @click="confirmCloseEvent">Close Event</button>
+      </div>
+    </div>
+
+    <!-- Adding the name of a Removed Player: bring them back, or someone new? -->
+    <div v-if="removedChoice" class="confirm-box removed-choice">
+      <p class="confirm-text">
+        <strong>{{ removedChoice.name }}</strong> was removed from this event. Bring them back with their scores<template v-if="removedChoice.can_add_new">, or add a new player</template>?
+      </p>
+      <ul class="player-list">
+        <li v-for="player in removedChoice.removed" :key="player.player_id" class="player-item">
+          <div class="player-row">
+            <span>
+              <span class="player-name">{{ player.name }}</span>
+              <span class="style-hint removed-scores">{{ removedScores(player) }}</span>
+            </span>
+            <button class="outline-pill-btn player-btn" :disabled="busy || playersLocked" @click="bringBack(player.player_id)">Bring Back</button>
+          </div>
+        </li>
+      </ul>
+      <div class="modal-actions">
+        <button class="modal-cancel" :disabled="busy" @click="removedChoice = null">Cancel</button>
+        <button v-if="removedChoice.can_add_new" class="modal-submit" :disabled="busy" @click="submitAddPlayer(true)">Add a New Player</button>
       </div>
     </div>
 
@@ -857,6 +956,8 @@
   padding: 12px 16px;
 }
 
+.removed-scores { display: block; }
+
 .confirm-text {
   margin: 0 0 8px;
   color: var(--color-text);
@@ -872,6 +973,16 @@
   font-size: 0.8rem;
   padding: 6px 14px;
 }
+
+.delete-event {
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--color-bg-secondary);
+}
+
+.delete-modal { max-width: 440px; }
+
+.delete-warning { margin-bottom: 8px; }
 
 .my-lane {
   margin: 0;

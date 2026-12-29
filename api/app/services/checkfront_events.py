@@ -4,13 +4,14 @@ from app.integrations.checkfront.models import CheckfrontBooking
 from app.logger import get_logger
 from app.models.event import Event, EventCreate
 from app.models.floor import Floor
+from app.repositories.deleted_booking_repository import DeletedBookingRepository
 from app.repositories.event_repository import EventRepository
 from app.repositories.throw_repository import ThrowRepository
 from app.repositories.user_repository import UserRepository
 from app.services import cascade
 from app.services.event_filters import is_placeholder_event_doc
 from app.services.floors import get_floor
-from app.services.roster_edits import merge_imported
+from app.services.roster_edits import PlayersLockedError, merge_imported, require_players_open
 from app.settings import CANCELLED_STATUSES, get_settings
 from app.venue import suggested_arena_count
 
@@ -42,9 +43,13 @@ async def _update_imported(
 ) -> Event | None:
     """Merge the booking's names into the roster, then store ``fields`` and
     lane hints sized for the result."""
-    merged = await repo.update_roster(
-        event.event_id, lambda roster, _late: merge_imported(roster, booking.player_names)
-    )
+    try:
+        merged = await repo.update_roster(
+            event.event_id, lambda roster, _late: merge_imported(roster, booking.player_names), require_players_open,
+        )
+    except PlayersLockedError:
+        logger.info("Checkfront booking %s: players of event %s are locked, none added", booking.code, event.event_id)
+        merged = await repo.get_event(event.event_id)
     if not merged:
         return None
     return await repo.update_event_fields(event.event_id, {**fields, **_lane_hints(booking, merged.players, floor)})
@@ -92,19 +97,28 @@ async def cancel_checkfront_booking(
     return await repo.update_event_fields(event.event_id, fields)
 
 
-async def _create_imported(repo: EventRepository, event_create: EventCreate, *, owner: str, **fields) -> Event | None:
+async def _create_imported(
+    repo: EventRepository, event_create: EventCreate, *, booking_id: str, owner: str, source: str, **fields
+) -> Event | None:
     """Create the Event of a Booking. None if ``owner`` was removed or disabled
     while the Booking was being read: deleting a User may have looked for their
-    Events before this one was stored, so it is taken out again here. An Event
-    that another import of the same Booking stored is left to that import."""
-    event, created = await repo.create_checkfront_event(event_create, owner=owner, **fields)
+    Events before this one was stored, so it is taken out again here. The same
+    goes for a Booking whose Event was deleted in the meantime. An Event that
+    another import of the same Booking stored is left to that import."""
+    event, created = await repo.create_checkfront_event(
+        event_create, booking_id=booking_id, owner=owner, source=source, **fields
+    )
     if not created:
         return event
+    if await DeletedBookingRepository(repo.mongo_client).is_remembered(owner, source, booking_id):
+        logger.info("Removing event %s: its Booking's Event was deleted during the import", event.event_id)
+        await cascade.delete_event(repo.mongo_client, event.event_id)
+        return None
     user = await UserRepository(repo.mongo_client).get_user_doc(owner)
     if user and not user.get("disabled"):
         return event
     logger.warning("Removing event %s: its User was removed or disabled during the import", event.event_id)
-    await cascade.delete_event(repo.mongo_client, event.event_id)
+    await cascade.delete_event(repo.mongo_client, event.event_id, remember_bookings=False)
     return None
 
 
@@ -143,6 +157,10 @@ async def sync_checkfront_booking(
     players = booking.player_names
     if not players:
         logger.info("Skipping Checkfront booking %s: no players", booking.code)
+        return None
+
+    if await DeletedBookingRepository(repo.mongo_client).is_remembered(owner, source, booking.booking_id):
+        logger.info("Skipping Checkfront booking %s: its event was deleted", booking.code)
         return None
 
     # No Staff pick for a Booking: a new Event starts on the owner's default Ruleset

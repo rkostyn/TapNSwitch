@@ -119,7 +119,7 @@ def test_unlock_match_not_found(client, auth_token):
 
 
 def test_finish_match(client, auth_token):
-    match = make_match(client, auth_token)
+    match = make_match(client, auth_token, rounds_per_match=2)
     throw_round(client, auth_token, match, 1, [5, 3, 3, 1, 0], [3, 3, 1, 1, 0])
     throw_round(client, auth_token, match, 2, [1, 1, 1, 1, 1], [0, 0, 0, 0, 0])
     response = client.post(f"/match/{match['match_id']}/finish", headers=headers(auth_token))
@@ -131,7 +131,7 @@ def test_finish_match(client, auth_token):
 
 
 def test_finish_match_already_finished(client, auth_token):
-    match = make_match(client, auth_token)
+    match = make_match(client, auth_token, rounds_per_match=2)
     throw_round(client, auth_token, match, 1, [5] * 5, [0] * 5)
     throw_round(client, auth_token, match, 2, [5] * 5, [0] * 5)
     client.post(f"/match/{match['match_id']}/finish", headers=headers(auth_token))
@@ -165,7 +165,7 @@ def test_finish_with_a_round_part_thrown_is_refused(client, auth_token):
 
 
 def test_finish_with_a_half_thrown_tie_breaker_attempt_is_refused(client, auth_token):
-    match = make_match(client, auth_token)
+    match = make_match(client, auth_token, rounds_per_match=2)
     throw_round(client, auth_token, match, 1, [5] * 5, [0] * 5)
     throw_round(client, auth_token, match, 2, [0] * 5, [5] * 5)
     tie_breaker_throw = {"player_id": "player_1", "tie_breaker_attempt": 1, "match_id": match["match_id"], "points": 5}
@@ -314,7 +314,7 @@ async def test_force_lock_takes_over(client, auth_token, mongo_client):
 def test_match_defaults(client, auth_token):
     match = make_match(client, auth_token)
     assert match["match_type"] == "swiss"
-    assert match["rounds_per_match"] == 2
+    assert match["rounds_per_match"] == 3
     assert match["winner_id"] is None
 
 

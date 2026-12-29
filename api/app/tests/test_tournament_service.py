@@ -5,7 +5,6 @@ from app.services.tournament import (
     build_bracket_matches,
     build_late_entry_pairings,
     build_round_robin_pairings,
-    build_swiss_pairings,
     compute_match_winner,
     compute_swiss_standings,
     late_entry_quota,
@@ -47,59 +46,8 @@ def test_late_entry_quota_round_robin_is_everyone_else():
 
 
 # ---------------------------------------------------------------------------
-# Swiss pairings
+# Ghost Matches
 # ---------------------------------------------------------------------------
-
-def test_swiss_default_two_matches_per_player():
-    players = ["A", "B", "C", "D"]
-    pairings = build_swiss_pairings(players, [], 2)
-    counts = {p: 0 for p in players}
-    for a, b in pairings:
-        counts[a] += 1
-        counts[b] += 1
-    assert all(c == 2 for c in counts.values())
-
-
-def test_swiss_two_players_rematch():
-    pairings = build_swiss_pairings(["A", "B"], [], 2)
-    assert len(pairings) == 2
-    assert {frozenset(p) for p in pairings} == {frozenset(("A", "B"))}
-
-
-def test_swiss_no_self_pairing():
-    pairings = build_swiss_pairings(["A", "B", "C", "D", "E"], [], 3)
-    assert all(a != b for a, b in pairings)
-
-
-def test_swiss_late_players_scheduled_last():
-    pairings = build_swiss_pairings(["A", "B", "C", "D"], ["D"], 2)
-    involves_late = [("D" in pair) for pair in pairings]
-    # Once a late pairing appears, every following pairing also involves the late player
-    first_late = involves_late.index(True)
-    assert all(involves_late[first_late:])
-
-
-def test_swiss_single_player_no_matches():
-    assert build_swiss_pairings(["A"], [], 2) == []
-
-
-def test_swiss_odd_imbalance_adds_ghost_match():
-    # 5 players x 1 match each is odd: the odd one out throws a ghost match
-    pairings = build_swiss_pairings(["A", "B", "C", "D", "E"], [], 1)
-    ghosts = [p for p in pairings if p[1] == GHOST_PLAYER_ID]
-    assert len(ghosts) == 1
-    counts = {p: 0 for p in ["A", "B", "C", "D", "E"]}
-    for a, b in pairings:
-        counts[a] += 1
-        if b != GHOST_PLAYER_ID:
-            counts[b] += 1
-    assert all(c == 1 for c in counts.values())
-
-
-def test_swiss_even_pool_has_no_ghost():
-    pairings = build_swiss_pairings(["A", "B", "C", "D"], [], 1)
-    assert all(b != GHOST_PLAYER_ID for _, b in pairings)
-
 
 def test_swiss_ghost_match_winner_is_real_player():
     # A ghost match's throws: the real player wins since the ghost scores 0
@@ -306,20 +254,6 @@ def test_match_winner_single_player_bye():
 # ---------------------------------------------------------------------------
 # Event-type defaults
 # ---------------------------------------------------------------------------
-
-def test_group_pairings_follow_explicit_style():
-    from app.services.tournament import build_group_pairings
-    assert len(build_group_pairings("round_robin", ["A", "B", "C", "D"], [], 2)) == 6
-    assert len(build_group_pairings("swiss", ["A", "B", "C", "D"], [], 2)) == 4
-
-
-def test_group_pairings_reject_unknown_style():
-    import pytest
-
-    from app.services.tournament import build_group_pairings
-    with pytest.raises(ValueError):
-        build_group_pairings(None, ["A", "B", "C", "D"], [], 2)
-
 
 def _event(**fields):
     from datetime import UTC, datetime

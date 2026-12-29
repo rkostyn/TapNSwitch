@@ -82,11 +82,14 @@ Swiss is paired a round at a time, and every thrower plays once per round. `swis
 
 - `POST /event/{id}/swiss/generate` pairs round 1 at random. Matches carry their `swiss_round`, and the event its current `swiss_round`.
 - `POST /event/{id}/swiss/next-round` pairs the next round from the results, once every match of the current round is finished (409 before then unless `?force=true`, which a coach confirms in the app; and 409 once all rounds are paired). Matches left open stay playable and count once finished. Throwers with the same match record meet (winners against winners, 2-0 against 2-0); an odd one out meets the closest record, and rematches are avoided unless nothing else works. With an odd number of throwers, the lowest record without a bye yet gets one: a solo match against the ghost, which counts as a win. Pairing is only ever done when a coach asks.
-- A thrower added after play starts joins the round in progress (paired with the other new throwers, or a bye) and is paired normally from the next round.
+- A Player added to a Standard Event after play starts joins the Swiss Round in progress (paired with the other new Players, or a Ghost Match) and is paired normally from the next one.
+- A Tournament's Players are locked from the first Throw of Swiss Round 1 until `POST /event/{id}/swiss/scores`: adding, leaving early, removing and returning answer 409, and a Booking update adds no names. The first Throw sets `players_locked_at` before it is stored, and a roster write only applies while that and `standings_generated_at` are as it read them, so a Player can't be added alongside the first Throw. The Event returns the result as `players_locked`, and as `closed_to_new_players` (nobody new, for the rest of the Event). Pairing more Matches clears the generated scores, which locks the Players again.
+
+`POST /event/{id}/swiss/scores` and `POST /event/{id}/bracket/generate` answer 409 while a Pool Play Match is unfinished (Swiss or Round Robin), with `detail.unfinished` saying how many, unless `?force=true`.
 
 The bracket takes the top `bracket_size` of the standings (set on `POST /event`, or `players` on `POST /event/{id}/bracket/generate`; omitted: everyone), seeded opposite: 1 v N, 2 v N-1, middle v middle, with byes to the top seeds when the field isn't a power of two.
 
-Group-stage standings (swiss and round robin) rank by match wins (a bye is a win, a level match half), then rounds won, then the best single round, then total axe points, then strength of bracket (the opponents' match wins added up). Each standing carries `match_wins` and `strength`.
+Group-stage standings (swiss and round robin) rank by match wins (a bye is a win, a level match half), then rounds won, then the best single round, then total axe points, then Strength of Schedule (the opponents' match wins added up, over finished Matches and counting Removed opponents). Each standing carries `match_wins` and `strength`.
 
 ## Event types
 
@@ -133,7 +136,7 @@ Event
 
 **Finishing:** Once an event or match is marked finished, no new child records can be created under it.
 
-**Deleting:** `DELETE /event/{id}` also deletes the event's matches, their rounds, and its throws; `DELETE /match/{id}` also deletes the match's rounds and throws. The admin delete for `events` and `matches` does the same. Deleting a User in the admin panel signs them out everywhere and removes all their Events, their Matches outside any Event, their Floor and their Lane TV links. Admins can't delete their own User (`409`). A token whose User is gone or disabled is refused.
+**Deleting:** `DELETE /event/{id}` also deletes the event's matches, their rounds, and its throws; `DELETE /match/{id}` also deletes the match's rounds and throws. The admin delete for `events` and `matches` does the same. Deleting an Event first remembers its Bookings in `deleted_bookings` (User, `source` and Booking id), and a Sync or webhook ignores those (the webhook answers 202), so they don't create it again. Deleting a User in the admin panel signs them out everywhere and removes all their Events, their Matches outside any Event, their Floor and their Lane TV links. Admins can't delete their own User (`409`). A token whose User is gone or disabled is refused.
 
 **Rosters:** each Player has a UUID (`roster[].player_id`) that matches, throws, `late_players` and standings refer to, so renaming moves no scores. `players` lists the names of active Players. Events stored before this use the name as the id. Roster edits are versioned conditional updates, so two Clients editing one roster cannot overwrite each other. Leaving early keeps a Player in the standings; removing does not. Either way their unthrown Pool Play Matches become Ghost Matches for the opponent, and bracket opponents advance. Arena assignment (`PUT /event/{id}/arenas`) runs under a short Redis lock so two Events cannot claim the same arena, and every deal of matches onto lanes runs under it too. Should the lock expire on a slow assignment, the write is still refused (409) if the Event moved or closed meanwhile, or if another open event has the arena: a unique index on open events' `owner` and `arena_ids` sees to that.
 
@@ -143,7 +146,7 @@ Stored documents carry no schema version. A change to what is stored is handled 
 
 - **Startup migrations** (`app/bootstrap/`, called from `lifespan` in `app/main.py`) rewrite older documents: `migrate_owners.py`, `migrate_tie_breakers.py`, `remove_twin_rounds.py`. They run on every start, so each must be safe to repeat: it finds the documents still in the old form, and does nothing when there are none. What it can't decide it leaves alone and logs.
 - **Defaults on reading.** A field added later has a default in its model, or where it is read (`ruleset_or_default`), so an older document loads without being rewritten. A field no longer used, such as `venue_id` and `is_premier` on Throws or `is_locked` on Rounds, is ignored on reading and not removed from the store.
-- **Expiry.** Events, Matches, Rounds and Throws are deleted a year after their `timestamp` by TTL indexes, so their older forms go away by themselves. Users, Floors and Lane TV links don't expire: code that reads those must cope with the oldest form until a migration rewrites it.
+- **Expiry.** Events, Matches, Rounds, Throws and the remembered Bookings of deleted Events are deleted a year after their `timestamp` by TTL indexes, so their older forms go away by themselves. Users, Floors and Lane TV links don't expire: code that reads those must cope with the oldest form until a migration rewrites it.
 
 Indexes are listed in `app/db/indexes.json` and created on every start (`app/db/indexes.py`). One that can't be built, because its definition changed or the data holds duplicates, is logged and skipped. An existing index is never changed or dropped; [deploy/README.md](../deploy/README.md#changing-an-index) has the steps to do that by hand.
 
@@ -169,14 +172,15 @@ Login expects `credentials` as a base64-encoded (UTF-8) `username:password` stri
 |---|---|---|---|
 | `POST` | `/event` | Yes | Create an event; optional `arena_ids` puts it on those colors at once (409, and nothing created, if one is taken); scoring options `tiebreakers` (on: a match level on rounds goes to big axe; off: the higher total wins, level totals tie, bracket matches still go to big axe), `out_of_reach` (off), `play_all_rounds` (on), `finals_rounds_per_match` (quarterfinals, semifinals and final) |
 | `GET` | `/event/{event_id}` | Yes | Get event by ID (owning account only) |
-| `DELETE` | `/event/{event_id}` | Yes | Delete event |
+| `DELETE` | `/event/{event_id}` | Yes | Delete an Event, open or closed, with everything in it; its Bookings are not imported again |
 | `POST` | `/event/{event_id}/lock` | Yes | Lock event |
 | `POST` | `/event/{event_id}/unlock` | Yes | Unlock event |
 | `POST` | `/event/{event_id}/finish` | Yes | Mark event as finished |
-| `POST` | `/event/{event_id}/player` | Yes | Add a thrower (or bring back one who left) |
+| `POST` | `/event/{event_id}/player` | Yes | Add a Player (or bring back one who left early). A Removed Player's name answers 409 with who was `removed` and their scores, unless `as_new` is true |
 | `PATCH` | `/event/{event_id}/player/{player_id}` | Yes | Rename a thrower |
 | `PUT` | `/event/{event_id}/player/{player_id}/late` | Yes | Mark late or arrived |
 | `POST` | `/event/{event_id}/player/{player_id}/leave` | Yes | Leave early |
+| `POST` | `/event/{event_id}/player/{player_id}/return` | Yes | Bring back a Player who left early or was Removed, with their scores |
 | `DELETE` | `/event/{event_id}/player/{player_id}` | Yes | Remove completely |
 | `PUT` | `/event/{event_id}/type` | Yes | Set the event type (`standard` or `tournament`); see [Event types](#event-types) |
 

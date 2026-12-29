@@ -65,6 +65,16 @@ def test_opponents_rounds_won_breaks_a_tie_on_wins_and_rounds_won():
     assert _order(list("abxy"), matches, throws, ruleset="iatf")[:2] == ["b", "a"]
 
 
+def test_opponents_rounds_won_counts_finished_matches_only():
+    # a is part way through a Match with y, who has won a Round
+    matches = [_match("m1", "a", "x", "a"), _match("m2", "y", "z", "y"),
+               SimpleNamespace(match_id="m3", player_1_id="a", player_2_id="y", winner_id=None, is_finished=False)]
+    throws = _rounds("m1", "a", "x", (5, 0)) + _rounds("m2", "y", "z", (5, 0))
+
+    rows = {s["player"]: s for s in _standings(list("axyz"), matches, throws, "urban")}
+    assert rows["a"]["opponents_rounds_won"] == 0
+
+
 def test_fewest_rounds_lost_breaks_a_tie_on_everything_before_it():
     # b and a: 1-0, 1 Round won, and each opponent won 1 Round. b drew a Round
     # (a level Round is neither won nor lost); a lost one. b goes first,

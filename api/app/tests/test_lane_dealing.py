@@ -84,7 +84,7 @@ async def test_the_next_swiss_round_and_the_bracket_leave_waiting_matches_on_the
     assert list(after.values())[3:] == ["red-2", "red-2", "red-1"]
 
     await event_stages.generate_swiss_standings(floor.mongo, event.event_id)
-    await event_stages.generate_bracket(floor.mongo, event.event_id, 1, 4, redis_client=floor.redis)
+    await event_stages.generate_bracket(floor.mongo, event.event_id, 1, 4, force=True, redis_client=floor.redis)
     with_bracket = await floor.dealt(event)
     assert {m: with_bracket[m] for m in after} == after
     assert list(with_bracket.values())[6:] == ["red-2", "red-1", "red-2"]
@@ -124,7 +124,7 @@ async def test_every_deal_runs_under_the_arena_lock(floor, monkeypatch):
     await floor.generate(event)
     await event_stages.pair_next_swiss_round(floor.mongo, event.event_id, True, redis_client=floor.redis)
     await event_stages.generate_swiss_standings(floor.mongo, event.event_id)
-    await event_stages.generate_bracket(floor.mongo, event.event_id, 1, redis_client=floor.redis)
+    await event_stages.generate_bracket(floor.mongo, event.event_id, 1, force=True, redis_client=floor.redis)
 
     assert held == [True] * 4
 

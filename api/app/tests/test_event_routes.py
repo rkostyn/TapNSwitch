@@ -391,7 +391,7 @@ def test_mark_unknown_player_late(client, auth_token):
 def test_event_defaults_swiss_config(client, auth_token):
     event = _create_event(client, auth_token)
     assert event["swiss_matches_per_player"] == 2
-    assert event["swiss_rounds_per_match"] == 2
+    assert event["swiss_rounds_per_match"] == 3
 
 
 def test_update_swiss_config(client, auth_token):
@@ -436,15 +436,17 @@ def test_tournament_event_defaults_to_swiss(client, auth_token):
     counts = {}
     for m in matches:
         assert m["match_type"] == "swiss"
-        assert m["rounds_per_match"] == 2
+        assert m["rounds_per_match"] == 3
         assert m["swiss_round"] == 1
         counts[m["player_1_id"]] = counts.get(m["player_1_id"], 0) + 1
         counts[m["player_2_id"]] = counts.get(m["player_2_id"], 0) + 1
     assert len(counts) == 4 and all(c == 1 for c in counts.values())
 
 
-def test_tournament_late_entrant_joins_the_round_in_progress(client, auth_token):
-    event_id = _tournament(client, auth_token)["event_id"]
+def test_late_entrant_to_a_standard_swiss_event_joins_the_round_in_progress(client, auth_token):
+    event_id = _create_event(client, auth_token)["event_id"]
+    config = {"swiss_matches_per_player": 2, "swiss_rounds_per_match": 2, "pairing_style": "swiss"}
+    client.put(f"/event/{event_id}/swiss-config", json=config, headers=headers(auth_token))
     matches = client.post(f"/event/{event_id}/swiss/generate", headers=headers(auth_token)).json()
     _submit_round_throws(client, auth_token, matches[0], 1, 5, 1)
     client.post(f"/event/{event_id}/player", json={"player_name": "Eve"}, headers=headers(auth_token))
@@ -843,8 +845,7 @@ def _event_through_swiss(client, auth_token, players):
     matches = client.post(f"/event/{event_id}/swiss/generate", headers=headers(auth_token)).json()
     # Deterministic scoring: alphabetical order wins
     for match in matches:
-        p1_wins = match["player_1_id"] < match["player_2_id"]
-        _submit_round_throws(client, auth_token, match, 1, 5 if p1_wins else 1, 1 if p1_wins else 5)
+        play(client, auth_token, match, min(match["player_1_id"], match["player_2_id"]), [(5, 1)])
     client.post(f"/event/{event_id}/swiss/scores", headers=headers(auth_token))
     return event_id
 
@@ -1086,7 +1087,7 @@ def test_bracket_matches_get_the_events_ruleset(client, auth_token):
     event_id = _create_event(client, auth_token, players=["Alice", "Bob", "Carol"], ruleset="urban")["event_id"]
     matches = client.post(f"/event/{event_id}/swiss/generate", headers=headers(auth_token)).json()
     for match in matches:
-        _submit_round_throws(client, auth_token, match, 1, 5, 1)
+        play(client, auth_token, match, match["player_1_id"], [(5, 1)])
     client.post(f"/event/{event_id}/swiss/scores", headers=headers(auth_token))
     bracket = client.post(f"/event/{event_id}/bracket/generate", json={}, headers=headers(auth_token)).json()
     # Three Players fill a four-seed Bracket: two slots in the first Bracket Round

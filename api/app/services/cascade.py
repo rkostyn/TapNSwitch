@@ -8,6 +8,7 @@ delete that fails part way can still find everything when it is run again.
 """
 from app.db.mongo import MongoClient
 from app.logger import get_logger
+from app.repositories.deleted_booking_repository import DeletedBookingRepository
 from app.repositories.event_repository import EventRepository
 from app.repositories.match_repository import MatchRepository
 from app.repositories.round_repository import RoundRepository
@@ -32,10 +33,14 @@ async def delete_match(mongo_client: MongoClient, match_id: str) -> bool:
     return True
 
 
-async def delete_event(mongo_client: MongoClient, event_id: str) -> bool:
+async def delete_event(mongo_client: MongoClient, event_id: str, remember_bookings: bool = True) -> bool:
     """Delete an event with its matches, their rounds, and all its throws.
-    False if the event is unknown."""
+    False if the event is unknown. Its Bookings are remembered first, so a Sync
+    or webhook at any point from here on doesn't create it again."""
     event_repo = EventRepository(mongo_client)
+    event = await event_repo.get_event(event_id)
+    if event and event.owner and remember_bookings:
+        await DeletedBookingRepository(mongo_client).remember(event.owner, event.source, event.booking_ids())
     if not await event_repo.start_delete(event_id):
         return False
     match_repo = MatchRepository(mongo_client)
@@ -50,8 +55,9 @@ async def delete_event(mongo_client: MongoClient, event_id: str) -> bool:
 
 async def delete_owned_by(mongo_client: MongoClient, user_id: str) -> None:
     """Delete all of a User's Events, and their Matches outside any Event, with
-    everything under them."""
+    everything under them. Nothing is left to remember their Bookings for."""
     for event_id in await EventRepository(mongo_client).get_event_ids_by_owner(user_id):
-        await delete_event(mongo_client, event_id)
+        await delete_event(mongo_client, event_id, remember_bookings=False)
     for match_id in await MatchRepository(mongo_client).get_match_ids_outside_events(user_id):
         await delete_match(mongo_client, match_id)
+    await DeletedBookingRepository(mongo_client).forget_all(user_id)

@@ -1,8 +1,9 @@
 from datetime import datetime
 from typing import Literal, Optional
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, computed_field, model_validator
 
+from app.models.match import DEFAULT_ROUNDS_PER_MATCH, STORED_ROUNDS_PER_MATCH
 from app.models.ruleset import DEFAULT_RULESET, Ruleset
 
 EventType = Literal["standard", "tournament"]
@@ -19,7 +20,7 @@ class EventCreate(BaseModel):
     players: list[str] = Field(min_length=1)
     start_timestamp: Optional[datetime] = None
     swiss_matches_per_player: int = Field(default=2, ge=1, le=20)
-    swiss_rounds_per_match: int = Field(default=2, ge=1, le=10)
+    swiss_rounds_per_match: int = Field(default=DEFAULT_ROUNDS_PER_MATCH, ge=1, le=10)
     event_type: EventType = "standard"
     # How many of the top of the standings go on to the bracket; None: everyone
     bracket_size: Optional[int] = Field(default=None, ge=2, le=128)
@@ -45,6 +46,8 @@ class EventTypeUpdate(BaseModel):
 
 class PlayerAdd(BaseModel):
     player_name: str = Field(min_length=1, max_length=128)
+    # The name is a Removed Player's, and Staff said this is someone else
+    as_new: bool = False
 
 
 class PlayerRename(BaseModel):
@@ -133,12 +136,14 @@ class Event(BaseModel):
     timestamp: datetime
     pairing_style: PairingStyle = "round_robin"
     swiss_matches_per_player: int = 2
-    swiss_rounds_per_match: int = 2
+    swiss_rounds_per_match: int = STORED_ROUNDS_PER_MATCH
     swiss_generated_at: Optional[datetime] = None
     # Swiss: the round paired most recently (0 before the first, and for round robin)
     swiss_round: int = 0
     swiss_standings: Optional[list[SwissStanding]] = None
     standings_generated_at: Optional[datetime] = None
+    # Swiss Tournament: when its first Pool Play Throw came in (see players_locked)
+    players_locked_at: Optional[datetime] = None
     bracket_rounds_per_match: int = 3
     # How many of the top of the standings make the bracket; None: everyone
     bracket_size: Optional[int] = None
@@ -174,6 +179,26 @@ class Event(BaseModel):
                     {"player_id": name, "name": name} for name in dict.fromkeys(data.get("players") or [])
                 ]
         return data
+
+    @computed_field
+    @property
+    def closed_to_new_players(self) -> bool:
+        """A Swiss Tournament takes nobody new once Swiss Round 1 has a Throw."""
+        return (
+            self.event_type == "tournament" and self.pairing_style == "swiss" and self.players_locked_at is not None
+        )
+
+    @computed_field
+    @property
+    def players_locked(self) -> bool:
+        """Nobody can be added, leave early, be removed or be brought back. Holds
+        while Pool Play's scores are not generated: editing a score after Generate
+        Scores leaves the Players unlocked, pairing more Matches locks them again."""
+        return self.closed_to_new_players and self.standings_generated_at is None
+
+    def booking_ids(self) -> list[str]:
+        """The Bookings the Event was made from: several when a session's were merged."""
+        return list(dict.fromkeys(b for b in (self.checkfront_booking_id, *self.checkfront_booking_ids) if b))
 
     def player_ids(self, *statuses: PlayerStatus) -> list[str]:
         """Ids of the players with one of ``statuses`` (default: active)."""

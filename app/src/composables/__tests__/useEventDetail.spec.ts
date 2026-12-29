@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ApiEvent, SwissStanding } from '../../api'
 
 const api = vi.hoisted(() => ({
@@ -6,12 +6,14 @@ const api = vi.hoisted(() => ({
   getMatchesByEvent: vi.fn(),
   getStandings: vi.fn(),
   generateSwissScores: vi.fn(),
+  generateBracket: vi.fn(),
 }))
 
 vi.mock('../../api', () => ({
   ...api,
   apiErrorMessage: (_e: unknown, fallback: string) => fallback,
   errorStatus: () => undefined,
+  unfinishedMatches: (e: unknown) => (e as { unfinished?: number }).unfinished ?? null,
 }))
 
 const { useEventDetail } = await import('../useEventDetail')
@@ -29,7 +31,7 @@ function event(stored: SwissStanding[] | null): ApiEvent {
 }
 
 function detail() {
-  return useEventDetail(() => 'e1', { onLoaded: () => {}, onMatchSelected: () => {}, onRosterChanged: () => {}, onClosed: () => {} })
+  return useEventDetail(() => 'e1', { onLoaded: () => {}, onMatchSelected: () => {}, onRosterChanged: () => {}, onClosed: () => {}, onDeleted: () => {} })
 }
 
 describe('useEventDetail standings', () => {
@@ -57,5 +59,58 @@ describe('useEventDetail standings', () => {
 
     expect(d.standings.value).toBeNull()
     expect(api.getStandings).not.toHaveBeenCalled()
+  })
+})
+
+describe('useEventDetail unfinished Pool Play', () => {
+  const confirm = vi.fn<(message?: string) => boolean>()
+  const steps = [
+    ['Generate Scores', api.generateSwissScores, (d: ReturnType<typeof detail>) => d.generateScores()],
+    ['the Bracket', api.generateBracket, (d: ReturnType<typeof detail>) => d.confirmBracket()],
+  ] as const
+
+  beforeEach(() => {
+    vi.resetAllMocks()
+    vi.stubGlobal('confirm', confirm)
+    api.getEvent.mockResolvedValue(event(null))
+    api.getMatchesByEvent.mockResolvedValue([])
+  })
+  afterEach(() => vi.unstubAllGlobals())
+
+  it.each(steps)('asks before %s, with how many are left, then goes ahead', async (_name, call, press) => {
+    call.mockRejectedValueOnce({ unfinished: 3 }).mockResolvedValueOnce([])
+    confirm.mockReturnValue(true)
+    const d = detail()
+    await d.load()
+
+    await press(d)
+
+    expect(confirm.mock.calls[0]![0]).toContain("3 Pool Play Matches aren't finished")
+    expect(call.mock.calls.map(args => args[args.length - 1])).toEqual([false, true])
+    expect(d.error.value).toBe('')
+  })
+
+  it.each(steps)('leaves %s alone when Staff say no', async (_name, call, press) => {
+    call.mockRejectedValueOnce({ unfinished: 1 })
+    confirm.mockReturnValue(false)
+    const d = detail()
+    await d.load()
+
+    await press(d)
+
+    expect(confirm.mock.calls[0]![0]).toContain("1 Pool Play Match isn't finished")
+    expect(call).toHaveBeenCalledOnce()
+    expect(d.error.value).toBe('')
+  })
+
+  it.each(steps)('does not ask before %s once Pool Play is finished', async (_name, call, press) => {
+    call.mockResolvedValueOnce([])
+    const d = detail()
+    await d.load()
+
+    await press(d)
+
+    expect(confirm).not.toHaveBeenCalled()
+    expect(call).toHaveBeenCalledOnce()
   })
 })

@@ -529,8 +529,9 @@ def test_tournament_bracket_is_dealt_onto_the_lanes(client):
     event_id = event["event_id"]
     client.put(f"/event/{event_id}/arenas", json={"arena_ids": ["yellow"]}, headers=headers)
     client.post(f"/event/{event_id}/swiss/generate", headers=headers)
-    client.post(f"/event/{event_id}/swiss/scores", headers=headers)
-    bracket = client.post(f"/event/{event_id}/bracket/generate", json={}, headers=headers).json()
+    go_ahead = {"params": {"force": True}, "headers": headers}  # with every Match unfinished
+    client.post(f"/event/{event_id}/swiss/scores", **go_ahead)
+    bracket = client.post(f"/event/{event_id}/bracket/generate", json={}, **go_ahead).json()
     playable = [m for m in bracket if not m["is_finished"]]
     assert playable and all(m["arena_id"] in {"yellow-1", "yellow-2"} for m in playable)
 

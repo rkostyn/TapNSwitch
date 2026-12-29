@@ -1,13 +1,14 @@
 // One event's data and actions for EventDetail: loading the event and its
 // matches, the roster (add/remove/late), group-stage config and generation,
 // swiss scores, the bracket, per-match rounds, opening a match (with lock
-// takeover), switching the event type, and closing the event. Every action shares one busy flag and one
+// takeover), switching the event type, and closing or deleting the event. Every action shares one busy flag and one
 // error message, shown in EventDetail's error banner.
 
 import { computed, ref } from 'vue'
 import {
   addPlayer,
   apiErrorMessage,
+  deleteEvent,
   errorStatus,
   finishEvent,
   generateBracket,
@@ -17,19 +18,25 @@ import {
   getEvent,
   getMatchesByEvent,
   getStandings,
+  getThrows,
   playerLeaves,
+  removedNameChoice,
   removePlayer,
   renamePlayer,
+  returnPlayer,
   setEventType,
   setPlayerLate,
+  unfinishedMatches,
   updateMatchRounds,
   updateSwissConfig,
   type ApiEvent,
   type ApiMatch,
   type EventType,
+  type RemovedNameChoice,
   type SwissStanding,
 } from '../api'
 import { isDelayedByLate, matchLabel, sortForMatchList } from '../eventMatches'
+import { getOrCreateClientId } from '../clientId'
 import { eventTypeOf, eventTypeRules, pairingStyleOf } from '../eventType'
 import { lockForScoring } from '../matchLock'
 import type { SelectMatchPayload } from '../match'
@@ -46,6 +53,8 @@ export interface EventDetailHooks {
   onRosterChanged: (event: ApiEvent) => void
   /** The event has been closed. */
   onClosed: () => void
+  /** The event has been deleted, here or on another Client. */
+  onDeleted: () => void
 }
 
 export function useEventDetail(eventId: () => string, hooks: EventDetailHooks) {
@@ -57,9 +66,11 @@ export function useEventDetail(eventId: () => string, hooks: EventDetailHooks) {
 
   // Roster and group-stage form
   const newPlayer = ref('')
+  // The name being added is a Removed Player's: bring them back, or add someone new?
+  const removedChoice = ref<RemovedNameChoice & { name: string } | null>(null)
   const pairingStyle = ref<PairingStyle>('round_robin')
   const configMatches = ref(2)
-  const configRounds = ref(2)
+  const configRounds = ref(3)
   // After Swiss matches exist, adding a player re-opens the generate controls so
   // the schedule can be rebuilt to include them.
   const needsRegen = ref(false)
@@ -71,6 +82,9 @@ export function useEventDetail(eventId: () => string, hooks: EventDetailHooks) {
   const bracketPlayers = ref<number | null>(null)
   // Quarterfinals, semifinals and final; null: as the rest
   const bracketFinalsRounds = ref<number | null>(null)
+
+  // What deleting the event would lose, while Staff are asked
+  const deleting = ref<{ scoredMatches: number; openElsewhere: number } | null>(null)
 
   // Takeover state: a match another device holds, awaiting override confirmation
   const takeover = ref<{ match: ApiMatch; lockedBy: string } | null>(null)
@@ -117,7 +131,7 @@ export function useEventDetail(eventId: () => string, hooks: EventDetailHooks) {
     } catch (e) {
       console.error(`Failed to load event ${eventId()}`, e)
       event.value = null
-      error.value = 'Failed to load event.'
+      error.value = errorStatus(e) === 404 ? 'This event no longer exists.' : 'Failed to load event.'
       loading.value = false
       return
     }
@@ -170,11 +184,33 @@ export function useEventDetail(eventId: () => string, hooks: EventDetailHooks) {
     hooks.onRosterChanged(updated)
   }
 
-  async function submitAddPlayer() {
+  // Change who is playing. Another Client's first Throw may have locked the
+  // Players since this one loaded the Event, so a refusal reloads it: the
+  // buttons then show the lock.
+  async function changePlayers(change: () => Promise<void>, fallback: string) {
+    await run(async () => {
+      try {
+        await change()
+      } catch (e) {
+        if (errorStatus(e) === 409) event.value = await getEvent(eventId()).catch(() => event.value)
+        throw e
+      }
+    }, fallback)
+  }
+
+  async function submitAddPlayer(asNew = false) {
     const name = newPlayer.value.trim()
     if (!name) return
-    await run(async () => {
-      rosterChanged(await addPlayer(eventId(), name))
+    await changePlayers(async () => {
+      try {
+        rosterChanged(await addPlayer(eventId(), name, asNew))
+      } catch (e) {
+        const choice = removedNameChoice(e)
+        if (!choice) throw e
+        removedChoice.value = { ...choice, name }
+        return
+      }
+      removedChoice.value = null
       newPlayer.value = ''
       offerRegen()
     }, 'Failed to add player.')
@@ -193,7 +229,7 @@ export function useEventDetail(eventId: () => string, hooks: EventDetailHooks) {
   // Leaving or removing also changes matches, so reload them (without the
   // full-screen loading state, which would collapse the player list)
   async function depart(action: typeof playerLeaves, playerId: string, fallback: string) {
-    await run(async () => {
+    await changePlayers(async () => {
       rosterChanged(await action(eventId(), playerId))
       matches.value = await getMatchesByEvent(eventId())
       await loadStandings()
@@ -204,10 +240,13 @@ export function useEventDetail(eventId: () => string, hooks: EventDetailHooks) {
   const leaveEarly = (playerId: string) => depart(playerLeaves, playerId, 'Failed to update player.')
   const removeFromEvent = (playerId: string) => depart(removePlayer, playerId, 'Failed to remove player.')
 
-  // Adding the name of someone who left brings them back under the same id
-  async function returnPlayer(name: string) {
-    await run(async () => {
-      rosterChanged(await addPlayer(eventId(), name))
+  // Bring back someone who left early or was removed, under the same id
+  async function bringBack(playerId: string) {
+    await changePlayers(async () => {
+      rosterChanged(await returnPlayer(eventId(), playerId))
+      if (removedChoice.value) newPlayer.value = ''
+      removedChoice.value = null
+      await loadStandings()
       offerRegen()
     }, 'Failed to bring the player back.')
   }
@@ -264,26 +303,35 @@ export function useEventDetail(eventId: () => string, hooks: EventDetailHooks) {
     }, 'Failed to pair the next round.')
   }
 
+  // Run a step that closes Pool Play. The API counts the Matches still
+  // unfinished, as another Client may have finished some since this one loaded
+  // them; Staff are asked before it goes ahead.
+  async function closePoolPlay(step: (force: boolean) => Promise<void>, question: string) {
+    try {
+      await step(false)
+    } catch (e) {
+      const left = unfinishedMatches(e)
+      if (left === null) throw e
+      if (!window.confirm(`${left} Pool Play ${left === 1 ? "Match isn't" : "Matches aren't"} finished. ${question}`)) return
+      await step(true)
+    }
+  }
+
   async function generateScores() {
-    const left = swissRound.value ? roundMatchesLeft.value : 0
-    if (left && !window.confirm(
-      `${left} match${left === 1 ? '' : 'es'} in the last round ${left === 1 ? "isn't" : "aren't"} finished. Generate the standings anyway?`,
-    )) return
-    await run(async () => {
-      const result = await generateSwissScores(eventId())
-      if (event.value) event.value = { ...event.value, swiss_standings: result }
-      standings.value = result
-    }, 'Failed to generate swiss scores.')
+    await run(() => closePoolPlay(async force => {
+      standings.value = await generateSwissScores(eventId(), force)
+      event.value = await getEvent(eventId())
+    }, 'Generate the standings anyway?'), 'Failed to generate swiss scores.')
   }
 
   async function confirmBracket() {
-    await run(async () => {
+    await run(() => closePoolPlay(async force => {
       const players = bracketPlayers.value ? Math.round(bracketPlayers.value) : null
       const finals = bracketFinalsRounds.value ? Math.round(bracketFinalsRounds.value) : null
-      await generateBracket(eventId(), bracketRounds.value, players, finals)
+      await generateBracket(eventId(), bracketRounds.value, players, finals, force)
       showBracketPrompt.value = false
       await load()
-    }, 'Failed to generate bracket.')
+    }, 'Generate the Bracket anyway?'), 'Failed to generate bracket.')
   }
 
   async function changeMatchRounds(match: ApiMatch, rounds: number) {
@@ -363,6 +411,31 @@ export function useEventDetail(eventId: () => string, hooks: EventDetailHooks) {
     }, 'Failed to close the event.')
   }
 
+  // First step of a delete: what it would lose, counted afresh as other Clients may be scoring
+  async function askDelete() {
+    await run(async () => {
+      const [current, throws] = await Promise.all([getMatchesByEvent(eventId()), getThrows({ eventId: eventId() })])
+      const clientId = getOrCreateClientId()
+      deleting.value = {
+        scoredMatches: new Set(throws.map(t => t.match_id)).size,
+        openElsewhere: current.filter(m => m.is_locked && m.locked_by !== clientId).length,
+      }
+    }, 'Could not check what deleting the event would lose.')
+  }
+
+  async function confirmDelete() {
+    deleting.value = null
+    await run(async () => {
+      try {
+        await deleteEvent(eventId())
+      } catch (e) {
+        // Already deleted, on another Client or by a try whose answer was lost
+        if (errorStatus(e) !== 404) throw e
+      }
+      hooks.onDeleted()
+    }, 'Failed to delete the event.')
+  }
+
   return {
     event,
     matches,
@@ -393,7 +466,8 @@ export function useEventDetail(eventId: () => string, hooks: EventDetailHooks) {
     renameEventPlayer,
     leaveEarly,
     removeFromEvent,
-    returnPlayer,
+    bringBack,
+    removedChoice,
     toggleLate,
     saveConfigAndGenerate,
     regenerateMatches,
@@ -408,6 +482,9 @@ export function useEventDetail(eventId: () => string, hooks: EventDetailHooks) {
     selectMatch,
     confirmTakeover,
     changeEventType,
+    deleting,
+    askDelete,
+    confirmDelete,
     closeEvent,
   }
 }

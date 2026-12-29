@@ -9,6 +9,7 @@
 import { computed, ref } from 'vue'
 import {
   apiErrorMessage,
+  errorStatus,
   finishMatch,
   getMatch,
   getRoundsByMatch,
@@ -29,6 +30,8 @@ export function useMatchSync(context: () => MatchContext | null) {
   const localError = ref('')
   // The Match could not be loaded: its board must not be scored
   const loadFailed = ref(false)
+  // The Match was deleted, on its own or with its Event: nothing left to retry
+  const gone = ref(false)
   const finishing = ref(false)
   const reopening = ref(false)
   // The Match is finished on the server: its scores can be edited, but it takes no new Round
@@ -53,6 +56,13 @@ export function useMatchSync(context: () => MatchContext | null) {
     localError.value = ''
     loadFailed.value = false
     finished.value = context()?.isFinished ?? false
+    gone.value = false
+  }
+
+  function markGone() {
+    gone.value = true
+    loadFailed.value = true
+    localError.value = 'This Match was deleted, or its Event was. Its scores can no longer be saved.'
   }
 
   function ensureRound(seq: number): Promise<void> {
@@ -70,6 +80,7 @@ export function useMatchSync(context: () => MatchContext | null) {
   function startRoundInBackground(seq: number, message: string) {
     ensureRound(seq).catch(e => {
       console.error(`Failed to start round ${seq} of match ${matchId.value}`, e)
+      if (errorStatus(e) === 404) return markGone()
       localError.value = message
     })
   }
@@ -158,6 +169,7 @@ export function useMatchSync(context: () => MatchContext | null) {
       liveRound = restore(shown.throws, shown.roundIdBySeq, tieBreaker)
     } catch (e) {
       console.error(`Failed to load match ${ctx.matchId} from the server`, e)
+      if (errorStatus(e) === 404) return markGone()
       loadFailed.value = true
       localError.value = 'Could not load this Match from the server.'
       return
@@ -181,7 +193,8 @@ export function useMatchSync(context: () => MatchContext | null) {
       return true
     } catch (e) {
       console.error(`Failed to finish match ${matchId.value}`, e)
-      localError.value = apiErrorMessage(e, 'Failed to finish the match.')
+      if (errorStatus(e) === 404) markGone()
+      else localError.value = apiErrorMessage(e, 'Failed to finish the match.')
       return false
     } finally {
       finishing.value = false
@@ -197,7 +210,8 @@ export function useMatchSync(context: () => MatchContext | null) {
       finished.value = false
     } catch (e) {
       console.error(`Failed to reopen match ${matchId.value}`, e)
-      localError.value = apiErrorMessage(e, 'Failed to reopen the match.')
+      if (errorStatus(e) === 404) markGone()
+      else localError.value = apiErrorMessage(e, 'Failed to reopen the match.')
     } finally {
       reopening.value = false
     }
@@ -217,6 +231,7 @@ export function useMatchSync(context: () => MatchContext | null) {
     syncError,
     refusals,
     loadFailed,
+    gone,
     unsavedCount,
     finishing,
     reopening,
