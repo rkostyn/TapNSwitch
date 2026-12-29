@@ -124,7 +124,7 @@ async def assign_event_arenas(
     wanted = floor.normalize(arena_ids)
     async with arena_assignment_lock(redis_client, event.owner):
         updated, moved = await _assign_unlocked(repo, event, wanted)
-        # The group's matches follow it onto its new lanes
+        # The Event's matches follow it onto its new lanes
         await deal_onto_lanes(repo.mongo_client, event.event_id, again=moved)
     return updated
 
@@ -161,5 +161,5 @@ async def _assign_unlocked(repo: EventRepository, event: Event, wanted: list[str
         await _check_arenas_free(repo, event, wanted)
         updated = None
     if not updated:
-        raise ConflictError("The event or its arenas changed on another device; try again")
+        raise ConflictError("The event or its arenas changed on another Client; try again")
     return updated, wanted != current.arena_ids

@@ -465,7 +465,7 @@ def test_tournament_board_shows_lanes_on_deck_and_live_standings(client):
 @pytest.fixture
 def two_lanes(client):
     """An Event on Blue with a Match open and published on each Lane:
-    (account, headers, event_id, {lane_id: match_id})."""
+    (user, headers, event_id, {lane_id: match_id})."""
     account = new_account("now")
     headers = account_headers(client, account)
     event_id = _event(client, headers, arena_ids=["blue"])["event_id"]
@@ -755,7 +755,7 @@ def test_changing_an_events_arenas_deals_its_waiting_matches_again(client):
     dealt = _lanes(client, headers, event_id)
     assert list(dealt.values()) == ["red-1", "red-2"] * 3
 
-    # A Match being thrown keeps its Lane and counts in that Lane's queue
+    # A Match being thrown keeps its Lane and counts in its Lane Queue
     thrown, *waiting = dealt
     client.post(f"/match/{thrown}/lock", headers=headers)
     client.put(f"/event/{event_id}/arenas", json={"arena_ids": ["red", "blue"]}, headers=headers)

@@ -64,7 +64,7 @@ def now_on_lane(
     matches: list[Match], lane_id: str, snapshot: dict | None, idle_minutes: int, now: float | None = None,
 ) -> Match | None:
     """The match being thrown: of those dealt onto this lane, the one its iPad
-    publishes, else one a device has open. None of them once it has gone
+    publishes, else one a Client has open. None of them once it has gone
     ``idle_minutes`` without a score, as on the lane's TV; for a match with
     nothing published, since it was opened."""
     now = time.time() if now is None else now
