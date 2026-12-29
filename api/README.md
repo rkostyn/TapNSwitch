@@ -42,7 +42,7 @@ All variables are read through one `Settings` class in `app/settings.py` (pydant
 | `INITIAL_ADMIN_PASSWORD` | — | If set and no admin exists, create one on startup |
 | `INITIAL_ADMIN_USERNAME` | `admin` | Username for that first admin |
 | `INITIAL_ADMIN_EMAIL` | `admin@local.dev` | Email for that first admin |
-| `SECRETS_KEY` | — | Fernet key that encrypts each User's stored booking system API key and secret, and its Checkfront webhook key. Needed before credentials can be saved in the admin panel. Make one with `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`; changing it makes them unreadable until re-entered |
+| `SECRETS_KEY` | — | Fernet key that encrypts each User's stored booking system API key and secret, and its Checkfront webhook key. Needed before credentials can be saved in the admin panel. Make one with `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`; changing it makes them unreadable: enter the API key and secret again and create a new webhook key (Settings and the admin panel say which) |
 | `APP_URL` | — | Public address of the scoring app, used for the Invite and lane TV links in the admin panel (e.g. `https://scores.example.com`). Unset: the panel shows paths only. Also the allowed origin in production when `CORS_ORIGINS` is empty |
 | `CHECKFRONT_API_CLIENT_IP` | `127.0.0.1` | Sent to Checkfront as `X-Forwarded-For` |
 | `CHECKFRONT_SYNC_INTERVAL_SECONDS` | `0` | Background pull interval; `0` disables it. Must be an integer |
@@ -210,7 +210,7 @@ Login expects `credentials` as a base64-encoded (UTF-8) `username:password` stri
 | `GET` | `/lanes` | Yes | The caller's lane board: arenas with the group on each, plus waiting groups |
 | `PUT` | `/event/{event_id}/arenas` | Yes | Put a group on one or more arenas |
 | `GET` | `/account` · `PUT` `/account` | Yes | The caller's settings: venue name, TV timeout (`tv_idle_minutes`, 0–1440) |
-| `GET` / `PUT` / `DELETE` | `/account/checkfront` | Yes | The caller's Checkfront settings (never the secret or webhook key), save them (a blank secret keeps the stored one; the webhook key is returned only when made), or remove them |
+| `GET` / `PUT` / `DELETE` | `/account/checkfront` | Yes | The caller's Checkfront settings (never the secret or webhook key), save them (a field left out, or a blank key or secret, keeps the stored one; the webhook key is returned only when made), or remove them |
 | `POST` | `/account/checkfront/test` | Yes | Try the stored credentials: `{"ok", "bookings_today"}`; 409 without credentials, 502 if Checkfront refuses |
 | `PUT` | `/account/password` | Yes | Change the caller's password (`current_password`, `new_password` ≥ 8): 403 if the current one is wrong; signs out every other device and returns a fresh token |
 | `GET` | `/floor` | Yes | The caller's arenas and lanes, each lane with its TV link UUID |

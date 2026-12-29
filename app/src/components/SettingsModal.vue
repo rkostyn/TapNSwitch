@@ -1,7 +1,7 @@
 <script setup lang="ts">
   // The signed-in User's settings: venue name, lane TV timeout, default
   // Ruleset, booking system, and its lanes (arenas and their lanes) with each lane's TV link.
-  import { onMounted, ref } from 'vue'
+  import { computed, onMounted, ref } from 'vue'
   import {
     addArena,
     addLane,
@@ -87,6 +87,14 @@
   }
 
   const kind = () => bookingKind(systemName.value)
+
+  // Stored credentials the server can't decrypt any more
+  const unreadable = computed(() => booking.value?.unreadable_credentials ?? [])
+  const unreadableApi = computed(() => [
+    ...(unreadable.value.includes('api_key') ? ['API key'] : []),
+    ...(unreadable.value.includes('api_secret') ? ['API secret'] : []),
+  ])
+  const webhookKeyUnreadable = computed(() => unreadable.value.includes('webhook_key'))
 
   function showBooking(settings: BookingSettings) {
     booking.value = settings
@@ -321,7 +329,8 @@
           <section class="section">
             <h3 class="section-title">Booking system</h3>
             <p class="hint">Bookings from this Venue's system become Events. Type the system this Venue uses, then its API details. Leave the name blank if the Venue doesn't use one.</p>
-            <p v-if="booking?.unreadable" class="hint warn">The stored API key or secret can't be read any more. Enter it again.</p>
+            <p v-if="unreadableApi.length" class="hint warn">The stored {{ unreadableApi.join(' and ') }} can't be read any more. Enter {{ unreadableApi.length > 1 ? 'them' : 'it' }} again.</p>
+            <p v-if="webhookKeyUnreadable" class="hint warn">The stored webhook key can't be read any more, so Checkfront's webhooks are refused. Tap New Webhook Key, then copy the new key into Checkfront.</p>
             <label class="modal-label" for="bk-system">Booking system</label>
             <input id="bk-system" class="modal-input" v-model="systemName" placeholder="Name of the booking system" maxlength="80" autocomplete="off" :disabled="busy" />
             <label class="modal-label" for="cf-url">API URL</label>
@@ -365,7 +374,7 @@
             <div class="cf-actions">
               <button class="cf-btn primary" :disabled="busy || !systemName.trim()" @click="saveBooking()">Save</button>
               <button class="cf-btn" :disabled="busy || !booking?.configured" @click="runBookingTest">Test Connection</button>
-              <button v-if="kind() === 'checkfront'" class="cf-btn" :disabled="busy || !booking?.has_webhook_key" @click="saveBooking(true)">New Webhook Key</button>
+              <button v-if="kind() === 'checkfront'" class="cf-btn" :disabled="busy || !(booking?.has_webhook_key || webhookKeyUnreadable)" @click="saveBooking(true)">New Webhook Key</button>
               <button class="cf-btn danger" :disabled="busy || !(booking?.configured || booking?.has_webhook_key || booking?.system_name)" @click="removeBooking">Remove</button>
             </div>
             <span v-if="cfResult" class="saved">{{ cfResult }}</span>

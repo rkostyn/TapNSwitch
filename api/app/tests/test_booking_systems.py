@@ -406,6 +406,130 @@ def test_an_api_key_the_server_can_no_longer_decrypt_is_reported(client, secrets
     assert shown["configured"] is False
 
 
+def test_a_webhook_key_the_server_can_no_longer_decrypt_is_reported(client, secrets_key, monkeypatch):
+    venue = new_account("unreadable-webhook")
+    headers = account_headers(client, venue)
+    save = _saver(client, venue, "/account/booking")
+
+    def shown():
+        pages = [client.get(path, headers=headers).json() for path in ("/account/booking", "/account/checkfront")]
+        return [(p["unreadable"], p["unreadable_credentials"], p["has_webhook_key"]) for p in pages]
+
+    def admin_page():
+        return client.get(f"/admin/users/{venue['user_id']}", cookies=admin_cookies()).text
+
+    save(system_name="Checkfront", api_url=SYSTEMS[0][1], api_key="key", api_secret="secret")
+    assert shown() == [(False, [], True)] * 2
+    assert "cannot be decrypted" not in admin_page()
+
+    monkeypatch.setenv("SECRETS_KEY", Fernet.generate_key().decode())
+    assert shown() == [(True, ["api_key", "api_secret", "webhook_key"], False)] * 2
+    assert "The stored API key and API secret cannot be decrypted" in admin_page()
+
+    # With the key and secret put right, only the webhook key is left to replace
+    save(system_name="Checkfront", api_key="key", api_secret="secret")
+    assert shown() == [(True, ["webhook_key"], False)] * 2
+    assert "The stored webhook key cannot be decrypted" in admin_page()
+    assert "The stored API" not in admin_page()
+
+    save(system_name="Checkfront", new_webhook_key=True)
+    assert shown() == [(False, [], True)] * 2
+    assert "cannot be decrypted" not in admin_page()
+
+
+# ---------------------------------------------------------------------------
+# A save changes only the fields it sends
+# ---------------------------------------------------------------------------
+
+def _saver(client, venue, route):
+    """Saves fields for ``venue`` through one of the routes that store credentials."""
+    if route.startswith("/admin"):
+        url, auth = route.format(user_id=venue["user_id"]), {"cookies": admin_cookies()}
+    else:
+        url, auth = route, {"headers": account_headers(client, venue)}
+
+    def save(**fields):
+        response = client.put(url, json=fields, **auth)
+        assert response.status_code == 200, response.text
+        return response.json()
+
+    return save
+
+
+BOOKING_ROUTES = ["/account/booking", "/admin/users/{user_id}/booking"]
+CHECKFRONT_ROUTES = ["/account/checkfront", "/admin/users/{user_id}/checkfront"]
+
+
+@pytest.mark.parametrize("route", CHECKFRONT_ROUTES + BOOKING_ROUTES)
+def test_a_checkfront_save_with_only_a_new_webhook_key_keeps_everything_else(
+    client, secrets_key, sent_credentials, route,
+):
+    venue = new_account(f"partial-{route}")
+    headers = account_headers(client, venue)
+    save = _saver(client, venue, route)
+    system = {"system_name": "Checkfront"} if route in BOOKING_ROUTES else {}
+    first = save(
+        **system, api_url="https://venue.checkfront.com/api/3.0", api_key="key", api_secret="secret",
+        player_field_keys="thrower_1, thrower_2",
+    )
+    second = save(**system, new_webhook_key=True)
+    assert second["webhook_key"] and second["webhook_key"] != first["webhook_key"]
+
+    shown = client.get("/account/booking", headers=headers).json()
+    assert shown["configured"] is True
+    assert shown["api_url"] == "https://venue.checkfront.com/api/3.0"
+    assert shown["player_field_keys"] == "thrower_1, thrower_2"
+    assert client.post("/account/booking/test", headers=headers).status_code == 200
+    assert sent_credentials == [("key", "secret")]
+
+
+@pytest.mark.parametrize("route", BOOKING_ROUTES)
+def test_a_save_without_the_url_keeps_it_for_another_booking_system(client, secrets_key, sent_credentials, route):
+    venue = new_account(f"partial-other-{route}")
+    headers = account_headers(client, venue)
+    save = _saver(client, venue, route)
+    save(system_name="MyBooker", api_url="https://api.mybooker.example/bookings",
+         api_key="key", api_secret="secret", player_field_keys="thrower")
+    save(system_name="MyBooker", api_key="new-key")
+
+    shown = client.get("/account/booking", headers=headers).json()
+    assert shown["api_url"] == "https://api.mybooker.example/bookings"
+    assert shown["player_field_keys"] == "thrower"
+    assert client.post("/account/booking/test", headers=headers).status_code == 200
+    assert sent_credentials == [("new-key", "secret")]
+
+
+def test_a_save_without_the_url_keeps_it_for_tripworks(client, secrets_key):
+    save = _saver(client, new_account("partial-tripworks"), "/account/booking")
+    save(system_name="TripWorks", api_url="https://venue.tripworks.com", api_secret="token")
+    kept = save(system_name="TripWorks", player_field_keys="thrower")
+    assert (kept["api_url"], kept["configured"]) == ("https://venue.tripworks.com", True)
+
+
+@pytest.mark.parametrize(("system", "url"), SYSTEMS)
+def test_blank_fields_clear_the_url_and_player_field_keys(client, secrets_key, system, url):
+    save = _saver(client, new_account(f"blank-{system}"), "/account/booking")
+    save(system_name=system, api_url=url, api_key="key", api_secret="secret", player_field_keys="thrower")
+
+    no_field_keys = save(system_name=system, api_key="", api_secret="", player_field_keys="")
+    assert (no_field_keys["player_field_keys"], no_field_keys["configured"]) == ("", True)
+
+    no_url = save(system_name=system, api_url="")
+    assert (no_url["api_url"], no_url["has_api_key"], no_url["has_secret"]) == ("", False, False)
+
+
+@pytest.mark.parametrize(("before", "after"), [
+    (before, after) for before in SYSTEMS for after in SYSTEMS if before != after
+])
+def test_another_booking_system_keeps_nothing_of_the_one_before(client, secrets_key, before, after):
+    save = _saver(client, new_account(f"switch-{before[0]}-{after[0]}"), "/account/booking")
+    save(system_name=before[0], api_url=before[1], api_key="key", api_secret="secret", player_field_keys="thrower")
+    # A key entered for the new system must not go to the URL of the old one
+    switched = save(system_name=after[0], api_key="new-key", api_secret="new-secret")
+    assert (switched["api_url"], switched["player_field_keys"], switched["configured"]) == ("", "", False)
+    assert save(system_name=before[0], api_url=before[1])["configured"] is False
+
+
 # ---------------------------------------------------------------------------
 # Booking system URLs must be public https
 # ---------------------------------------------------------------------------

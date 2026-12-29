@@ -31,8 +31,13 @@
     <section class="control-section">
         <div class="related-header">Booking system</div>
         <p class="control-hint">Bookings from this Venue's system become Events. Type the system this Venue uses, then its API details. Leave the name blank if the Venue doesn't use one.</p>
-        {% if u.booking.unreadable %}
-        <p class="control-hint warn">The stored API key or secret cannot be decrypted with the current SECRETS_KEY. Enter it again.</p>
+        {% set unreadable = u.booking.unreadable_credentials or [] %}
+        {% set unreadable_api = (['API key'] if 'api_key' in unreadable else []) + (['API secret'] if 'api_secret' in unreadable else []) %}
+        {% if unreadable_api %}
+        <p class="control-hint warn">The stored {{ unreadable_api | join(' and ') }} cannot be decrypted with the current SECRETS_KEY. Enter {{ 'them' if unreadable_api | length > 1 else 'it' }} again.</p>
+        {% endif %}
+        {% if 'webhook_key' in unreadable %}
+        <p class="control-hint warn">The stored webhook key cannot be decrypted with the current SECRETS_KEY, so Checkfront's webhooks are refused. Create a new webhook key and copy it into Checkfront.</p>
         {% endif %}
         {% if not u.secrets_key_set %}
         <p class="control-hint warn">SECRETS_KEY is not set on the server, so credentials cannot be stored yet.</p>

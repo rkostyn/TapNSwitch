@@ -802,6 +802,9 @@ export async function removeLane(laneId: string): Promise<Floor> {
   return data
 }
 
+/** A credential the server stores encrypted */
+export type StoredCredential = 'api_key' | 'api_secret' | 'webhook_key'
+
 /** The User's Checkfront settings. The API key and secrets are never sent back. */
 export interface CheckfrontSettings {
   configured: boolean
@@ -810,8 +813,10 @@ export interface CheckfrontSettings {
   has_secret?: boolean
   has_webhook_key?: boolean
   player_field_keys?: string
-  /** The stored API key or secret can't be decrypted (the server's key changed); enter it again */
+  /** A stored credential can't be decrypted (the server's key changed) */
   unreadable?: boolean
+  /** Which ones: enter the key or secret again, or create a new webhook key */
+  unreadable_credentials?: StoredCredential[]
   /** API path of this account's webhook */
   webhook_path: string
   /** Only in the reply that created it: copy it into Checkfront then */
@@ -862,7 +867,9 @@ export interface BookingSettings {
   has_secret?: boolean
   has_webhook_key?: boolean
   player_field_keys?: string
+  /** As in CheckfrontSettings */
   unreadable?: boolean
+  unreadable_credentials?: StoredCredential[]
   webhook_path: string
   webhook_key?: string | null
 }

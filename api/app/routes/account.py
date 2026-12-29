@@ -184,9 +184,9 @@ async def put_checkfront(
     current_user: str = Depends(get_current_user),
     mongo_client: MongoClient = Depends(get_mongo_client),
 ):
-    """Store the User's credentials. A blank key or secret keeps the stored one. A
-    webhook key is made the first time, or on request, and returned only then."""
-    created = await checkfront_accounts.save(mongo_client, current_user, body.model_dump())
+    """Store the User's credentials. A field left out, or a blank key or secret,
+    keeps the stored one. A webhook key is made the first time, or on request, and returned only then."""
+    created = await checkfront_accounts.save(mongo_client, current_user, body.model_dump(exclude_unset=True))
     return {**await _checkfront_summary(mongo_client, current_user), **created}
 
 
@@ -242,8 +242,9 @@ async def put_booking(
     current_user: str = Depends(get_current_user),
     mongo_client: MongoClient = Depends(get_mongo_client),
 ):
-    """Store the system name and credentials. A blank key or secret keeps the stored one."""
-    created = await booking_accounts.save(mongo_client, current_user, body.model_dump())
+    """Store the system name and credentials. A field left out, or a blank key or
+    secret, keeps the stored one."""
+    created = await booking_accounts.save(mongo_client, current_user, body.model_dump(exclude_unset=True))
     return {**await _booking_summary(mongo_client, current_user), **created}
 
 

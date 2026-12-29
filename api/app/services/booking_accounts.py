@@ -12,7 +12,12 @@ from app.integrations.tripworks.client import TripworksApiClient, without_rest
 from app.repositories.user_repository import UserRepository
 from app.secrets_box import decrypt, decrypt_or_plain, encrypt
 from app.services import checkfront_accounts
-from app.services.booking_credentials import checked_api_url, credentials_unreadable, store_api_key
+from app.services.booking_credentials import (
+    store_api_key,
+    store_api_url,
+    store_player_field_keys,
+    unreadable_credentials,
+)
 from app.services.checkfront_accounts import CheckfrontAccount
 from app.services.errors import ConflictError, NotFoundError
 
@@ -44,7 +49,7 @@ class BookingAccount:
     api_secret: str = ""
     webhook_key: str = ""
     player_field_keys: list[str] = field(default_factory=list)
-    unreadable: bool = False
+    unreadable: list[str] = field(default_factory=list)  # stored credentials that can't be decrypted
 
     @property
     def supported(self) -> bool:
@@ -85,7 +90,7 @@ def _from_checkfront(doc: dict, system_name: str = "") -> BookingAccount | None:
         api_secret=account.api_secret,
         webhook_key=account.webhook_key,
         player_field_keys=list(account.player_field_keys),
-        unreadable=credentials_unreadable(doc["checkfront"], account.api_key, account.api_secret),
+        unreadable=list(account.unreadable),
     )
 
 
@@ -104,7 +109,7 @@ def _from_stored(doc: dict, stored: dict) -> BookingAccount | None:
         api_key=api_key,
         api_secret=secret,
         player_field_keys=list(stored.get("player_field_keys") or []),
-        unreadable=credentials_unreadable(stored, api_key, secret),
+        unreadable=unreadable_credentials(stored, {"api_key": api_key, "api_secret": secret}),
     )
     return account if account.system else None
 
@@ -134,12 +139,9 @@ def summary(doc: dict) -> dict:
         "has_secret": bool(account.api_secret),
         "has_webhook_key": bool(account.webhook_key) if account.system == "checkfront" else False,
         "player_field_keys": ", ".join(account.player_field_keys),
-        "unreadable": account.unreadable,
+        "unreadable": bool(account.unreadable),
+        "unreadable_credentials": account.unreadable,
     }
-
-
-def _field_keys(raw: str) -> list[str]:
-    return [key.strip() for key in (raw or "").split(",") if key.strip()]
 
 
 async def account_for(mongo_client: MongoClient, user_id: str) -> BookingAccount | None:
@@ -161,7 +163,9 @@ async def pollable_accounts(mongo_client: MongoClient) -> list[BookingAccount]:
 
 
 async def save(mongo_client: MongoClient, user_id: str, fields: dict) -> dict:
-    """Store the system name and its API details. A blank key or secret keeps the stored one."""
+    """Store the system name and its API details. While the system stays the same,
+    a field missing from ``fields`` keeps its stored value, and so does a blank
+    key or secret unless the API URL changed."""
     slug, label = resolve_system(fields.get("system_name") or "")
     if not slug:
         raise ConflictError("Enter the booking system this Venue uses")
@@ -176,18 +180,17 @@ async def save(mongo_client: MongoClient, user_id: str, fields: dict) -> dict:
         return created
 
     stored = dict(doc.get("booking") or {})
-    typed_url = fields.get("api_url") or ""
-    api_url = await checked_api_url(without_rest(typed_url) if slug == "tripworks" else typed_url)
-    # A new system or host must not keep the previous credentials. A blank
-    # one only means "keep it" when the Venue is editing the same connection.
-    changed = stored.get("system") != slug or (stored.get("api_url") or "") != api_url
-    if changed:
-        stored.pop("api_key", None)
-        stored.pop("api_secret", None)
+    # Another system keeps nothing: not the old credentials, and not the old URL,
+    # which the new system's credentials weren't entered for
+    if stored.get("system") != slug:
+        stored = {}
+    typed_url = fields.get("api_url")
+    if typed_url and slug == "tripworks":
+        typed_url = without_rest(typed_url)
+    await store_api_url(stored, typed_url)
     stored["system"] = slug
     stored["system_name"] = label
-    stored["api_url"] = api_url
-    stored["player_field_keys"] = _field_keys(fields.get("player_field_keys") or "")
+    store_player_field_keys(stored, fields.get("player_field_keys"))
     token = (fields.get("api_secret") or "").strip()
     if slug == "tripworks":
         token = token or (fields.get("api_key") or "").strip()

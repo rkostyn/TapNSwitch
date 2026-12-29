@@ -608,10 +608,10 @@ async def admin_set_checkfront(
     _: str = Depends(require_admin_api),
     mongo_client=Depends(get_mongo_client),
 ):
-    """Store the venue's Checkfront credentials. A blank key or secret keeps the
-    stored one. A webhook key is generated the first time (or on request) and
+    """Store the Venue's Checkfront credentials. A field left out, or a blank key
+    or secret, keeps the stored one. A webhook key is generated the first time (or on request) and
     returned once."""
-    return await checkfront_accounts.save(mongo_client, user_id, body.model_dump())
+    return await checkfront_accounts.save(mongo_client, user_id, body.model_dump(exclude_unset=True))
 
 
 @router.delete("/users/{user_id}/checkfront", response_class=JSONResponse)
@@ -645,9 +645,10 @@ async def admin_set_booking(
     _: str = Depends(require_admin_api),
     mongo_client=Depends(get_mongo_client),
 ):
-    """Store the venue's booking system name and API details."""
+    """Store the Venue's booking system name and API details. A field left out, or
+    a blank key or secret, keeps the stored one."""
     await _user_doc_or_404(mongo_client, user_id)
-    return await booking_accounts.save(mongo_client, user_id, body.model_dump())
+    return await booking_accounts.save(mongo_client, user_id, body.model_dump(exclude_unset=True))
 
 
 @router.delete("/users/{user_id}/booking", response_class=JSONResponse)
