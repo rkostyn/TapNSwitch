@@ -112,7 +112,7 @@ As a user I want Pool Play built automatically for the Event's Players:
   - Ability to go back to previously played matches and rounds within those matches to adjust scoring
   - Users have a manual button to generate final Pool Play scores to allow Staff to go back and edit, if needed
     - Standings are always worked out live from the Matches and Throws. Generate Scores marks Pool Play as done; the standings on Event Detail and on the Board, and the Bracket's seeds, follow any score edited after it.
-    - Generating the scores or the Bracket while Pool Play Matches are unfinished, in either Format, asks first and says how many are left. (Agreed December 2026, not built yet.)
+    - Generating the scores or the Bracket while Pool Play Matches are unfinished, in either Format, asks first and says how many are left.
   - Following the end of Pool Play, a screen should show all Players with their scores, ranked in the Event's Ruleset order (Round Robin and Swiss alike). Tie Breaker attempts count toward none of these. The standings screen and the Board show the columns of that order.
     - IATF:
       - First, match wins (2-0 above 1-1; a level match counts half; a Ghost Match counts like any other match)

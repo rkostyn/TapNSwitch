@@ -221,10 +221,12 @@ async def pair_next_swiss_round(
 @router.post("/{event_id}/swiss/scores", response_model=list[SwissStanding], dependencies=[Depends(event_guard)])
 async def generate_swiss_scores(
     event_id: str,
+    force: bool = False,
     current_user: str = Depends(get_current_user),
     mongo_client: MongoClient = Depends(get_mongo_client),
 ):
-    return await event_stages.generate_swiss_standings(mongo_client, event_id)
+    """409, with how many are ``unfinished``, while a Pool Play Match is (unless ``force``)."""
+    return await event_stages.generate_swiss_standings(mongo_client, event_id, force)
 
 
 @router.get("/{event_id}/standings", response_model=list[SwissStanding], dependencies=[Depends(event_guard), Depends(rate_limit(60))])
@@ -239,11 +241,13 @@ async def get_standings(
 async def generate_bracket(
     event_id: str,
     body: BracketGenerate,
+    force: bool = False,
     current_user: str = Depends(get_current_user),
     mongo_client: MongoClient = Depends(get_mongo_client),
 ):
+    """409, with how many are ``unfinished``, while a Pool Play Match is (unless ``force``)."""
     return await event_stages.generate_bracket(
-        mongo_client, event_id, body.rounds_per_match, body.players, body.finals_rounds_per_match,
+        mongo_client, event_id, body.rounds_per_match, body.players, body.finals_rounds_per_match, force,
     )
 
 

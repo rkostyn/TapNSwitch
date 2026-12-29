@@ -23,7 +23,7 @@ def _matches(client, auth_token, event_id):
 
 
 def _scores(client, token, event_id):
-    response = client.post(f"/event/{event_id}/swiss/scores", headers=headers(token))
+    response = client.post(f"/event/{event_id}/swiss/scores", params={"force": True}, headers=headers(token))
     return {s["player"]: s for s in response.json()}
 
 

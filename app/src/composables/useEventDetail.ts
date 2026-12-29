@@ -22,6 +22,7 @@ import {
   renamePlayer,
   setEventType,
   setPlayerLate,
+  unfinishedMatches,
   updateMatchRounds,
   updateSwissConfig,
   type ApiEvent,
@@ -264,26 +265,35 @@ export function useEventDetail(eventId: () => string, hooks: EventDetailHooks) {
     }, 'Failed to pair the next round.')
   }
 
+  // Run a step that closes Pool Play. The API counts the Matches still
+  // unfinished, as another Client may have finished some since this one loaded
+  // them; Staff are asked before it goes ahead.
+  async function closePoolPlay(step: (force: boolean) => Promise<void>, question: string) {
+    try {
+      await step(false)
+    } catch (e) {
+      const left = unfinishedMatches(e)
+      if (left === null) throw e
+      if (!window.confirm(`${left} Pool Play ${left === 1 ? "Match isn't" : "Matches aren't"} finished. ${question}`)) return
+      await step(true)
+    }
+  }
+
   async function generateScores() {
-    const left = swissRound.value ? roundMatchesLeft.value : 0
-    if (left && !window.confirm(
-      `${left} match${left === 1 ? '' : 'es'} in the last round ${left === 1 ? "isn't" : "aren't"} finished. Generate the standings anyway?`,
-    )) return
-    await run(async () => {
-      const result = await generateSwissScores(eventId())
-      if (event.value) event.value = { ...event.value, swiss_standings: result }
-      standings.value = result
-    }, 'Failed to generate swiss scores.')
+    await run(() => closePoolPlay(async force => {
+      standings.value = await generateSwissScores(eventId(), force)
+      event.value = await getEvent(eventId())
+    }, 'Generate the standings anyway?'), 'Failed to generate swiss scores.')
   }
 
   async function confirmBracket() {
-    await run(async () => {
+    await run(() => closePoolPlay(async force => {
       const players = bracketPlayers.value ? Math.round(bracketPlayers.value) : null
       const finals = bracketFinalsRounds.value ? Math.round(bracketFinalsRounds.value) : null
-      await generateBracket(eventId(), bracketRounds.value, players, finals)
+      await generateBracket(eventId(), bracketRounds.value, players, finals, force)
       showBracketPrompt.value = false
       await load()
-    }, 'Failed to generate bracket.')
+    }, 'Generate the Bracket anyway?'), 'Failed to generate bracket.')
   }
 
   async function changeMatchRounds(match: ApiMatch, rounds: number) {

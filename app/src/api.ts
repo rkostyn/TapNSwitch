@@ -486,8 +486,19 @@ export async function pairNextSwissRound(eventId: string, force = false): Promis
   return data
 }
 
-export async function generateSwissScores(eventId: string): Promise<SwissStanding[]> {
-  const { data } = await http.post(`/event/${eventId}/swiss/scores`)
+/** How many Pool Play Matches are unfinished, when the API refused (409) to go ahead because of them; else null. */
+export function unfinishedMatches(e: unknown): number | null {
+  const detail = errorDetail(e)
+  if (errorStatus(e) !== 409 || !detail || typeof detail !== 'object' || !('unfinished' in detail)) return null
+  return typeof detail.unfinished === 'number' ? detail.unfinished : null
+}
+
+/**
+ * Generate Scores. Refused (409, see `unfinishedMatches`) while a Pool Play
+ * Match is unfinished, unless `force` (Staff said to go ahead).
+ */
+export async function generateSwissScores(eventId: string, force = false): Promise<SwissStanding[]> {
+  const { data } = await http.post(`/event/${eventId}/swiss/scores`, null, { params: force ? { force: true } : {} })
   return data
 }
 
@@ -499,17 +510,19 @@ export async function getStandings(eventId: string): Promise<SwissStanding[]> {
 /**
  * `players`: the top of the standings that go through (omit: the event's bracket
  * size, else everyone). `finalsRounds`: rounds for the quarterfinals, semifinals
- * and final (omit: the event's setting, else `roundsPerMatch`).
+ * and final (omit: the event's setting, else `roundsPerMatch`). Refused as
+ * `generateSwissScores` is, unless `force`.
  */
 export async function generateBracket(
   eventId: string,
   roundsPerMatch: number,
   players: number | null = null,
   finalsRounds: number | null = null,
+  force = false,
 ): Promise<ApiMatch[]> {
   const { data } = await http.post(`/event/${eventId}/bracket/generate`, {
     rounds_per_match: roundsPerMatch, players, finals_rounds_per_match: finalsRounds,
-  })
+  }, { params: force ? { force: true } : {} })
   return data
 }
 

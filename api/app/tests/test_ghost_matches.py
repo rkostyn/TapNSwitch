@@ -33,7 +33,7 @@ def _players(match):
 
 
 def _standings(client, token, event_id):
-    response = client.post(f"/event/{event_id}/swiss/scores", headers=headers(token))
+    response = client.post(f"/event/{event_id}/swiss/scores", params={"force": True}, headers=headers(token))
     assert response.status_code == 200
     return {s["player"]: s for s in response.json()}
 

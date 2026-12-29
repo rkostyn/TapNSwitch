@@ -843,8 +843,7 @@ def _event_through_swiss(client, auth_token, players):
     matches = client.post(f"/event/{event_id}/swiss/generate", headers=headers(auth_token)).json()
     # Deterministic scoring: alphabetical order wins
     for match in matches:
-        p1_wins = match["player_1_id"] < match["player_2_id"]
-        _submit_round_throws(client, auth_token, match, 1, 5 if p1_wins else 1, 1 if p1_wins else 5)
+        play(client, auth_token, match, min(match["player_1_id"], match["player_2_id"]), [(5, 1)])
     client.post(f"/event/{event_id}/swiss/scores", headers=headers(auth_token))
     return event_id
 
@@ -1075,7 +1074,7 @@ def test_bracket_matches_get_the_events_ruleset(client, auth_token):
     event_id = _create_event(client, auth_token, players=["Alice", "Bob", "Carol"], ruleset="urban")["event_id"]
     matches = client.post(f"/event/{event_id}/swiss/generate", headers=headers(auth_token)).json()
     for match in matches:
-        _submit_round_throws(client, auth_token, match, 1, 5, 1)
+        play(client, auth_token, match, match["player_1_id"], [(5, 1)])
     client.post(f"/event/{event_id}/swiss/scores", headers=headers(auth_token))
     bracket = client.post(f"/event/{event_id}/bracket/generate", json={}, headers=headers(auth_token)).json()
     # Three Players fill a four-seed Bracket: two slots in the first Bracket Round

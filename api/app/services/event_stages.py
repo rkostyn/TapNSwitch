@@ -292,12 +292,27 @@ async def live_standings(mongo_client: MongoClient, event: Event, swiss_matches:
     )
 
 
-async def generate_swiss_standings(mongo_client: MongoClient, event_id: str) -> list[dict]:
+def _require_pool_play_finished(swiss_matches: list[Match]) -> None:
+    """Refuse (409) while a Pool Play Match is unfinished, with how many are
+    left: Staff are asked before going ahead."""
+    left = sum(not m.is_finished for m in swiss_matches)
+    if left:
+        raise ConflictError({
+            "message": f"{left} Pool Play Match{'es' if left != 1 else ''} not finished",
+            "unfinished": left,
+        })
+
+
+async def generate_swiss_standings(mongo_client: MongoClient, event_id: str, force: bool = False) -> list[dict]:
+    """Generate Scores: mark Pool Play as done. Refused while a Pool Play Match
+    is unfinished, unless ``force`` (Staff said to go ahead)."""
     repo = EventRepository(mongo_client)
     event = await get_event_or_404(repo, event_id)
     swiss_matches = await MatchRepository(mongo_client).get_matches_by_event(event_id, match_type="swiss")
     if not swiss_matches:
         raise ConflictError("No swiss matches generated yet")
+    if not force:
+        _require_pool_play_finished(swiss_matches)
     standings = await live_standings(mongo_client, event, swiss_matches)
     await repo.update_event_fields(
         event_id,
@@ -319,13 +334,14 @@ async def get_standings(mongo_client: MongoClient, event_id: str) -> list[dict]:
 
 async def generate_bracket(
     mongo_client: MongoClient, event_id: str, rounds_per_match: int, players: int | None = None,
-    finals_rounds_per_match: int | None = None,
+    finals_rounds_per_match: int | None = None, force: bool = False,
 ) -> list[Match]:
     """Single elimination for the top ``players`` of the standings (default:
     the event's bracket_size, else everyone). Seeded opposite: 1 v N, 2 v N-1,
     so the middle meets the middle; when the field isn't a power of two the
     top seeds get byes. Seeded from the standings as they stand now
-    (``live_standings``), never from Generate Scores' stored copy."""
+    (``live_standings``), never from Generate Scores' stored copy. Refused while
+    a Pool Play Match is unfinished, unless ``force`` (Staff said to go ahead)."""
     repo = EventRepository(mongo_client)
     event = await get_open_event(repo, event_id)
     if event.bracket_generated_at:
@@ -335,6 +351,8 @@ async def generate_bracket(
     match_repo = MatchRepository(mongo_client)
     existing = await match_repo.get_matches_by_event(event_id)
     swiss_matches = [m for m in existing if m.match_type == "swiss"]
+    if not force:
+        _require_pool_play_finished(swiss_matches)
     standings = await live_standings(mongo_client, event, swiss_matches)
     active = set(event.player_ids())
     seeds = [s["player"] for s in standings if s["player"] in active]
