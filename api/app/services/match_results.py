@@ -111,10 +111,21 @@ async def _advance(match_repo: MatchRepository, match: Match, winner: str) -> No
         logger.info("Advanced %s to bracket round %d", winner, match.bracket_round + 1)
 
 
+async def _place_winner(match_repo: MatchRepository, match: Match) -> None:
+    """Advance a finished Bracket Match's winner if an earlier run stopped
+    before placing them in the next Bracket Match."""
+    if not match.winner_id or match.bracket_round is None:
+        return
+    next_match = await match_repo.get_bracket_match(match.event_id, match.bracket_round + 1, match.bracket_slot // 2)
+    if next_match and (next_match.player_1_id, next_match.player_2_id)[match.bracket_slot % 2] is None:
+        await _advance(match_repo, match, match.winner_id)
+
+
 async def resolve_walkovers(mongo_client: MongoClient, event: Event) -> None:
     """Decide every bracket match that is waiting on someone who left or was
     removed: the opponent goes through. If both are gone, one is advanced
-    anyway so whoever they would have met next gets the walkover."""
+    anyway so whoever they would have met next gets the walkover. Safe to run
+    again: a winner saved but not yet placed is placed then."""
     gone = set(event.player_ids("left", "removed"))
     if not gone:
         return
@@ -124,10 +135,13 @@ async def resolve_walkovers(mongo_client: MongoClient, event: Event) -> None:
         # Re-read: an earlier walkover may have just filled this match
         match = await match_repo.get_match(stale.match_id)
         pair = (match.player_1_id, match.player_2_id)
-        if match.is_finished or not all(pair) or not gone.intersection(pair):
+        if match.is_finished:
+            await _place_winner(match_repo, match)
+            continue
+        if not all(pair) or not gone.intersection(pair):
             continue
         winner = next((p for p in pair if p not in gone), pair[0])
-        await match_repo.finish_match(match.match_id)
-        await match_repo.set_winner(match.match_id, winner)
+        if not await match_repo.finish_match(match.match_id, winner):
+            continue  # finished by a Client meanwhile
         await _advance(match_repo, match, winner)
         logger.info("Walkover in match %s of event %s", match.match_id, event.event_id)

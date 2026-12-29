@@ -144,6 +144,7 @@ If a match selected is already Locked by a different Client, a notice should be 
     - Any match in progress is assumed to be locked.  There is no need to tell what client_id has the lock. 
     - It is helpful to know if the Client you are on has the lock.  ( I just don't need to know the UUID ).
   - While a Client holds a match's Lock, no other Client can change the match, its Rounds or its Throws (submit, edit or delete a Throw, add or delete a Round, finish, reopen, change its rounds or delete it) until it takes the match over. Reopening a finished match takes its Lock, as opening one does.
+  - A score change still being saved when another Client takes the match over is not kept.
 If a user is playing an event match, when the match is complete show the events page instead of a new match.
 The event name in the header links back to the event. A refresh returns to the event or match that was on screen.
 While scoring an event match, the header shows the event name and the Lane. The status line under the scores shows who is On Deck on the Lane in place of "Match in Progress" / "Waiting for …"; those stay for Casual Matches or when nothing is queued.
@@ -196,6 +197,7 @@ A Match can only be finished once it is decided; the server refuses Finish until
 Scores are saved so venue Wi-Fi can't duplicate, lose or misplace them:
   - The Client names each Throw and Round it creates. Sending the same one again (a retry after a lost answer) stores it once, and a Match never has two Rounds with the same number.
   - Editing a score replaces that Throw's points in one step; it keeps its place, and is checked like a new Throw.
+  - A Throw is refused unless its Round is one of its Match's Rounds and its Player one of its Match's Players (the Ghost counts in its Ghost Match).
   - A score that could not be saved is kept on the Client, survives a reload, and is retried in order until the server has it. It shows an "unsaved" mark until then, and the Match can't be finished while any score is unsaved.
   - The Lane TV shows scores as they are entered, saved or not.
   - A Match that fails to load shows an error and a Try again button, not an empty board that can be scored.

@@ -95,11 +95,16 @@ class MatchRepository:
             logger.info("Match locked: %s", match_id)
         return Match(**doc) if doc else None
 
-    async def finish_match(self, match_id: str) -> Match | None:
+    async def finish_match(self, match_id: str, winner_id: str | None = None) -> Match | None:
+        """Finish the Match, with its winner in the same write when given.
+        None if it is unknown or already finished."""
         collection = await self._collection()
         doc = await collection.find_one_and_update(
             {"match_id": match_id, "is_finished": False},
-            {"$set": {"is_finished": True, "finished_at": datetime.now(UTC)}},
+            {"$set": {
+                "is_finished": True, "finished_at": datetime.now(UTC),
+                **({"winner_id": winner_id} if winner_id else {}),
+            }},
             projection={"_id": 0},
             return_document=ReturnDocument.AFTER,
         )

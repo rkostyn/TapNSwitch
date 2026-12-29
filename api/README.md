@@ -126,10 +126,10 @@ API docs (Swagger UI) will be available at `http://localhost:8000/`.
 Event
 └── Match (player_1 vs player_2, sequence number)
     └── Round
-        └── Throw (player, points, clutch_called, is_premier, is_drop)
+        └── Throw (player, points, clutch_called, is_drop)
 ```
 
-**Locking:** Events and matches can be locked by a user to prevent concurrent edits. A locked resource can only be modified by the user who locked it, or by an admin.
+**Locking:** Events and matches can be locked by a user to prevent concurrent edits. A locked resource can only be modified by the user who locked it, or by an admin. A Match's Lock covers its Rounds and Throws. A Client that loses it while a Throw is being written gets a `423` naming the new holder, and the write is undone: MongoDB may be a standalone server without transactions, so the Lock is read again after the write (`app/services/throw_writes.py`). Each write stamps the Throw with a `write_id`, and only a Throw still carrying that stamp is undone, never one changed since. A Tie Breaker Throw is stored on its Match, so that write checks the Lock itself.
 
 **Finishing:** Once an event or match is marked finished, no new child records can be created under it.
 
@@ -142,7 +142,7 @@ Event
 Stored documents carry no schema version. A change to what is stored is handled in one of three ways:
 
 - **Startup migrations** (`app/bootstrap/`, called from `lifespan` in `app/main.py`) rewrite older documents: `migrate_owners.py`, `migrate_tie_breakers.py`, `remove_twin_rounds.py`. They run on every start, so each must be safe to repeat: it finds the documents still in the old form, and does nothing when there are none. What it can't decide it leaves alone and logs.
-- **Defaults on reading.** A field added later has a default in its model, or where it is read (`ruleset_or_default`), so an older document loads without being rewritten. A field no longer used, such as `venue_id` on Throws, is ignored on reading and not removed from the store.
+- **Defaults on reading.** A field added later has a default in its model, or where it is read (`ruleset_or_default`), so an older document loads without being rewritten. A field no longer used, such as `venue_id` and `is_premier` on Throws or `is_locked` on Rounds, is ignored on reading and not removed from the store.
 - **Expiry.** Events, Matches, Rounds and Throws are deleted a year after their `timestamp` by TTL indexes, so their older forms go away by themselves. Users, Floors and Lane TV links don't expire: code that reads those must cope with the oldest form until a migration rewrites it.
 
 Indexes are listed in `app/db/indexes.json` and created on every start (`app/db/indexes.py`). One that can't be built, because its definition changed or the data holds duplicates, is logged and skipped. An existing index is never changed or dropped; [deploy/README.md](../deploy/README.md#changing-an-index) has the steps to do that by hand.
@@ -200,14 +200,12 @@ Login expects `credentials` as a base64-encoded (UTF-8) `username:password` stri
 | `GET` | `/round/{round_id}` | No | Get round by ID |
 | `GET` | `/round/match/{match_id}` | No | List rounds for a match |
 | `DELETE` | `/round/{round_id}` | Yes | Delete round |
-| `POST` | `/round/{round_id}/lock` | Yes | Lock round |
-| `POST` | `/round/{round_id}/unlock` | Yes | Unlock round |
 
 ### Throws — `/throw`
 
 | Method | Path | Auth | Description |
 |---|---|---|---|
-| `POST` | `/throw/submit` | Yes | Submit a throw |
+| `POST` | `/throw/submit` | Yes | Submit a throw. 409 if its Round isn't one of the Match's, 422 if its Player isn't (the Ghost is a Player of its Ghost Match) |
 | `GET` | `/throw/{throw_id}` | No | Get throw by ID |
 | `GET` | `/throw/search` | No | Search throws by player/round/match/event |
 | `DELETE` | `/throw/{throw_id}` | Yes | Delete throw |
@@ -251,7 +249,7 @@ python create_admin_user.py --username admin --email admin@example.com
 ## Code Layout
 
 - `app/routes/` parses input, calls a service or repository, and turns errors into HTTP responses. Services raise the domain errors in `app/services/errors.py`; `app/routes/errors.py` maps them to status codes.
-- `app/services/` holds the logic: `tournament.py` (round robin pairing, standings, brackets), `swiss.py` (Swiss pairing a round at a time, match records, strength of bracket), `event_stages.py` (swiss schedule, late entries, standings and bracket for an event), `match_guards.py` (checks before scoring a match), `roster.py` and `roster_edits.py` (thrower edits and what they do to matches), `cascade.py` (deleting an event or match with its children), `lanes.py` (lane board, arena assignment, venue layout), `floors.py` (each account's floor and lane TV links), `lane_dealing.py` (dealing matches onto lanes), `access.py` (which account may touch an event), `lane_status.py` (live and next match per lane), `event_board.py` (tournament board), `checkfront_accounts.py` (per-account Checkfront credentials).
+- `app/services/` holds the logic: `tournament.py` (round robin pairing, standings, brackets), `swiss.py` (Swiss pairing a round at a time, match records, strength of bracket), `event_stages.py` (swiss schedule, late entries, standings and bracket for an event), `match_guards.py` (checks before scoring a match), `throw_writes.py` (writing a Throw, undone if the Lock is lost meanwhile), `roster.py` and `roster_edits.py` (thrower edits and what they do to matches), `cascade.py` (deleting an event or match with its children), `lanes.py` (lane board, arena assignment, venue layout), `floors.py` (each account's floor and lane TV links), `lane_dealing.py` (dealing matches onto lanes), `access.py` (which account may touch an event), `lane_status.py` (live and next match per lane), `event_board.py` (tournament board), `checkfront_accounts.py` (per-account Checkfront credentials).
 - `app/repositories/` talks to MongoDB, one class per collection; `documents.py` is the single builder for new event and match documents. Floors and Lane TV links (`floors`, `lane_links`) have no repository: `app/services/floors.py` reads and writes both, because they change together.
 - `app/settings.py` reads the environment; `app/db/mongo.py` defines `DB_NAME`.
 
