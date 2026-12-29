@@ -10,12 +10,13 @@ from app.repositories.match_repository import MatchRepository
 from app.routes.guards import event_guard, held_match_guard, lock_holder, match_guard
 from app.services import cascade
 from app.services.access import owned_event
-from app.services.errors import ConflictError, NotFoundError
+from app.services.errors import ConflictError, LockedError, NotFoundError
 from app.services.event_stages import get_open_event
 from app.services.match_guards import get_match_or_404, load_scorable_match, require_lock_holder, require_score_writer
 from app.services.match_results import (
     WINNER_MOVED_ON,
     decide_match_winner,
+    event_of,
     require_decided,
     update_match_winner,
     winner_moved_on,
@@ -116,6 +117,9 @@ async def reopen_match(
         raise HTTPException(status_code=409, detail="Match is not finished")
     if await winner_moved_on(mongo_client, existing):
         raise ConflictError(f"{WINNER_MOVED_ON}, so the Match can't be reopened")
+    event = await event_of(mongo_client, existing)
+    if event and event.is_finished:
+        raise LockedError("Event is finished")
     result = await repo.reopen_match(match_id, holder)
     if not result:
         # Finished again or locked by another Client since the checks above

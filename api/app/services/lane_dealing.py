@@ -1,6 +1,6 @@
-"""Which lane each match is thrown on. When a group is on one or more arenas,
-its matches not yet started are dealt onto its lanes in the order they will
-be played, so each lane has a fixed queue and "next on this lane" is exact."""
+"""Which Lane each Match is thrown on. When an Event is on one or more Arenas,
+its Matches not yet started are dealt onto its Lanes in the order they will
+be thrown, so each Lane has a fixed Lane Queue and On Deck is exact."""
 from collections import Counter
 
 from app.db.mongo import MongoClient

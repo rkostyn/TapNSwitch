@@ -69,6 +69,7 @@ function createFakeScoringApi() {
   let failures: Partial<Record<Endpoint, number>> = {}
   let refusals: Partial<Record<Endpoint, FakeApiError>> = {}
   let lost: Partial<Record<Endpoint, number>> = {}
+  let reopensOnEdit = false
   let ids = 0
   const nextId = (prefix: string) => `${prefix}-${++ids}`
 
@@ -134,6 +135,8 @@ function createFakeScoringApi() {
       const stored = throws.find(t => t.throw_id === throwId)
       if (!stored) throw new FakeApiError('Throw not found', 404)
       Object.assign(stored, { points: edit.points, is_drop: edit.isDrop ?? false, clutch_called: edit.clutchCalled ?? false })
+      if (reopensOnEdit) finishedNow.delete(stored.match_id)
+      reopensOnEdit = false
       return answer('editThrow', { ...stored })
     }),
     getThrows: vi.fn(async (criteria: { matchId?: string; roundId?: string }): Promise<ApiThrow[]> => {
@@ -233,6 +236,10 @@ function createFakeScoringApi() {
     seedFinished(matchId: string) {
       finishedNow.add(matchId)
     },
+    /** The next edit leaves its finished Match needing a Tie Breaker: the server Reopens it. */
+    reopenOnNextEdit() {
+      reopensOnEdit = true
+    },
     /** Make the next `times` calls to `name` reject. */
     failNext(name: Endpoint, times = 1) {
       failures[name] = (failures[name] ?? 0) + times
@@ -262,6 +269,7 @@ function createFakeScoringApi() {
       failures = {}
       refusals = {}
       lost = {}
+      reopensOnEdit = false
       ids = 0
       for (const fn of Object.values(endpoints)) fn.mockClear()
     },

@@ -12,7 +12,6 @@ from app.repositories.user_repository import UserRepository
 from app.services import cascade
 from app.services.checkfront_events import sync_checkfront_booking
 from app.tests.checkfront_samples import SAMPLE_BOOKING
-from app.tests.fakes import FakeMongoClient
 from app.tests.helpers import SECRETS_KEY, VENUE_ID, account_headers, admin_cookies, new_account
 
 pytestmark = pytest.mark.usefixtures("no_rate_limits")
@@ -26,13 +25,6 @@ def _booking(booking_id="1", name="Ann", status="PAID"):
         booking_id=booking_id, code=f"B-{booking_id}", status=status, customer_name=name,
         start_date=START, item_ids=["42"], item_skus=["evening"],
     )
-
-
-@pytest.fixture(params=["fake", pytest.param("real", marks=pytest.mark.mongo)])
-def mongo(request):
-    if request.param == "fake":
-        return FakeMongoClient()
-    return request.getfixturevalue("real_mongo")
 
 
 @pytest.fixture

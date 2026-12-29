@@ -8,10 +8,9 @@ import pytest
 from app.integrations.checkfront.models import CheckfrontBooking
 from app.models.event import EventCreate
 from app.repositories.event_repository import EventRepository
-from app.services import roster
+from app.services import roster, throw_writes
 from app.services.checkfront_events import sync_checkfront_booking
-from app.services.errors import ConflictError
-from app.tests.fakes import FakeMongoClient
+from app.services.errors import ConflictError, LockedError
 from app.tests.helpers import VENUE_ID, admin_cookies, generate, headers, open_match, throw_round, venue_repo, win
 
 START = datetime(2026, 12, 29, 18, tzinfo=UTC)
@@ -152,17 +151,38 @@ def test_pairing_another_swiss_round_after_generate_scores_locks_the_players_aga
     assert staff("get", f"/event/{event_id}").json()["players_locked"] is False
 
 
-def test_a_mistaken_first_throw_can_be_taken_back_by_pairing_swiss_round_1_again(client, auth_token, staff):
+def test_deleting_a_mistaken_first_throw_unlocks_the_players(client, auth_token, staff):
     event_id = _event(staff)
     match = generate(client, auth_token, event_id)[0]
     round_id = throw_round(client, auth_token, match, 1, [5], [])
     (throw,) = staff("get", "/throw/search", round_id=round_id).json()
     assert staff("delete", f"/throw/{throw['throw_id']}").status_code == 204
+    event = staff("get", f"/event/{event_id}").json()
+    assert (event["players_locked"], event["closed_to_new_players"]) == (False, False)
+    assert _changes(staff, event_id) == [200, 200, 200]
+
+
+def test_deleting_one_throw_of_several_leaves_the_players_locked(client, auth_token, staff):
+    event_id = _event(staff)
+    match = generate(client, auth_token, event_id)[0]
+    round_id = throw_round(client, auth_token, match, 1, [5], [3])
+    throw = staff("get", "/throw/search", round_id=round_id).json()[0]
+    assert staff("delete", f"/throw/{throw['throw_id']}").status_code == 204
     assert staff("get", f"/event/{event_id}").json()["players_locked"] is True
 
-    generate(client, auth_token, event_id)
 
-    assert _changes(staff, event_id) == [200, 200, 200]
+def test_a_first_throw_that_is_not_kept_leaves_the_players_unlocked(client, auth_token, staff, monkeypatch):
+    event_id = _event(staff)
+    match = generate(client, auth_token, event_id)[0]
+    round_id = throw_round(client, auth_token, match, 1, [], [])
+
+    async def lost_lock(*_):
+        raise LockedError({"message": "Match is locked by another device", "locked_by": "ipad-two"})  # glossary-ok: the API's message
+    monkeypatch.setattr(throw_writes, "submit", lost_lock)
+    body = {"player_id": match["player_1_id"], "match_id": match["match_id"], "round_id": round_id, "points": 5}
+    assert staff("post", "/throw/submit", body).status_code == 423
+
+    assert staff("get", f"/event/{event_id}").json()["players_locked"] is False
 
 
 @pytest.mark.parametrize("event_type, pairing_style", [
@@ -209,13 +229,6 @@ async def test_a_booking_update_adds_no_players_once_locked(monkeypatch, scores_
     assert updated.event_id == event.event_id
     assert updated.players == ["Ann", "Ben"]
     assert updated.checkfront_booking_ids == ["1", "2"]
-
-
-@pytest.fixture(params=["fake", pytest.param("real", marks=pytest.mark.mongo)])
-def mongo(request):
-    if request.param == "fake":
-        return FakeMongoClient()
-    return request.getfixturevalue("real_mongo")
 
 
 async def _tournament(mongo):

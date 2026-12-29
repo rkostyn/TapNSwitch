@@ -2,7 +2,18 @@
 for a Client while another Client holds the Match's Lock. The refusal names
 the holder (``detail.locked_by``), so a Client can tell it lost the Match
 from any other 423."""
-from app.tests.helpers import as_client, decide, finished_match, lock, new_match, new_round, new_throw
+from app.tests.helpers import (
+    as_client,
+    decide,
+    finished_match,
+    generate,
+    headers,
+    lock,
+    new_match,
+    new_round,
+    new_throw,
+    win,
+)
 
 
 def test_throw_delete_is_refused_for_a_client_without_the_lock(client, auth_token):
@@ -96,6 +107,17 @@ def test_reopen_takes_the_lock_for_the_calling_client(client, auth_token):
     assert reopened.json()["locked_by"] == "ipad-two"
     other = client.post(f"/match/{match_id}/finish", headers=as_client(auth_token, "ipad-one"))
     assert other.status_code == 423
+
+
+def test_a_match_of_a_closed_event_is_not_reopened(client, auth_token):
+    event_id = client.post("/event", json={"event_name": "Closed", "players": ["Ana", "Ben"]}, headers=headers(auth_token)).json()["event_id"]
+    match = generate(client, auth_token, event_id)[0]
+    win(client, auth_token, match, match["player_1_id"])
+    assert client.post(f"/event/{event_id}/finish", headers=headers(auth_token)).status_code == 200
+
+    refused = client.post(f"/match/{match['match_id']}/reopen", headers=headers(auth_token))
+
+    assert (refused.status_code, refused.json()["detail"]) == (423, "Event is finished")
 
 
 def test_take_over_moves_the_right_to_change_the_match(client, auth_token):

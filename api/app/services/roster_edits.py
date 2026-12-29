@@ -75,7 +75,7 @@ def _clean(name: str) -> str:
 
 
 def add(roster: list[RosterPlayer], name: str, as_new: bool = False) -> None:
-    """Add a thrower. Adding the name of someone who left early brings them
+    """Add a Player. Adding the name of someone who left early brings them
     back under their old id, so their scores are theirs again. The name of a
     Removed Player is refused unless ``as_new`` (Staff said it is someone else)."""
     clean = _clean(name)

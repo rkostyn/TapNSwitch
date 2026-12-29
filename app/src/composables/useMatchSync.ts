@@ -6,7 +6,7 @@
 // Breaker), plus any saves still waiting in the outbox, when it is opened.
 // Casual matches (no MatchContext) never touch the server.
 
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import {
   apiErrorMessage,
   errorStatus,
@@ -125,7 +125,7 @@ export function useMatchSync(context: () => MatchContext | null) {
   }
 
   /** Save the new score of a Tie Breaker throw, which keeps the old one's id. */
-  function editTiebreakThrow(entry: ScoreEntry, oldEntry: ScoreEntry) {
+  function saveTieBreakerEdit(entry: ScoreEntry, oldEntry: ScoreEntry) {
     if (!context() || !oldEntry.throwId) return
     entry.throwId = oldEntry.throwId
     throwOutbox.enqueue({
@@ -201,6 +201,23 @@ export function useMatchSync(context: () => MatchContext | null) {
     }
   }
 
+  // An edit can leave a finished Match needing a Tie Breaker, and the server
+  // then Reopens it (settle_edited_match). A later edit may give it a winner
+  // again without finishing it, so ask the server rather than work it out here.
+  watch(unsavedCount, async (now, before) => {
+    if (now > 0 || !before || !finished.value) return
+    const id = matchId.value
+    try {
+      const match = await getMatch(id)
+      if (matchId.value === id && !match.is_finished) finished.value = false
+    } catch (e) {
+      console.error(`Failed to check whether match ${id} is still finished`, e)
+      if (matchId.value !== id) return
+      if (errorStatus(e) === 404) markGone()
+      else localError.value = 'Could not check this Match on the server. Open it again to see whether it is finished.'
+    }
+  })
+
   /** Put the finished Match back into play, its scores kept. A refusal shows the server's reason. */
   async function reopen() {
     reopening.value = true
@@ -242,7 +259,7 @@ export function useMatchSync(context: () => MatchContext | null) {
     startRoundInBackground,
     saveThrow,
     saveTiebreakThrow,
-    editTiebreakThrow,
+    saveTieBreakerEdit,
     removeThrow,
     load,
     finish,

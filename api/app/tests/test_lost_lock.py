@@ -13,7 +13,7 @@ from app.repositories.throw_repository import ThrowRepository
 from app.services import throw_writes
 from app.services.errors import LockedError
 from app.tests.conftest import _fake_mongo
-from app.tests.fakes import FakeCollection, FakeMongoClient
+from app.tests.fakes import FakeCollection
 from app.tests.helpers import as_client, finished_match, headers, lock, new_match, new_round, new_throw, throw_round
 
 # --- Through the routes: the takeover lands between the check and the write ----
@@ -156,13 +156,6 @@ def test_an_undone_edit_leaves_a_finished_matchs_winner_as_its_throws_say(client
 
 
 # --- The takeover lands after the write, and the new holder is already scoring --
-
-@pytest.fixture(params=["fake", pytest.param("real", marks=pytest.mark.mongo)])
-def mongo(request):
-    if request.param == "fake":
-        return FakeMongoClient()
-    return request.getfixturevalue("real_mongo")
-
 
 def _submit(match_id, throw_id="t-1", points=3):
     return ThrowSubmit(throw_id=throw_id, player_id="a", round_id="r-1", match_id=match_id, points=points)

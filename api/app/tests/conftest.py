@@ -181,3 +181,11 @@ async def real_mongo():
         yield client
     finally:
         await close_real_mongo(client)
+
+
+@pytest.fixture(params=["fake", pytest.param("real", marks=pytest.mark.mongo)])
+def mongo(request):
+    """The fake MongoClient, then under the ``mongo`` marker the real one."""
+    if request.param == "fake":
+        return FakeMongoClient()
+    return request.getfixturevalue("real_mongo")

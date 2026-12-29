@@ -234,7 +234,7 @@ export function useMatchScoring(props: ScoringProps, sync: MatchSync) {
     if (!tb) return
     const entry: ScoreEntry = { value: payload.points, clutch: !!payload.clutch, drop: !!payload.drop }
     const previous = replaceTiebreakThrow(tb, player, entry, props.ruleset)
-    if (previous) sync.editTiebreakThrow(entry, previous)
+    if (previous) sync.saveTieBreakerEdit(entry, previous)
     selected.value = null
   }
 
@@ -368,12 +368,6 @@ export function useMatchScoring(props: ScoringProps, sync: MatchSync) {
     const viewing = viewedRound.value
     await reset()
     if (viewing && viewing < currentRound.value) viewedRound.value = viewing
-  })
-
-  // Once an edit that leaves a finished match needing a tie breaker is saved,
-  // the server has reopened the match (settle_edited_match)
-  watch(sync.unsavedCount, (now, before) => {
-    if (now === 0 && before > 0 && sync.finished.value && tieUnresolved.value) sync.finished.value = false
   })
 
   return {

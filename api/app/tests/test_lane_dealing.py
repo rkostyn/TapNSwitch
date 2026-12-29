@@ -12,7 +12,7 @@ from app.repositories.match_repository import MatchRepository
 from app.services import event_stages, lane_dealing, lanes
 from app.services.errors import ConflictError
 from app.services.lanes import ARENA_LOCK_KEY, ArenaOccupiedError, assign_event_arenas, deal_new_matches
-from app.tests.fakes import FakeMongoClient, FakeRedisClient
+from app.tests.fakes import FakeRedisClient
 
 OWNER = "venue-owner"
 
@@ -46,9 +46,9 @@ class Floor:
             await self.matches.finish_match(match_id, "someone")
 
 
-@pytest.fixture(params=["fake", pytest.param("real", marks=pytest.mark.mongo)])
-def floor(request):
-    return Floor(FakeMongoClient() if request.param == "fake" else request.getfixturevalue("real_mongo"))
+@pytest.fixture
+def floor(mongo):
+    return Floor(mongo)
 
 
 async def test_a_new_match_goes_to_the_shortest_queue_and_the_rest_keep_their_lanes(floor):

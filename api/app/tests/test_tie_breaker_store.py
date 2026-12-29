@@ -4,20 +4,10 @@ fake and, under the ``mongo`` marker, on a real MongoDB (its array paths are
 what the fake imitates)."""
 from datetime import UTC, datetime
 
-import pytest
-
 from app.models.match import MatchCreate
 from app.models.throw import ThrowEdit
 from app.models.tie_breaker import TieBreakerThrow
 from app.repositories.match_repository import MatchRepository
-from app.tests.fakes import FakeMongoClient
-
-
-@pytest.fixture(params=["fake", pytest.param("real", marks=pytest.mark.mongo)])
-def mongo(request):
-    if request.param == "fake":
-        return FakeMongoClient()
-    return request.getfixturevalue("real_mongo")
 
 
 def _throw(player, points=5):

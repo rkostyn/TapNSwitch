@@ -265,11 +265,34 @@ describe('ScoreBoard correcting scores around the Tie Breaker', () => {
 
   it('offers the Tie Breaker once an edit leaves a finished Match level', async () => {
     const board = await finishedMatch()
+    fakeScoringApi.reopenOnNextEdit()
 
     await replace(board, 'Ben', 0, 'Score 5')
 
     expect(buttonWithText(board, 'Start Tie Breaker')).toBeDefined()
     expect(buttonWithText(board, 'Done Editing')).toBeUndefined()
+  })
+
+  it('offers Finish when a second edit settles a Match the first one had Reopened', async () => {
+    const board = await finishedMatch()
+    fakeScoringApi.reopenOnNextEdit()
+    // Both edits are on their way before either is answered
+    let send = () => {}
+    const editThrow = fakeScoringApi.endpoints.editThrow
+    const real = editThrow.getMockImplementation()!
+    editThrow.mockImplementationOnce(async (...args) => {
+      await new Promise<void>(resolve => { send = resolve })
+      return real(...args)
+    })
+    await replace(board, 'Ben', 0, 'Score 5')
+    await replace(board, 'Ben', 1, 'Score 3')
+    send()
+    await flushPromises()
+
+    expect(roundTotals(board, 'Ben')).toEqual(['8'])
+    expect(buttonWithText(board, 'Done Editing')).toBeUndefined()
+    await click(board, 'Finish Match')
+    expect(fakeScoringApi.finished).toEqual(['match-1'])
   })
 
   it('leaves a level Match finished with Tie breaker off', async () => {

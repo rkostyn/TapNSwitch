@@ -319,6 +319,13 @@ class EventRepository:
             {"$set": {"players_locked_at": datetime.now(UTC)}},
         )
 
+    async def unlock_players(self, event_id: str) -> None:
+        """Take back ``lock_players`` while Pool Play's scores are not generated."""
+        collection = await self._collection()
+        await collection.update_one(
+            {"event_id": event_id, "standings_generated_at": None}, {"$set": {"players_locked_at": None}},
+        )
+
     async def update_roster(
         self,
         event_id: str,

@@ -94,7 +94,7 @@ As a user I want to edit a Player from an "Edit" button, even mid-event:
     - A Player who goes home stays in the pairings, and Staff enter their scores.
     - After Generate Scores, Left Early and Removed work again, so a Player who has gone can be taken out before the Bracket is seeded, or brought back. Adding someone new stays closed.
     - Editing a score after Generate Scores doesn't lock the Players again. Pairing another Swiss Round does, until Generate Scores is pressed again.
-    - Deleting the first Throw doesn't unlock them, but generating Swiss Round 1 again while it has no Throws does.
+    - A first Throw entered by mistake doesn't lock them for good: deleting it, while it is the only one, unlocks them.
     - Standard Events and Round Robin Tournaments are never locked.
 As a user I want Pool Play built automatically for the Event's Players:
   - Default Format is Round Robin (everyone plays everyone once)
@@ -188,7 +188,7 @@ As a user, if I select a round, I can update the scores even if the match is fin
   - Tapping a selected score again deselects it. Only its ✕ deletes the score, without asking.
   - A double tap on the pad while a score is selected replaces that score and enters nothing else, and holding a number key enters one score.
   - Once a Round is over (with *Out of reach* on, maybe before every axe is thrown) it takes no new score. Its scores can still be edited, and if an edit means it is no longer over, the pads work again.
-  - A finished Match opened on the scoring screen has a Reopen button. It is refused once a Bracket Match's winner has gone through.
+  - A finished Match opened on the scoring screen has a Reopen button. It is refused once a Bracket Match's winner has gone through, or its Event is closed.
   - An edit that leaves a finished Match needing a Tie Breaker Reopens it, and the screen offers to start the Tie Breaker.
 As a user on a portrait iPad or a phone, the pad switches to whoever throws next and shows that Player's name. In a Ghost Match it stays on the Player. Selecting a score shows its Player's pad, and Staff can still switch by hand.
 A Drop shows as a red "D" on the scoring screen, as on the Lane TV.

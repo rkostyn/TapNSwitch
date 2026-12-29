@@ -9,11 +9,10 @@ from app.logger import get_logger
 from app.models.match import Match
 from app.models.throw import Throw, ThrowEdit, ThrowGet, ThrowsGet, ThrowSubmit
 from app.models.tie_breaker import TieBreakerThrow
-from app.repositories.event_repository import EventRepository
 from app.repositories.match_repository import MatchRepository
 from app.repositories.throw_repository import ThrowRepository
 from app.routes.guards import held_throw_guard, lock_holder, throw_guard
-from app.services import throw_writes
+from app.services import players_lock, throw_writes
 from app.services.access import owned_event, owned_match, owned_round
 from app.services.errors import ConflictError
 from app.services.match_guards import get_match_or_404, load_scorable_match, require_score_writer
@@ -51,10 +50,12 @@ async def submit_throw(
         await require_winner_kept(
             mongo_client, match, lambda throws: [t for t in throws if t.throw_id != body.throw_id] + [body],
         )
-        # Before the Throw is stored, so a Player can't be added in between
-        if match.event_id and match.match_type == "swiss":
-            await EventRepository(mongo_client).lock_players(match.event_id)
-        throw_id = await throw_writes.submit(mongo_client, body, holder)
+        await players_lock.lock_for_throw(mongo_client, match)
+        try:
+            throw_id = await throw_writes.submit(mongo_client, body, holder)
+        except Exception:
+            await players_lock.unlock_if_unthrown(mongo_client, match)
+            raise
     logger.info("Throw submitted with ID: %s", throw_id)
     if match.is_finished:
         await settle_edited_match(mongo_client, match.match_id, holder)
@@ -166,6 +167,7 @@ async def delete_throw(
     await require_winner_kept(mongo_client, match, lambda throws: [t for t in throws if t.throw_id != throw_id])
     if not await throw_writes.delete(mongo_client, match.match_id, throw_id, holder):
         raise HTTPException(status_code=404, detail="Throw not found")
+    await players_lock.unlock_if_unthrown(mongo_client, match)
     # Keep the stored winner honest when scores change after the match ended
     if match.is_finished:
         await settle_edited_match(mongo_client, match.match_id, holder)

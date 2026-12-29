@@ -531,6 +531,11 @@
     justify-content: center;
   }
 
+  /* Both pads sit above the scores, so switching Player doesn't move them */
+  .panel-p2 {
+    order: -1;
+  }
+
   .panel-scores {
     display: flex;
     width: 100%;
