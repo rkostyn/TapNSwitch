@@ -181,12 +181,13 @@ For tournament events the default Format is Swiss (see Tournament below).
 
 As a user, if I select a round, I can update the scores even if the match is finished.
   - If the server refuses an edit (for example, it would change the winner of a Bracket Match whose winner has moved on), the scoring screen shows the server's message and goes back to the score the server has.
-  - Tapping a selected score again deselects it. Only its ✕ deletes the score. (Agreed December 2026, not built yet.)
+  - Tapping a selected score again deselects it. Only its ✕ deletes the score, without asking.
+  - A double tap on the pad while a score is selected replaces that score and enters nothing else, and holding a number key enters one score.
   - Once a Round is over (with *Out of reach* on, maybe before every axe is thrown) it takes no new score. Its scores can still be edited, and if an edit means it is no longer over, the pads work again.
   - A finished Match opened on the scoring screen has a Reopen button. It is refused once a Bracket Match's winner has gone through.
   - An edit that leaves a finished Match needing a Tie Breaker Reopens it, and the screen offers to start the Tie Breaker.
-As a user on a portrait iPad or a phone, the pad switches to whoever throws next and shows that Player's name. In a Ghost Match it stays on the Player. (Agreed December 2026, not built yet.)
-A Drop shows as a red "D" on the scoring screen, as on the Lane TV. (Agreed December 2026, not built yet.)
+As a user on a portrait iPad or a phone, the pad switches to whoever throws next and shows that Player's name. In a Ghost Match it stays on the Player. Selecting a score shows its Player's pad, and Staff can still switch by hand.
+A Drop shows as a red "D" on the scoring screen, as on the Lane TV.
 
 A Match can only be finished once it is decided; the server refuses Finish until then:
   - Every Round it needs is over: every axe thrown, or with *Out of reach* on, one Player can no longer catch up. With *Play all rounds* off, the Match needs Rounds only until one Player has won most of them.

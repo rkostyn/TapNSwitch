@@ -4,7 +4,7 @@
   import type { MatchContext } from '../match'
   import { RULESETS, clutchScoresText, roundTotal, rulesetTag, type PlayerSide, type Ruleset, type ScorePayload } from '../scoring/rules'
   import { useMatchSync } from '../composables/useMatchSync'
-  import { useMatchScoring } from '../composables/useMatchScoring'
+  import { DOUBLE_TAP_MS, useMatchScoring } from '../composables/useMatchScoring'
   import { useTvPublisher } from '../composables/useTvPublisher'
   import { useLaneNext } from '../composables/useLaneNext'
 
@@ -52,6 +52,10 @@
     selectScore,
     confirmReset,
     isSelected,
+    ghostSide,
+    selected,
+    shownThrows,
+    nextThrower,
     reset,
   } = scoring
 
@@ -59,9 +63,6 @@
   const { lane } = useTvPublisher(props, scoring, sync)
   // Who is up next on this lane: shown in place of "Match in Progress" / "Waiting for …"
   const nextUp = useLaneNext(lane, sync.matchId)
-
-  // Narrow layouts show one player's pad at a time; the scores panel is always visible
-  const activeTab = ref<'p1' | 'p2'>('p1')
 
   // Scroll container for the score lines — kept pinned to the bottom as tie-break
   // attempts pile up past the visible five slots
@@ -86,8 +87,27 @@
   const rightDisabled = computed(() => padDisabled(rightPlayer.value))
   const leftClutchAvailable = computed(() => clutchAvailable(leftPlayer.value))
   const rightClutchAvailable = computed(() => clutchAvailable(rightPlayer.value))
-  const applyScoreLeft = (payload: ScorePayload) => score(leftPlayer.value, payload)
-  const applyScoreRight = (payload: ScorePayload) => score(rightPlayer.value, payload)
+
+  // Narrow layouts show one player's pad at a time; the scores panel is always
+  // visible. It is the pad of a selected score's player, else of whoever throws
+  // next; Staff can switch it by hand until the next throw.
+  const shownPlayer = ref<PlayerSide>(1)
+  let padSwitchedAt = 0
+  watch([sync.matchId, displayRound, showTiebreak, shownThrows, selected], () => {
+    const selecting = selected.value && selected.value.player !== ghostSide.value
+    const player = selecting ? selected.value!.player : nextThrower.value
+    if (!player || player === shownPlayer.value) return
+    shownPlayer.value = player
+    if (!selecting) padSwitchedAt = Date.now()
+  }, { immediate: true })
+
+  const isNarrow = () => window.matchMedia?.('(max-width: 1023px)').matches ?? false
+
+  function padScore(player: PlayerSide, payload: ScorePayload) {
+    // The second tap of a double tap lands on the pad that has just switched in
+    if (isNarrow() && Date.now() - padSwitchedAt < DOUBLE_TAP_MS) return
+    score(player, payload)
+  }
 
   const total = roundTotal
 
@@ -119,15 +139,15 @@
   // under IATF) records a regular throw for the left player, or the right player
   // when the left side is locked (its turn is up).
   function handleKeydown(e: KeyboardEvent) {
-    if (e.metaKey || e.ctrlKey || e.altKey) return
+    if (e.repeat || e.metaKey || e.ctrlKey || e.altKey) return
     const el = e.target as HTMLElement | null
     if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable)) return
     if (!/^\d$/.test(e.key)) return
     const points = parseInt(e.key)
     if (!RULESETS[props.ruleset].scores.includes(points)) return
     const payload = { points, clutch: false }
-    if (!leftDisabled.value) applyScoreLeft(payload)
-    else if (!rightDisabled.value) applyScoreRight(payload)
+    if (!leftDisabled.value) score(leftPlayer.value, payload)
+    else if (!rightDisabled.value) score(rightPlayer.value, payload)
     else return
     e.preventDefault()
   }
@@ -144,13 +164,13 @@
     </div>
 
     <div class="tab-bar">
-      <button class="tab-btn" :class="{ active: activeTab === 'p1' }" @click="activeTab = 'p1'">{{ leftName }}</button>
-      <button class="tab-btn" :class="{ active: activeTab === 'p2' }" @click="activeTab = 'p2'">{{ rightName }}</button>
+      <button class="tab-btn" :class="{ active: shownPlayer === leftPlayer }" @click="shownPlayer = leftPlayer">{{ leftName }}</button>
+      <button class="tab-btn" :class="{ active: shownPlayer === rightPlayer }" @click="shownPlayer = rightPlayer">{{ rightName }}</button>
     </div>
 
     <div class="app-layout">
-      <div class="tab-panel panel-p1" :class="{ active: activeTab === 'p1' }">
-        <ScorePad :playerName="leftName" :ruleset="ruleset" :disabled="leftDisabled" :clutchAvailable="leftClutchAvailable" @score="applyScoreLeft" />
+      <div class="tab-panel panel-p1" :class="{ active: shownPlayer === leftPlayer }">
+        <ScorePad :playerName="leftName" :ruleset="ruleset" :disabled="leftDisabled" :clutchAvailable="leftClutchAvailable" @score="padScore(leftPlayer, $event)" />
       </div>
 
       <div class="tab-panel panel-scores">
@@ -177,9 +197,9 @@
                     type="button"
                     class="score-btn"
                     :class="{ selected: isSelected(sidesSwapped ? 2 : 1, i-1) }"
-                    @click="isSelected(sidesSwapped ? 2 : 1, i-1) ? confirmReset() : selectScore(sidesSwapped ? 2 : 1, i-1)"
+                    @click="selectScore(sidesSwapped ? 2 : 1, i-1)"
                   >
-                    {{ leftScores[i-1]?.value }}<sup v-if="leftScores[i-1]?.drop" class="drop-marker">d</sup><span
+                    <span v-if="leftScores[i-1]?.drop" class="drop-marker" role="img" aria-label="Drop">D</span><template v-else>{{ leftScores[i-1]?.value }}</template><span
                       v-if="isUnsaved(leftScores[i-1])" class="unsaved-marker" role="img" aria-label="Unsaved" title="Not saved yet"
                     >•</span>
                   </button>
@@ -189,7 +209,7 @@
                     class="reset-cancel-btn"
                     aria-label="Delete score"
                     @click.stop="confirmReset"
-                  >✕</button>
+                  ><span class="reset-cancel-icon">✕</span></button>
                 </template>
                 <template v-else>–</template>
               </div>
@@ -203,9 +223,9 @@
                     type="button"
                     class="score-btn"
                     :class="{ selected: isSelected(sidesSwapped ? 1 : 2, i-1) }"
-                    @click="isSelected(sidesSwapped ? 1 : 2, i-1) ? confirmReset() : selectScore(sidesSwapped ? 1 : 2, i-1)"
+                    @click="selectScore(sidesSwapped ? 1 : 2, i-1)"
                   >
-                    {{ rightScores[i-1]?.value }}<sup v-if="rightScores[i-1]?.drop" class="drop-marker">d</sup><span
+                    <span v-if="rightScores[i-1]?.drop" class="drop-marker" role="img" aria-label="Drop">D</span><template v-else>{{ rightScores[i-1]?.value }}</template><span
                       v-if="isUnsaved(rightScores[i-1])" class="unsaved-marker" role="img" aria-label="Unsaved" title="Not saved yet"
                     >•</span>
                   </button>
@@ -215,7 +235,7 @@
                     class="reset-cancel-btn"
                     aria-label="Delete score"
                     @click.stop="confirmReset"
-                  >✕</button>
+                  ><span class="reset-cancel-icon">✕</span></button>
                 </template>
                 <template v-else>–</template>
               </div>
@@ -267,8 +287,8 @@
       </div>
       </div>
 
-      <div class="tab-panel panel-p2" :class="{ active: activeTab === 'p2' }">
-        <ScorePad :playerName="rightName" :ruleset="ruleset" :mirrored="true" :disabled="rightDisabled" :clutchAvailable="rightClutchAvailable" @score="applyScoreRight" />
+      <div class="tab-panel panel-p2" :class="{ active: shownPlayer === rightPlayer }">
+        <ScorePad :playerName="rightName" :ruleset="ruleset" :mirrored="true" :disabled="rightDisabled" :clutchAvailable="rightClutchAvailable" @score="padScore(rightPlayer, $event)" />
       </div>
     </div>
 
@@ -552,11 +572,11 @@
   width: 100%;
 }
 
-/* Tie breaker: cap the scrollable score lines at five rows (5 × 40px + 4 × 5px
+/* Tie breaker: cap the scrollable score lines at five rows (5 × 44px + 4 × 5px
    gap) so a sixth-plus sudden-death attempt scrolls without moving the pinned
    header/total or nudging the score pads. */
 .scoreboard-rows.tiebreak-scroll {
-  max-height: 220px;
+  max-height: calc(5 * var(--touch-min) + 20px);
   overflow-y: auto;
 }
 
@@ -584,12 +604,11 @@
   font-size: 1.4rem;
   font-weight: bold;
   color: #334155;
-  padding: 4px 0;
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 4px;
-  height: 40px;
+  height: var(--touch-min);
 }
 
 .score-cell.filled {
@@ -603,6 +622,8 @@
   background: none;
   border: none;
   cursor: pointer;
+  min-width: var(--touch-min);
+  height: var(--touch-min);
   padding: 2px 6px;
   border-radius: 4px;
   line-height: 1;
@@ -622,32 +643,43 @@
   background: #4d3500;
 }
 
+/* Beside the score, out of the flow, so selecting a score moves nothing. The
+   touch area is larger than the circle that shows. */
 .reset-cancel-btn {
-  font-size: 0.75rem;
-  font-weight: bold;
-  color: #e2e8f0;
-  background: #334155;
-  border: none;
-  border-radius: 50%;
-  cursor: pointer;
-  width: 16px;
-  height: 16px;
+  position: absolute;
+  left: calc(50% + var(--touch-min) / 2 + 2px);
+  top: 0;
+  width: var(--touch-min);
+  height: var(--touch-min);
+  display: flex;
+  align-items: center;
+  justify-content: center;
   padding: 0;
-  line-height: 16px;
-  text-align: center;
-  align-self: flex-start;
-  margin-top: 2px;
-  flex-shrink: 0;
+  background: none;
+  border: none;
+  cursor: pointer;
 }
 
-.reset-cancel-btn:hover {
+.reset-cancel-icon {
+  width: 24px;
+  height: 24px;
+  font-size: 0.85rem;
+  font-weight: bold;
+  line-height: 24px;
+  text-align: center;
+  color: #e2e8f0;
+  background: #334155;
+  border-radius: 50%;
+}
+
+.reset-cancel-btn:hover .reset-cancel-icon {
   background: #475569;
 }
 
+/* Red, as on the Lane TV */
 .drop-marker {
-  font-size: 0.55rem;
   font-weight: bold;
-  vertical-align: super;
+  color: #f87171;
 }
 
 /* A score the outbox has not delivered to the server yet */

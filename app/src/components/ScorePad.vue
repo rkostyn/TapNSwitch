@@ -102,6 +102,7 @@
 
 <template>
   <div class="score-pad">
+    <div class="pad-name" aria-hidden="true">{{ playerName }}</div>
     <div class="grid-container" role="group" :aria-label="`${playerName} scoring pad`">
       <div v-for="(item, idx) in displayButtons" :key="idx" class="grid-child" :class="{ wide: item.clutch && wideClutch }">
         <button
@@ -129,6 +130,24 @@
   flex-direction: column;
   align-items: center;
   gap: 20px;
+}
+
+/* Only one pad shows on a narrow screen: say whose it is */
+.pad-name {
+  display: none;
+  max-width: 100%;
+  font-size: 1.2rem;
+  font-weight: bold;
+  color: #e2e8f0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (max-width: 1023px) {
+  .pad-name {
+    display: block;
+  }
 }
 
 .grid-container {

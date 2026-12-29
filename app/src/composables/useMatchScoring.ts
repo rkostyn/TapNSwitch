@@ -52,6 +52,9 @@ export interface ScoringProps {
   ruleset: Ruleset
 }
 
+/** Two taps this close together are one double tap, on the pads. */
+export const DOUBLE_TAP_MS = 350
+
 export function useMatchScoring(props: ScoringProps, sync: MatchSync) {
   const currentRound = ref(1)
   const scores1 = ref<Slot[]>(emptyRound())
@@ -190,6 +193,22 @@ export function useMatchScoring(props: ScoringProps, sync: MatchSync) {
   const padDisabled = (player: PlayerSide) => sync.loadFailed.value || isPadDisabled(player, padState.value)
   const clutchAvailable = (player: PlayerSide) => isClutchAvailable(player, padState.value, props.ruleset)
 
+  /** How many throws each player has in the round or tie breaker on display. */
+  const shownThrows = computed(() => ({ p1: throwCount(displayScores1.value), p2: throwCount(displayScores2.value) }))
+
+  /**
+   * Whose throw comes next in the round or tie breaker on display: whoever has
+   * thrown less, else the player on the left. In a ghost match, always the
+   * player. Null when it is over.
+   */
+  const nextThrower = computed<PlayerSide | null>(() => {
+    if (ghostSide.value) return ghostSide.value === 1 ? 2 : 1
+    if (showTiebreak.value ? !tiebreakActive.value : displayRoundOver.value) return null
+    const { p1, p2 } = shownThrows.value
+    if (p1 !== p2) return p1 < p2 ? 1 : 2
+    return sidesSwapped.value ? 2 : 1
+  })
+
   // --- Actions --------------------------------------------------------------
   // A Tie Breaker restored from the server carries on where it was: its next
   // throw goes into its current attempt, never an old one
@@ -242,12 +261,19 @@ export function useMatchScoring(props: ScoringProps, sync: MatchSync) {
     if (entry) save(entry, g)
   }
 
+  // When a placed score was last replaced: the second tap of a double tap then
+  // finds nothing selected, and must not enter a new throw
+  let replacedAt = 0
+
   // The score panels do double duty: during a tie breaker they record the
   // sudden-death throws; otherwise they score the round on display.
   function score(player: PlayerSide, payload: ScorePayload) {
     if (padDisabled(player)) return
+    const replacing = selected.value?.player === player
+    if (!replacing && Date.now() - replacedAt < DOUBLE_TAP_MS) return
+    replacedAt = replacing ? Date.now() : 0
     if (!showTiebreak.value) applyScore(player, payload)
-    else if (selected.value?.player === player) correctTiebreakThrow(player, payload)
+    else if (replacing) correctTiebreakThrow(player, payload)
     else if (tiebreakActive.value) tiebreakScore(player, payload)
   }
 
@@ -282,8 +308,13 @@ export function useMatchScoring(props: ScoringProps, sync: MatchSync) {
       && !!tiebreak.value && isTiebreakThrowEditable(tiebreak.value, player, index)
   }
 
-  // Score cell helpers
+  /** Select a placed score to replace or delete, or deselect it. */
   function selectScore(player: PlayerSide, index: number) {
+    replacedAt = 0
+    if (isSelected(player, index)) {
+      selected.value = null
+      return
+    }
     if (showTiebreak.value && !canCorrectTiebreak(player, index)) return
     selected.value = { player, index }
   }
@@ -370,6 +401,10 @@ export function useMatchScoring(props: ScoringProps, sync: MatchSync) {
     tieUnresolved,
     padDisabled,
     clutchAvailable,
+    ghostSide,
+    selected,
+    shownThrows,
+    nextThrower,
     // actions
     score,
     startTiebreak,

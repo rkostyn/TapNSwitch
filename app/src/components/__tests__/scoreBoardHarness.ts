@@ -52,6 +52,11 @@ export async function throwRound(wrapper: VueWrapper, first: [string, number[]],
   }
 }
 
+/** Whose pad a narrow screen shows (a wide one shows both). */
+export function padShown(wrapper: VueWrapper): string {
+  return wrapper.find('.tab-panel.active .grid-container').attributes('aria-label')!.replace(' scoring pad', '')
+}
+
 /** A button anywhere on the board, by its text. */
 export function buttonWithText(wrapper: VueWrapper, text: string) {
   return wrapper.findAll('button').find(b => b.text().includes(text))
