@@ -196,6 +196,10 @@ class Event(BaseModel):
         Scores leaves the Players unlocked, pairing more Matches locks them again."""
         return self.closed_to_new_players and self.standings_generated_at is None
 
+    def booking_ids(self) -> list[str]:
+        """The Bookings the Event was made from: several when a session's were merged."""
+        return list(dict.fromkeys(b for b in (self.checkfront_booking_id, *self.checkfront_booking_ids) if b))
+
     def player_ids(self, *statuses: PlayerStatus) -> list[str]:
         """Ids of the players with one of ``statuses`` (default: active)."""
         wanted = statuses or ("active",)
