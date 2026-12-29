@@ -53,7 +53,7 @@ export interface EventDetailHooks {
   onRosterChanged: (event: ApiEvent) => void
   /** The event has been closed. */
   onClosed: () => void
-  /** The event has been deleted, here or on another device. */
+  /** The event has been deleted, here or on another Client. */
   onDeleted: () => void
 }
 
@@ -411,7 +411,7 @@ export function useEventDetail(eventId: () => string, hooks: EventDetailHooks) {
     }, 'Failed to close the event.')
   }
 
-  // First step of a delete: what it would lose, counted afresh as other devices may be scoring
+  // First step of a delete: what it would lose, counted afresh as other Clients may be scoring
   async function askDelete() {
     await run(async () => {
       const [current, throws] = await Promise.all([getMatchesByEvent(eventId()), getThrows({ eventId: eventId() })])
@@ -429,7 +429,7 @@ export function useEventDetail(eventId: () => string, hooks: EventDetailHooks) {
       try {
         await deleteEvent(eventId())
       } catch (e) {
-        // Already deleted, on another device or by a try whose answer was lost
+        // Already deleted, on another Client or by a try whose answer was lost
         if (errorStatus(e) !== 404) throw e
       }
       hooks.onDeleted()

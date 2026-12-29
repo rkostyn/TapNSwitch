@@ -89,7 +89,7 @@ Swiss is paired a round at a time, and every thrower plays once per round. `swis
 
 The bracket takes the top `bracket_size` of the standings (set on `POST /event`, or `players` on `POST /event/{id}/bracket/generate`; omitted: everyone), seeded opposite: 1 v N, 2 v N-1, middle v middle, with byes to the top seeds when the field isn't a power of two.
 
-Group-stage standings (swiss and round robin) rank by match wins (a bye is a win, a level match half), then rounds won, then the best single round, then total axe points, then strength of bracket (the opponents' match wins added up, over finished Matches and counting Removed opponents). Each standing carries `match_wins` and `strength`.
+Group-stage standings (swiss and round robin) rank by match wins (a bye is a win, a level match half), then rounds won, then the best single round, then total axe points, then Strength of Schedule (the opponents' match wins added up, over finished Matches and counting Removed opponents). Each standing carries `match_wins` and `strength`.
 
 ## Event types
 

@@ -20,7 +20,7 @@ describe('EventsModal new Event form', () => {
   })
   afterEach(() => { document.body.innerHTML = '' })
 
-  it.each(['Standard group', 'Tournament'])('starts a %s on 3 Rounds a Match and 2 Swiss Rounds', async type => {
+  it.each(['Standard group', 'Tournament'])('starts a %s on 3 Rounds a Match and 2 Swiss Rounds', async type => { // glossary-ok: the button's text
     const wrapper = mount(EventsModal, { attachTo: document.body })
     await flushPromises()
     button('+ New Event').click()

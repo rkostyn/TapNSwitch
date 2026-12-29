@@ -49,7 +49,7 @@ describe('EventDetail Delete', () => {
 
     await press('Delete Event')
     expect(popupText()).toContain('2 matches with scores in Thursday will be lost for good')
-    expect(popupText()).not.toContain('another device')
+    expect(popupText()).not.toContain('another Client')
     expect(popupText()).not.toContain('imported')
     await press('Continue')
     expect(api.deleteEvent).not.toHaveBeenCalled()
@@ -64,12 +64,12 @@ describe('EventDetail Delete', () => {
     await open()
     api.getMatchesByEvent.mockResolvedValue([mine])
     await press('Delete Event')
-    expect(popupText()).not.toContain('another device')
+    expect(popupText()).not.toContain('another Client')
     await press('Cancel', popup()!)
 
     api.getMatchesByEvent.mockResolvedValue([mine, { match_id: 'm2', is_locked: true, locked_by: 'other' }])
     await press('Delete Event')
-    expect(popupText()).toContain('A match is open on another device')
+    expect(popupText()).toContain('A match is open on another Client')
     await press('Continue')
     expect(popupText()).toContain('Are you sure?')
   })

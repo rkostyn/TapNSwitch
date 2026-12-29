@@ -579,7 +579,7 @@
               <template v-else>No match in <strong>{{ event?.event_name }}</strong> has scores.</template>
             </p>
             <p v-if="deleting.openElsewhere" class="regen-note delete-warning">
-              {{ deleting.openElsewhere === 1 ? 'A match is' : `${deleting.openElsewhere} matches are` }} open on another device. Its scores can't be saved once the event is deleted.
+              {{ deleting.openElsewhere === 1 ? 'A match is' : `${deleting.openElsewhere} matches are` }} open on another Client. Its scores can't be saved once the event is deleted.
             </p>
             <p v-if="bookingNote" class="confirm-text">{{ bookingNote }} You can still create an event for it by hand.</p>
             <div class="modal-actions">
