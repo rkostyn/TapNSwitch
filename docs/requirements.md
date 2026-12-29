@@ -62,11 +62,11 @@ As a user I want a Lane TV that shows only the match (names on the correct sides
   - The booking search and Sync only show in Menu for a Venue with a booking system set up.
   - A Lane TV is a deep link locked to one Lane by the Lane's UUID (`/#/tv/{lane uuid}`); it waits for the API to push the Lane's state.
   - Editing the Floor leaves the links and TVs of the Lanes it keeps untouched; a Lane TV only shows "link was replaced" when its link is regenerated or its Lane removed, not after a momentary failed lookup.
-  - A User with no Venue name set gets no name on their Lane TVs; the name they sign in with is never shown on a public screen. (Agreed December 2026, not built yet.)
+  - A User with no Venue name set gets no name on their Lane TVs; the name they sign in with is never shown on a public screen.
   - The Lane TV has its own style, legible from 10-15 ft: the score only, no scoring buttons.
   - Both the Lane TV and the scoring screen show what is On Deck on that Lane.
   - When an Event is put on one or more Arenas, its matches are dealt onto those Arenas' Lanes, so each Lane has a fixed Lane Queue.
-    - Matches already dealt keep their Lane. New ones (the next Swiss Round, late entrants, the Bracket) each go to the shortest Lane Queue, counting a Match being thrown. Only changing the Event's Arenas deals them all again. (Agreed December 2026, not built yet.)
+    - Matches already dealt keep their Lane. New ones (the next Swiss Round, late entrants, the Bracket) each go to the shortest Lane Queue, counting a Match being thrown. Only changing the Event's Arenas deals them all again.
   - With nothing being thrown, the Lane TV shows "Waiting for match"; it goes back to that after the Venue's Lane TV timeout (default an hour) without a score.
   - The scoring Client publishes to the Lane its match was dealt onto; there is no lane picker on the scoreboard.
 As a user I want the ability to add Players to an event. 
@@ -236,7 +236,7 @@ As Staff I want to load a tournament bracket from an Urban bracket.
 As Staff I want Pool Play generation to deal matches onto that Event's Lanes.
   - Default Format is Swiss (optional Round Robin)
   - Occupied Arenas expand to 2 Lanes each (Red · Lane 1 / Red · Lane 2)
-  - Generated matches rotate across those Lanes
+  - Each generated match goes to the shortest Lane Queue of those Lanes
 As Staff I want to assign Players from that Bracket onto Baltimore Lanes.
   - 6 Arenas, named by color: red, green, blue, yellow, white, black
   - Each Arena has 2 Lanes, so two people can throw at the same time
@@ -245,6 +245,7 @@ As Staff I want the Floor view to show which Bracket match is on which Arena.
 As Staff I want a Board per tournament showing who is On Deck on each Lane, plus standings (`/#/board/{event id}`).
   - Anyone can open the Board link (e.g. on their phone); it is the event id and needs no sign in.
   - Once the Bracket is generated, it replaces the standings on the Board.
+  - A match shows as "Now" only on the Lane it was dealt to, and no longer once it has gone the Venue's Lane TV timeout without a score.
   - Bracket matches are dealt onto the event's Lanes like Pool Play.
 
 ## Splash Page
