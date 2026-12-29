@@ -11,6 +11,7 @@ Bracket). Pool Play Matches (the first Swiss Round for Swiss) are generated.
 import random
 
 from app.db.mongo import DB_NAME, MongoClient
+from app.db.redis import RedisClient
 from app.logger import get_logger
 from app.models.event import EventCreate
 from app.repositories.event_repository import EventRepository
@@ -54,7 +55,9 @@ def random_names(count: int, rng: random.Random) -> list[str]:
     return rng.sample(pool, count)
 
 
-async def seed_dev_events(mongo_client: MongoClient, rng: random.Random | None = None) -> int:
+async def seed_dev_events(
+    mongo_client: MongoClient, redis_client: RedisClient, rng: random.Random | None = None,
+) -> int:
     """Replace the mock events; how many were made (0 outside development)."""
     settings = get_settings()
     if settings.is_production:
@@ -77,6 +80,6 @@ async def seed_dev_events(mongo_client: MongoClient, rng: random.Random | None =
         body = EventCreate(**{**spec, "players": random_names(spec["players"], rng)})
         event = await repo.create_event(body, owner)
         await repo.update_event_fields(event.event_id, {SEED_FIELD: True})
-        await generate_swiss_matches(mongo_client, event.event_id)
+        await generate_swiss_matches(mongo_client, event.event_id, redis_client=redis_client)
     logger.info("Development: replaced %d mock event(s) with %d new ones", len(old), len(MOCK_EVENTS))
     return len(MOCK_EVENTS)

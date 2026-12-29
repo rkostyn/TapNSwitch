@@ -1,6 +1,7 @@
 import pytest
 
 from app.db.mongo import DB_NAME
+from app.tests.conftest import _fake_mongo
 from app.tests.helpers import decide, headers
 
 EVENT_PAYLOAD = {"event_name": "Test Event", "players": ["Alice", "Bob"]}
@@ -22,7 +23,7 @@ def test_create_round(client, auth_token):
     assert data["match_id"] == match_id
     assert data["player_1_id"] == ROUND_PAYLOAD["player_1_id"]
     assert data["sequence"] == ROUND_PAYLOAD["sequence"]
-    assert data["is_locked"] is False
+    assert "is_locked" not in data
 
 
 def test_create_round_keeps_the_client_minted_round_id(client, auth_token):
@@ -95,56 +96,25 @@ def test_get_rounds_by_match(client, auth_token):
     assert [r["sequence"] for r in data] == [1, 2, 3]
 
 
-def test_lock_round(client, auth_token):
+def test_a_round_stored_with_a_lock_still_loads_without_it(client, auth_token):
     match_id = make_match(client, auth_token)
     round_id = client.post("/round", json={**ROUND_PAYLOAD, "match_id": match_id}, headers=headers(auth_token)).json()["round_id"]
-    response = client.post(f"/round/{round_id}/lock", headers=headers(auth_token))
-    assert response.status_code == 200
-    data = response.json()
-    assert data["is_locked"] is True
-    assert data["locked_by"] == "test-user-id-fixed"
-    assert data["locked_at"] is not None
+    stored = next(d for d in _fake_mongo._get_or_create(DB_NAME, "rounds")._docs if d["round_id"] == round_id)
+    stored.update(is_locked=True, locked_by="someone", locked_at=stored["timestamp"])
+
+    one = client.get(f"/round/{round_id}", headers=headers(auth_token))
+    listed = client.get(f"/round/match/{match_id}", headers=headers(auth_token))
+
+    assert (one.status_code, listed.status_code) == (200, 200)
+    assert listed.json() == [one.json()]
+    assert not {"is_locked", "locked_by", "locked_at"} & set(one.json())
 
 
-def test_lock_round_already_locked(client, auth_token):
+@pytest.mark.parametrize("action", ["lock", "unlock"])
+def test_a_round_has_no_lock_of_its_own(client, auth_token, action):
     match_id = make_match(client, auth_token)
     round_id = client.post("/round", json={**ROUND_PAYLOAD, "match_id": match_id}, headers=headers(auth_token)).json()["round_id"]
-    client.post(f"/round/{round_id}/lock", headers=headers(auth_token))
-    response = client.post(f"/round/{round_id}/lock", headers=headers(auth_token))
-    assert response.status_code == 423
-
-
-def test_unlock_round(client, auth_token):
-    match_id = make_match(client, auth_token)
-    round_id = client.post("/round", json={**ROUND_PAYLOAD, "match_id": match_id}, headers=headers(auth_token)).json()["round_id"]
-    client.post(f"/round/{round_id}/lock", headers=headers(auth_token))
-    response = client.post(f"/round/{round_id}/unlock", headers=headers(auth_token))
-    assert response.status_code == 200
-    data = response.json()
-    assert data["is_locked"] is False
-    assert data["locked_by"] is None
-
-
-@pytest.mark.asyncio
-async def test_unlock_round_wrong_user(client, auth_token, mongo_client):
-    event_id = client.post("/event", json=EVENT_PAYLOAD, headers=headers(auth_token)).json()["event_id"]
-    match_id = client.post("/match", json={**MATCH_PAYLOAD, "event_id": event_id}, headers=headers(auth_token)).json()["match_id"]
-    round_id = client.post("/round", json={**ROUND_PAYLOAD, "match_id": match_id}, headers=headers(auth_token)).json()["round_id"]
-    client.post(f"/round/{round_id}/lock", headers=headers(auth_token))
-    collection = await mongo_client.get_collection(DB_NAME, "rounds")
-    await collection.update_one({"round_id": round_id}, {"$set": {"locked_by": "another_user"}})
-    response = client.post(f"/round/{round_id}/unlock", headers=headers(auth_token))
-    assert response.status_code == 403
-
-
-def test_lock_round_not_found(client, auth_token):
-    response = client.post("/round/nonexistent-round-id/lock", headers=headers(auth_token))
-    assert response.status_code == 404
-
-
-def test_unlock_round_not_found(client, auth_token):
-    response = client.post("/round/nonexistent-round-id/unlock", headers=headers(auth_token))
-    assert response.status_code == 404
+    assert client.post(f"/round/{round_id}/{action}", headers=headers(auth_token)).status_code == 404
 
 
 def test_create_round_match_not_found(client, auth_token):

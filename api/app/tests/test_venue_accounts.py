@@ -3,15 +3,18 @@ plus the admin controls for them."""
 import asyncio
 import json
 import uuid
+from datetime import timedelta
 
 import pytest
 
 from app.db.mongo import DB_NAME
 from app.repositories.user_repository import UserRepository
 from app.routes.admin import _delete_user
+from app.services.lane_status import snapshot_key
+from app.services.lanes import ARENA_LOCK_KEY
 from app.tests.checkfront_samples import SAMPLE_BOOKING
 from app.tests.conftest import _fake_mongo, _fake_redis
-from app.tests.helpers import SECRETS_KEY, account_headers, admin_cookies, login, new_account
+from app.tests.helpers import SECRETS_KEY, account_headers, admin_cookies, login, new_account, tv_snapshot
 
 pytestmark = pytest.mark.usefixtures("no_rate_limits")
 
@@ -281,7 +284,7 @@ def test_tv_shows_what_its_lanes_ipad_publishes(client):
     assert idle.status_code == 200
     assert idle.json()["live"] is None and idle.json()["lane_label"] == "Red · Lane 1"
 
-    snapshot = {"leftName": "Ann", "rightName": "Ben", "match_id": "m1"}
+    snapshot = tv_snapshot("m1")
     assert client.put("/tv/lane/red-1", json=snapshot, headers=ha).status_code == 200
     assert client.get(f"/tv/{red_a}").json()["live"]["leftName"] == "Ann"
     assert client.get(f"/tv/{red_b}").json()["live"] is None  # another floor's red lane
@@ -320,7 +323,7 @@ async def test_tv_stream_pushes_changes_and_ends_when_the_link_is_regenerated(cl
     first = json.loads((await anext(stream))[len("data: "):])
     assert first["lane_id"] == "green-1" and first["live"] is None
 
-    client.put("/tv/lane/green-1", json={"leftName": "Ann"}, headers=headers)
+    client.put("/tv/lane/green-1", json=tv_snapshot(), headers=headers)
     pushed = json.loads((await anext(stream))[len("data: "):])
     assert pushed["live"]["leftName"] == "Ann" and pushed["live"]["scored_at"]
 
@@ -347,7 +350,7 @@ async def test_tv_stream_rides_out_a_momentary_failed_lookup(client, redis_clien
     links = await _fake_mongo.get_collection(DB_NAME, "lane_links")
     doc = await links.find_one({"lane_uuid": link["lane_uuid"]}, {"_id": 0})
     await links.delete_one({"lane_uuid": link["lane_uuid"]})
-    client.put("/tv/lane/green-1", json={"leftName": "Ann"}, headers=headers)
+    client.put("/tv/lane/green-1", json=tv_snapshot(), headers=headers)
     pending = asyncio.create_task(anext(stream))
     await asyncio.sleep(0.01)
     await links.insert_one(doc)
@@ -445,7 +448,7 @@ def test_tournament_board_shows_lanes_on_deck_and_live_standings(client):
     client.put(f"/event/{event_id}/arenas", json={"arena_ids": ["blue"]}, headers=headers)
     matches = client.post(f"/event/{event_id}/swiss/generate", headers=headers).json()
     first = next(m for m in matches if m["arena_id"] == "blue-1")
-    client.put("/tv/lane/blue-1", json={"match_id": first["match_id"]}, headers=headers)
+    client.put("/tv/lane/blue-1", json=tv_snapshot(first["match_id"]), headers=headers)
 
     board = client.get(f"/event/{event_id}/board")
     assert board.status_code == 200
@@ -457,6 +460,66 @@ def test_tournament_board_shows_lanes_on_deck_and_live_standings(client):
     assert lanes["blue-2"]["now"] is None and lanes["blue-2"]["on_deck"]
     assert data["standings_final"] is False
     assert {row["name"] for row in data["standings"]} == {"Ann", "Ben", "Cal", "Dee"}
+
+
+@pytest.fixture
+def two_lanes(client):
+    """An Event on Blue with a Match open and published on each Lane:
+    (user, headers, event_id, {lane_id: match_id})."""
+    account = new_account("now")
+    headers = account_headers(client, account)
+    event_id = _event(client, headers, arena_ids=["blue"])["event_id"]
+    matches = client.post(f"/event/{event_id}/swiss/generate", headers=headers).json()
+    opened = {}
+    for lane in ("blue-1", "blue-2"):
+        opened[lane] = next(m["match_id"] for m in matches if m["arena_id"] == lane)
+        assert client.post(f"/match/{opened[lane]}/lock", headers=headers).status_code == 200
+        assert client.put(f"/tv/lane/{lane}", json=tv_snapshot(opened[lane]), headers=headers).status_code == 200
+    return account, headers, event_id, opened
+
+
+def _now(client, event_id):
+    board = client.get(f"/event/{event_id}/board").json()
+    return {lane["lane_id"]: lane["now"] and lane["now"]["match_id"] for lane in board["lanes"]}
+
+
+def test_the_board_and_the_lane_tv_drop_an_idle_match_together(client, two_lanes):
+    account, headers, event_id, opened = two_lanes
+    assert _now(client, event_id) == opened
+
+    key = snapshot_key(account["user_id"], "blue-1")
+    stored = json.loads(_fake_redis._store[key])
+    _fake_redis._store[key] = json.dumps({**stored, "scored_at": stored["scored_at"] - 90 * 60})
+
+    # Still open on its Client, but without a score for longer than the timeout
+    assert client.get("/lanes/blue-1/state", headers=headers).json()["live"] is None
+    assert _now(client, event_id) == {"blue-1": None, "blue-2": opened["blue-2"]}
+
+    scored = tv_snapshot(opened["blue-1"], leftScores=[{"value": 5, "drop": False}] + [None] * 4)
+    client.put("/tv/lane/blue-1", json=scored, headers=headers)
+    assert _now(client, event_id) == opened
+
+
+def test_an_open_match_with_nothing_published_is_now_until_the_timeout(client, two_lanes):
+    _, headers, event_id, opened = two_lanes
+    client.delete("/tv/lane/blue-1", headers=headers)
+    assert _now(client, event_id) == opened
+
+    stored = next(d for d in _fake_mongo._get_or_create(DB_NAME, "matches")._docs if d["match_id"] == opened["blue-1"])
+    stored["locked_at"] -= timedelta(minutes=90)
+    assert _now(client, event_id)["blue-1"] is None
+    client.put("/account", json={"tv_idle_minutes": 0}, headers=headers)  # never times out
+    assert _now(client, event_id) == opened
+
+
+def test_a_match_is_now_only_on_the_lane_it_was_dealt_to(client, two_lanes):
+    _, headers, event_id, opened = two_lanes
+    # A stale Client publishes the Match dealt to blue-1 on blue-2 as well
+    client.put("/tv/lane/blue-2", json=tv_snapshot(opened["blue-1"]), headers=headers)
+    assert _now(client, event_id) == opened
+
+    client.post(f"/match/{opened['blue-2']}/unlock", headers=headers)
+    assert _now(client, event_id) == {"blue-1": opened["blue-1"], "blue-2": None}
 
 
 def test_tournament_bracket_is_dealt_onto_the_lanes(client):
@@ -627,14 +690,14 @@ def test_an_account_adds_and_removes_arenas_and_lanes(client):
     assert (pit["name"], pit["text_color"]) == ("The Pit", "#ffffff")
 
     # The new lanes work for TVs and the lane board; another account's floor is untouched
-    assert client.put("/tv/lane/axe-pit-1", json={"leftName": "Ann"}, headers=headers).status_code == 200
+    assert client.put("/tv/lane/axe-pit-1", json=tv_snapshot(), headers=headers).status_code == 200
     assert "axe-pit" in [a["arena_id"] for a in client.get("/lanes", headers=headers).json()["arenas"]]
     assert "axe-pit" not in [a["arena_id"] for a in client.get("/floor", headers=account_headers(client, other)).json()["arenas"]]
 
     removed_uuid = _links(client, headers)["axe-pit-1"]
     assert client.delete("/floor/arenas/axe-pit", headers=headers).status_code == 200
     assert client.get(f"/tv/{removed_uuid}").status_code == 404
-    assert client.put("/tv/lane/axe-pit-1", json={}, headers=headers).status_code == 404
+    assert client.put("/tv/lane/axe-pit-1", json=tv_snapshot(), headers=headers).status_code == 404
 
 
 def test_arenas_in_use_cannot_be_removed(client):
@@ -664,7 +727,24 @@ def test_floor_edits_and_tv_links_from_the_app(client):
 # Matches follow their group onto its lanes
 # ---------------------------------------------------------------------------
 
-def test_matches_are_dealt_when_a_group_is_put_on_arenas(client):
+async def test_an_event_that_cannot_be_put_on_its_arenas_is_not_kept(client, monkeypatch):
+    account = new_account("create-busy")
+    headers = account_headers(client, account)
+    monkeypatch.setattr("app.services.lanes.ARENA_LOCK_WAIT_SECONDS", 0)
+    await _fake_redis.acquire_lock(f"{ARENA_LOCK_KEY}:{account['user_id']}", 10)
+
+    body = {"event_name": "Night", "players": ["Ann", "Ben"], "arena_ids": ["red"]}
+    assert client.post("/event", json=body, headers=headers).status_code == 409
+    assert client.get("/event", headers=headers).json() == []
+
+
+def _lanes(client, headers, event_id):
+    """Each Match's Lane, in the order the Matches were made."""
+    matches = client.get(f"/match/event/{event_id}", headers=headers).json()
+    return {m["match_id"]: m["arena_id"] for m in sorted(matches, key=lambda m: m["sequence"])}
+
+
+def test_changing_an_events_arenas_deals_its_waiting_matches_again(client):
     account = new_account("deal")
     headers = account_headers(client, account)
     event_id = _event(client, headers)["event_id"]
@@ -672,20 +752,20 @@ def test_matches_are_dealt_when_a_group_is_put_on_arenas(client):
     assert all(m["arena_id"] is None for m in matches)  # not on a color yet
 
     client.put(f"/event/{event_id}/arenas", json={"arena_ids": ["red"]}, headers=headers)
-    by_seq = sorted(client.get(f"/match/event/{event_id}", headers=headers).json(), key=lambda m: m["sequence"])
-    assert [m["arena_id"] for m in by_seq] == ["red-1", "red-2"] * 3
+    dealt = _lanes(client, headers, event_id)
+    assert list(dealt.values()) == ["red-1", "red-2"] * 3
 
-    # A match open on a device keeps its lane when the group moves
-    client.post(f"/match/{by_seq[0]['match_id']}/lock", headers=headers)
-    client.put(f"/event/{event_id}/arenas", json={"arena_ids": ["blue", "green"]}, headers=headers)
-    after = {m["match_id"]: m["arena_id"] for m in client.get(f"/match/event/{event_id}", headers=headers).json()}
-    assert after[by_seq[0]["match_id"]] == "red-1"
-    rest = [after[m["match_id"]] for m in by_seq[1:]]
-    assert rest == ["blue-1", "blue-2", "green-1", "green-2", "blue-1"]
+    # A Match being thrown keeps its Lane and counts in its Lane Queue
+    thrown, *waiting = dealt
+    client.post(f"/match/{thrown}/lock", headers=headers)
+    client.put(f"/event/{event_id}/arenas", json={"arena_ids": ["red", "blue"]}, headers=headers)
+    after = _lanes(client, headers, event_id)
+    assert after[thrown] == "red-1"
+    assert [after[m] for m in waiting] == ["red-2", "blue-1", "blue-2", "red-1", "red-2"]
 
     # And next-up on each lane is exactly its own queue
     state = client.get("/lanes/blue-2/state", headers=headers).json()
-    assert state["next"]["match_id"] == by_seq[2]["match_id"]
+    assert state["next"]["match_id"] == waiting[2]
 
 
 # ---------------------------------------------------------------------------
@@ -707,14 +787,12 @@ def test_score_time_only_moves_when_the_score_changes():
 
 
 def test_tv_falls_back_to_waiting_after_the_accounts_timeout(client, redis_client):
-    from app.services.lane_status import snapshot_key
-
     account = new_account("idle")
     headers = account_headers(client, account)
     link = _links(client, headers)["black-1"]
     assert client.get("/account", headers=headers).json()["tv_idle_minutes"] == 60
 
-    client.put("/tv/lane/black-1", json={"leftScores": [5]}, headers=headers)
+    client.put("/tv/lane/black-1", json=tv_snapshot(), headers=headers)
     assert client.get(f"/tv/{link}").json()["live"] is not None
 
     # Last score 90 minutes ago
@@ -736,6 +814,31 @@ def test_account_sets_its_venue_name(client):
     assert client.get("/floor", headers=headers).json()["venue_name"] == "Durham Urban Axes"
     client.put("/account", json={"venue_name": ""}, headers=headers)
     assert client.get("/account", headers=headers).json()["venue_name"] == ""
+
+
+def test_public_screens_never_show_the_sign_in_name_or_user_id(client):
+    account = new_account("private")
+    headers = account_headers(client, account)
+    event = _event(client, headers, arena_ids=["red"])
+    matches = client.post(f"/event/{event['event_id']}/swiss/generate", headers=headers).json()
+    on_red_1 = next(m for m in matches if m["arena_id"] == "red-1")
+    # Without a Client id the Lock is held under the user id
+    client.post(f"/match/{on_red_1['match_id']}/lock", headers=headers)
+    client.put("/tv/lane/red-1", json=tv_snapshot(on_red_1["match_id"]), headers=headers)
+
+    tv = client.get(f"/tv/{_links(client, headers)['red-1']}")
+    board = client.get(f"/event/{event['event_id']}/board")
+
+    assert tv.json()["venue"] is None
+    for shown in (tv, board):
+        assert shown.status_code == 200
+        assert on_red_1["match_id"] in shown.text  # Match and Player ids stay, by decision
+        assert account["name"] not in shown.text and account["user_id"] not in shown.text
+    # Signed-in screens still say whose Floor it is
+    assert client.get("/lanes", headers=headers).json()["venue"] == account["name"]
+
+    client.put("/account", json={"venue_name": "Durham Urban Axes"}, headers=headers)
+    assert client.get(f"/tv/{_links(client, headers)['red-1']}").json()["venue"] == "Durham Urban Axes"
 
 
 def test_account_default_ruleset_is_iatf_until_set(client):

@@ -178,7 +178,7 @@ async function confirmDelete() {
         <div class="related-section">
             <div class="related-header">Rounds ({{ children | length }})</div>
             <table class="related-table">
-                <thead><tr><th></th><th>id</th><th>players</th><th>seq</th><th>timestamp</th><th>status</th></tr></thead>
+                <thead><tr><th></th><th>id</th><th>players</th><th>seq</th><th>timestamp</th></tr></thead>
                 <tbody>
                 {% for r in children %}
                 <tr>
@@ -187,7 +187,6 @@ async function confirmDelete() {
                     <td>{{ r.player_1_id }} vs {{ r.player_2_id }}</td>
                     <td>{{ r.sequence }}</td>
                     <td class="ts">{{ r.timestamp | datetimeformat }}</td>
-                    <td>{% if r.is_locked %}<span class="badge badge-locked">locked</span>{% endif %}</td>
                 </tr>
                 {% endfor %}
                 </tbody>
@@ -213,7 +212,6 @@ async function confirmDelete() {
                     <td>
                         {% if r.is_drop %}<span class="badge badge-drop">drop</span>{% endif %}
                         {% if r.clutch_called %}<span class="badge badge-clutch">clutch</span>{% endif %}
-                        {% if r.is_premier %}<span class="badge badge-premier">premier</span>{% endif %}
                     </td>
                 </tr>
                 {% endfor %}

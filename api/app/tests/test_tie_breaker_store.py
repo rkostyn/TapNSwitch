@@ -29,17 +29,17 @@ async def test_attempts_are_written_in_order_and_once_per_player(mongo):
     match = await repo.create_match(MatchCreate(player_1_id="a", player_2_id="b", sequence=1), event=None)
     mid = match.match_id
 
-    assert await repo.add_tie_breaker_throw(mid, 0, _throw("a"), phase="bull", opens=True)
+    assert await repo.add_tie_breaker_throw(mid, 0, _throw("a"), phase="bull", opens=True, holder="ipad-one")
     # Someone else opened attempt 1 first
-    assert not await repo.add_tie_breaker_throw(mid, 0, _throw("b"), phase="bull", opens=True)
+    assert not await repo.add_tie_breaker_throw(mid, 0, _throw("b"), phase="bull", opens=True, holder="ipad-one")
     # Attempt 3 can't open before attempt 2
-    assert not await repo.add_tie_breaker_throw(mid, 2, _throw("b"), phase="bull", opens=True)
-    assert await repo.add_tie_breaker_throw(mid, 0, _throw("b"), phase="bull", opens=False)
+    assert not await repo.add_tie_breaker_throw(mid, 2, _throw("b"), phase="bull", opens=True, holder="ipad-one")
+    assert await repo.add_tie_breaker_throw(mid, 0, _throw("b"), phase="bull", opens=False, holder="ipad-one")
     # A second Throw by the same Player in one attempt
-    assert not await repo.add_tie_breaker_throw(mid, 0, _throw("b", 3), phase="bull", opens=False)
-    assert await repo.add_tie_breaker_throw(mid, 1, _throw("a", 7), phase="clutch", opens=True)
+    assert not await repo.add_tie_breaker_throw(mid, 0, _throw("b", 3), phase="bull", opens=False, holder="ipad-one")
+    assert await repo.add_tie_breaker_throw(mid, 1, _throw("a", 7), phase="clutch", opens=True, holder="ipad-one")
     # Attempt 1 is old now
-    assert not await repo.add_tie_breaker_throw(mid, 0, _throw("a", 1), phase="bull", opens=False)
+    assert not await repo.add_tie_breaker_throw(mid, 0, _throw("a", 1), phase="bull", opens=False, holder="ipad-one")
 
     stored = await repo.get_match(mid)
     assert [(a.phase, [(t.player_id, t.points) for t in a.throws]) for a in stored.tie_breaker] == [
@@ -52,20 +52,20 @@ async def test_only_a_throw_in_the_latest_attempt_is_edited(mongo):
     repo = MatchRepository(mongo)
     match = await repo.create_match(MatchCreate(player_1_id="a", player_2_id="b", sequence=1), event=None)
     mid = match.match_id
-    await repo.add_tie_breaker_throw(mid, 0, _throw("a", 3), phase="bull", opens=True)
-    await repo.add_tie_breaker_throw(mid, 0, _throw("b", 3), phase="bull", opens=False)
+    await repo.add_tie_breaker_throw(mid, 0, _throw("a", 3), phase="bull", opens=True, holder="ipad")
+    await repo.add_tie_breaker_throw(mid, 0, _throw("b", 3), phase="bull", opens=False, holder="ipad")
 
-    assert await repo.edit_tie_breaker_throw(mid, 0, 1, "b-3", ThrowEdit(points=0, is_drop=True))
+    assert await repo.edit_tie_breaker_throw(mid, 0, 1, "b-3", ThrowEdit(points=0, is_drop=True), holder="ipad")
     # The same score again is no refusal
-    assert await repo.edit_tie_breaker_throw(mid, 0, 1, "b-3", ThrowEdit(points=0, is_drop=True))
+    assert await repo.edit_tie_breaker_throw(mid, 0, 1, "b-3", ThrowEdit(points=0, is_drop=True), holder="ipad")
     # Another Throw is stored there
-    assert not await repo.edit_tie_breaker_throw(mid, 0, 0, "b-3", ThrowEdit(points=5))
+    assert not await repo.edit_tie_breaker_throw(mid, 0, 0, "b-3", ThrowEdit(points=5), holder="ipad")
     stored = await repo.get_match(mid)
     assert [(t.throw_id, t.points, t.is_drop) for t in stored.tie_breaker[0].throws] == [("a-3", 3, False), ("b-3", 0, True)]
 
-    await repo.add_tie_breaker_throw(mid, 1, _throw("a", 1), phase="bull", opens=True)
+    await repo.add_tie_breaker_throw(mid, 1, _throw("a", 1), phase="bull", opens=True, holder="ipad")
     # Attempt 1 is old now
-    assert not await repo.edit_tie_breaker_throw(mid, 0, 1, "b-3", ThrowEdit(points=5))
+    assert not await repo.edit_tie_breaker_throw(mid, 0, 1, "b-3", ThrowEdit(points=5), holder="ipad")
 
     await repo.finish_match(mid)
-    assert not await repo.edit_tie_breaker_throw(mid, 1, 0, "a-1", ThrowEdit(points=5))
+    assert not await repo.edit_tie_breaker_throw(mid, 1, 0, "a-1", ThrowEdit(points=5), holder="ipad")

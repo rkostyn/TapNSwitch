@@ -4,12 +4,13 @@ publishes the live match to its lane with ``PUT /tv/lane/{lane_id}``."""
 import asyncio
 import json
 
-from fastapi import APIRouter, Body, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
 
 from app.db.mongo import MongoClient
 from app.db.redis import RedisClient
 from app.dependencies import get_current_user, get_mongo_client, get_redis_client, rate_limit
+from app.models.tv import TvSnapshot
 from app.services.floors import get_floor, resolve_lane
 from app.services.lane_status import SNAPSHOT_TTL_SECONDS, lane_state, snapshot_key, stamp_snapshot
 
@@ -31,7 +32,7 @@ async def _check_lane(mongo_client: MongoClient, owner: str, lane_id: str) -> No
 @router.put("/tv/lane/{lane_id}")
 async def publish_lane(
     lane_id: str,
-    snapshot: dict = Body(...),
+    body: TvSnapshot,
     current_user: str = Depends(get_current_user),
     mongo_client: MongoClient = Depends(get_mongo_client),
     redis_client: RedisClient = Depends(get_redis_client),
@@ -40,6 +41,7 @@ async def publish_lane(
     back to "waiting for match" once the score stops changing for the
     account's TV timeout."""
     await _check_lane(mongo_client, current_user, lane_id)
+    snapshot = body.model_dump()
     if len(json.dumps(snapshot)) > MAX_SNAPSHOT_BYTES:
         raise HTTPException(status_code=413, detail="Snapshot too large")
     key = snapshot_key(current_user, lane_id)

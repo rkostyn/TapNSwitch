@@ -18,7 +18,6 @@ class ThrowSubmit(BaseModel):
     event_id: Optional[str] = Field(default=None, max_length=64)
     points: int = Field(ge=0)
     clutch_called: Optional[bool] = False
-    is_premier: Optional[bool] = False
     is_drop: Optional[bool] = False
 
     @model_validator(mode="after")
@@ -32,7 +31,6 @@ class ThrowEdit(BaseModel):
     """A new score for a Throw already stored: same Player, Round and place."""
     points: int = Field(ge=0)
     clutch_called: Optional[bool] = False
-    is_premier: Optional[bool] = False
     is_drop: Optional[bool] = False
 
 
@@ -56,5 +54,4 @@ class Throw(BaseModel):
     event_id: Optional[str] = None
     points:  int
     clutch_called: Optional[bool] = False
-    is_premier: Optional[bool] = False
     is_drop: Optional[bool] = False

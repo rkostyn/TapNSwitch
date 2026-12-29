@@ -20,6 +20,3 @@ class Round(BaseModel):
     player_2_id: str
     sequence: int
     timestamp: datetime
-    is_locked: bool = False
-    locked_by: Optional[str] = None
-    locked_at: Optional[datetime] = None

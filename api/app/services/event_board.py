@@ -9,7 +9,6 @@ from app.services.floors import get_floor
 from app.services.lane_status import (
     DEFAULT_TV_IDLE_MINUTES,
     describe,
-    live_or_idle,
     next_on_lane,
     now_on_lane,
     snapshot_key,
@@ -29,8 +28,7 @@ async def event_board(mongo_client: MongoClient, redis_client: RedisClient, even
     idle = await tv_idle_minutes(mongo_client, event.owner) if event.owner else DEFAULT_TV_IDLE_MINUTES
     for lane_id in floor.lanes_for(event.arena_ids):
         stored = await redis_client.get(snapshot_key(event.owner, lane_id)) if event.owner else None
-        live = live_or_idle(stored, idle)
-        now = now_on_lane(matches, lane_id, live)
+        now = now_on_lane(matches, lane_id, stored, idle)
         if now:
             claimed.add(now.match_id)
         on_deck = next_on_lane(event, matches, lane_id, claimed)

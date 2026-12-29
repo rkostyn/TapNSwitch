@@ -1,9 +1,17 @@
 """Editing a thrower during an event: rename, leave early, remove."""
 import uuid
 
+import pytest
+
+from app.db.mongo import DB_NAME
 from app.models.event import Event
+from app.repositories.event_repository import EventRepository
+from app.repositories.match_repository import MatchRepository
 from app.services import roster_edits
+from app.services.match_results import resolve_walkovers
 from app.services.tournament import GHOST_PLAYER_ID
+from app.tests.conftest import _fake_mongo
+from app.tests.fakes import FakeCollection
 from app.tests.helpers import generate, headers, win
 
 GHOST = GHOST_PLAYER_ID
@@ -118,6 +126,63 @@ def test_leaving_mid_bracket_walks_the_opponent_through(client, auth_token):
     assert after[second["match_id"]]["is_finished"]
     assert after[second["match_id"]]["winner_id"] == other
     assert after[final["match_id"]]["player_2_id"] == other
+
+
+@pytest.fixture
+def left_bracket(client, auth_token):
+    """A Bracket of four whose second semifinal has lost a Player who left, with
+    the walkover not run: (event_id, leaver, other, semifinal, final)."""
+    event = _event(client, auth_token)
+    event_id = event["event_id"]
+    for match in generate(client, auth_token, event_id):
+        win(client, auth_token, match, match["player_1_id"])
+    _scores(client, auth_token, event_id)
+    bracket = client.post(f"/event/{event_id}/bracket/generate", json={}, headers=headers(auth_token)).json()
+    _, semifinal, final = sorted(bracket, key=lambda m: (m["bracket_round"], m["bracket_slot"]))
+    leaver, other = semifinal["player_1_id"], semifinal["player_2_id"]
+    stored = next(d for d in _fake_mongo._get_or_create(DB_NAME, "events")._docs if d["event_id"] == event_id)
+    next(p for p in stored["roster"] if p["player_id"] == leaver)["status"] = "left"
+    return event_id, leaver, other, semifinal["match_id"], final["match_id"]
+
+
+async def _resolve(event_id):
+    await resolve_walkovers(_fake_mongo, await EventRepository(_fake_mongo).get_event(event_id))
+
+
+async def test_a_walkover_is_finished_with_its_winner_in_one_write(client, auth_token, left_bracket, monkeypatch):
+    event_id, _, other, semifinal, final = left_bracket
+    states = []
+
+    # The Match as a crash after each write would leave it
+    async def recorded(self, *args, **kwargs):
+        result = await update(self, *args, **kwargs)
+        states.extend((d["is_finished"], d["winner_id"]) for d in self._docs if d.get("match_id") == semifinal)
+        return result
+
+    update = FakeCollection.find_one_and_update
+    monkeypatch.setattr(FakeCollection, "find_one_and_update", recorded)
+    await _resolve(event_id)
+
+    assert states and set(states) == {(True, other)}
+
+
+async def test_a_walkover_cut_short_before_its_winner_moved_on_is_completed(client, auth_token, left_bracket, monkeypatch):
+    event_id, _, other, semifinal, final = left_bracket
+
+    async def crash(*args, **kwargs):
+        raise RuntimeError("the API stopped here")
+
+    with monkeypatch.context() as stopped:
+        stopped.setattr(MatchRepository, "set_bracket_player", crash)
+        with pytest.raises(RuntimeError):
+            await _resolve(event_id)
+    after = {m["match_id"]: m for m in _matches(client, auth_token, event_id)}
+    assert (after[semifinal]["winner_id"], after[final]["player_2_id"]) == (other, None)
+
+    await _resolve(event_id)
+
+    after = {m["match_id"]: m for m in _matches(client, auth_token, event_id)}
+    assert after[final]["player_2_id"] == other
 
 
 def test_a_returning_player_keeps_their_id(client, auth_token):

@@ -3,21 +3,27 @@ import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
+from pymongo.errors import DuplicateKeyError
+
+from app.db.mongo import MongoClient
 from app.db.redis import RedisClient
 from app.models.event import Event
 from app.models.floor import Floor
 from app.models.lane import ArenaCard, LaneBoard, LaneGroup, LaneInfo, Venue, VenueArena
 from app.repositories.event_repository import EventRepository
 from app.services.errors import ConflictError
-from app.services.floors import get_floor
+from app.services.floors import get_floor, venue_label
 from app.services.lane_dealing import deal_onto_lanes
 from app.venue import VENUE_NAME, default_floor
 
 # Assignments are check-then-write across several event documents, which a
 # single Mongo update cannot make atomic (and the standalone deployment has no
 # multi-document transactions). Every assignment therefore runs under one
-# short Redis lock. Nothing else claims arenas: finishing an event only frees
-# them, and the admin PATCH allowlist excludes arena_ids.
+# short Redis lock, and so does every deal of matches onto lanes. Nothing else
+# claims arenas: finishing an event only frees them, and the admin PATCH
+# allowlist excludes arena_ids. The lock can expire on a slow assignment, so the
+# write itself is refused if the event moved meanwhile, or if another open event
+# has the arena (the unique index on events' owner and arena_ids).
 ARENA_LOCK_KEY = "lock:arena_assignment"
 ARENA_LOCK_TTL_SECONDS = 10
 ARENA_LOCK_WAIT_SECONDS = 3.0
@@ -88,14 +94,16 @@ async def build_lane_board(repo: EventRepository, owner: str) -> LaneBoard:
         )
         for arena in venue_arenas(floor)
     ]
-    return LaneBoard(venue=floor.venue_name or VENUE_NAME, arenas=arenas, waiting=waiting)
+    return LaneBoard(venue=await venue_label(repo.mongo_client, owner), arenas=arenas, waiting=waiting)
 
 
 @asynccontextmanager
-async def arena_assignment_lock(redis_client: RedisClient, owner: str | None = None) -> AsyncIterator[None]:
-    """One assignment at a time per floor."""
+async def arena_assignment_lock(
+    redis_client: RedisClient, owner: str | None = None, wait_seconds: float | None = None,
+) -> AsyncIterator[None]:
+    """One assignment or deal at a time per floor."""
     key = f"{ARENA_LOCK_KEY}:{owner}" if owner else ARENA_LOCK_KEY
-    deadline = time.monotonic() + ARENA_LOCK_WAIT_SECONDS
+    deadline = time.monotonic() + (ARENA_LOCK_WAIT_SECONDS if wait_seconds is None else wait_seconds)
     while (token := await redis_client.acquire_lock(key, ARENA_LOCK_TTL_SECONDS)) is None:
         if time.monotonic() >= deadline:
             raise ConflictError("Another arena assignment is in progress; try again")
@@ -115,24 +123,43 @@ async def assign_event_arenas(
     floor = await get_floor(repo.mongo_client, event.owner) if event.owner else default_floor()
     wanted = floor.normalize(arena_ids)
     async with arena_assignment_lock(redis_client, event.owner):
-        updated = await _assign_unlocked(repo, event, wanted)
-    # The group's matches follow it onto its new lanes
-    if wanted != event.arena_ids:
-        await deal_onto_lanes(repo.mongo_client, updated)
+        updated, moved = await _assign_unlocked(repo, event, wanted)
+        # The Event's matches follow it onto its new lanes
+        await deal_onto_lanes(repo.mongo_client, event.event_id, again=moved)
     return updated
 
 
-async def _assign_unlocked(repo: EventRepository, event: Event, wanted: list[str]) -> Event:
+async def deal_new_matches(mongo_client: MongoClient, redis_client: RedisClient, event: Event) -> None:
+    """Deal matches just added to ``event`` onto the lanes of the arenas it is on
+    by now. They are already stored, so this waits out a lock left behind."""
+    wait = ARENA_LOCK_TTL_SECONDS + ARENA_LOCK_WAIT_SECONDS
+    async with arena_assignment_lock(redis_client, event.owner, wait):
+        await deal_onto_lanes(mongo_client, event.event_id)
+
+
+async def _check_arenas_free(repo: EventRepository, event: Event, wanted: list[str]) -> None:
     # Only events on the same floor can clash
-    open_events = await repo.get_open_events(event.owner)
-    for other in open_events:
+    for other in await repo.get_open_events(event.owner):
         if other.event_id == event.event_id:
             continue
         taken = set(other.arena_ids)
         clash = next((arena_id for arena_id in wanted if arena_id in taken), None)
         if clash:
             raise ArenaOccupiedError(clash, other)
-    updated = await repo.update_event_fields(event.event_id, {"arena_ids": wanted})
-    if not updated:
+
+
+async def _assign_unlocked(repo: EventRepository, event: Event, wanted: list[str]) -> tuple[Event, bool]:
+    """The event on its ``wanted`` arenas, and whether that moved it."""
+    current = await repo.get_event(event.event_id)
+    if not current:
         raise ValueError("Event not found")
-    return updated
+    await _check_arenas_free(repo, event, wanted)
+    try:
+        updated = await repo.move_to_arenas(event.event_id, current.arena_ids, wanted)
+    except DuplicateKeyError:
+        # Another event took one of them since the check: the lock had expired
+        await _check_arenas_free(repo, event, wanted)
+        updated = None
+    if not updated:
+        raise ConflictError("The event or its arenas changed on another Client; try again")
+    return updated, wanted != current.arena_ids

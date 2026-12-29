@@ -12,7 +12,7 @@ from app.services import cascade
 from app.services.access import owned_event
 from app.services.errors import ConflictError, NotFoundError
 from app.services.event_stages import get_open_event
-from app.services.match_guards import get_match_or_404, load_scorable_match, require_lock_holder
+from app.services.match_guards import get_match_or_404, load_scorable_match, require_lock_holder, require_score_writer
 from app.services.match_results import (
     WINNER_MOVED_ON,
     decide_match_winner,
@@ -152,7 +152,8 @@ async def edit_tie_breaker_throw(
     )
     await check_throw(mongo_client, match, edited, replacing=throw_id)
     repo = MatchRepository(mongo_client)
-    if not await repo.edit_tie_breaker_throw(match_id, index, position, throw_id, body):
+    if not await repo.edit_tie_breaker_throw(match_id, index, position, throw_id, body, holder=holder):
+        require_score_writer(await get_match_or_404(repo, match_id), holder)
         raise ConflictError("The Tie Breaker changed while this Throw was sent; reload the Match")
     return await repo.get_match(match_id)
 

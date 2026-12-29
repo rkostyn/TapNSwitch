@@ -70,37 +70,3 @@ async def delete_round(
     repo = RoundRepository(mongo_client)
     if not await repo.delete_round(round_id):
         raise HTTPException(status_code=404, detail="Round not found")
-
-
-@router.post("/{round_id}/lock", response_model=Round, dependencies=[Depends(round_guard)])
-async def lock_round(
-    round_id: str,
-    current_user: str = Depends(get_current_user),
-    mongo_client: MongoClient = Depends(get_mongo_client),
-):
-    repo = RoundRepository(mongo_client)
-    existing = await repo.get_round(round_id)
-    if not existing:
-        raise HTTPException(status_code=404, detail="Round not found")
-    result = await repo.lock_round(round_id, current_user)
-    if not result:
-        logger.warning("Lock attempt on already-locked round %s", round_id)
-        raise HTTPException(status_code=423, detail="Round is already locked")
-    return result
-
-
-@router.post("/{round_id}/unlock", response_model=Round, dependencies=[Depends(round_guard)])
-async def unlock_round(
-    round_id: str,
-    current_user: str = Depends(get_current_user),
-    mongo_client: MongoClient = Depends(get_mongo_client),
-):
-    repo = RoundRepository(mongo_client)
-    existing = await repo.get_round(round_id)
-    if not existing:
-        raise HTTPException(status_code=404, detail="Round not found")
-    result = await repo.unlock_round(round_id, current_user)
-    if not result:
-        logger.warning("Unlock attempt failed for round %s — not locked by caller", round_id)
-        raise HTTPException(status_code=403, detail="Round is locked by another user")
-    return result

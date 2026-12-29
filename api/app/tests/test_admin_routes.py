@@ -9,8 +9,10 @@ import base64
 import hashlib
 
 import pytest
+from pymongo.errors import DuplicateKeyError
 
 from app.tests.conftest import ADMIN_PASSWORD, ADMIN_USERNAME, _fake_redis, seed_admin_session
+from app.tests.fakes import FakeCollection
 from app.tests.helpers import admin_cookies, admin_sign_in, headers, login, post_admin_sign_in
 
 _LOGOUT_TOKEN = "test-admin-logout-token-fixed"
@@ -123,6 +125,17 @@ def test_patch_admin_doc_unauthenticated(client, auth_token):
     event_id = client.post("/event", json={"event_name": "Test Event", "players": ["Alice", "Bob"]}, headers=headers(auth_token)).json()["event_id"]
     response = client.patch(f"/admin/events/{event_id}", json={"is_finished": True})
     assert response.status_code == 401
+
+
+def test_patch_admin_doc_that_a_unique_index_refuses_is_409(client, auth_token, monkeypatch):
+    event_id = client.post("/event", json={"event_name": "Reopened", "players": ["Alice", "Bob"]}, headers=headers(auth_token)).json()["event_id"]
+
+    async def refused(self, *args, **kwargs):
+        raise DuplicateKeyError("another Event is on that Arena")
+
+    monkeypatch.setattr(FakeCollection, "update_one", refused)
+    response = client.patch(f"/admin/events/{event_id}", json={"is_finished": False}, cookies=admin_cookies())
+    assert response.status_code == 409
 
 
 def test_patch_admin_doc_unknown_collection(client):

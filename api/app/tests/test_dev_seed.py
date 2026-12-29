@@ -6,7 +6,7 @@ import bcrypt
 from app.bootstrap.dev_seed import MOCK_EVENTS, SEED_FIELD, seed_dev_events
 from app.db.mongo import DB_NAME
 from app.repositories.match_repository import MatchRepository
-from app.tests.fakes import FakeMongoClient
+from app.tests.fakes import FakeMongoClient, FakeRedisClient
 
 
 async def _mongo_with_admin():
@@ -19,7 +19,7 @@ async def _mongo_with_admin():
 
 async def test_nothing_outside_development(monkeypatch):
     monkeypatch.setenv("ENV", "production")
-    assert await seed_dev_events(await _mongo_with_admin()) == 0
+    assert await seed_dev_events(await _mongo_with_admin(), FakeRedisClient()) == 0
 
 
 async def test_mock_events_are_made_and_replaced_on_each_start(monkeypatch):
@@ -29,9 +29,9 @@ async def test_mock_events_are_made_and_replaced_on_each_start(monkeypatch):
     events = await mongo.get_collection(DB_NAME, "events")
     await events.insert_one({"event_id": "real", "owner": "admin-id", "players": ["Keep", "Me"], "timestamp": "x"})
 
-    assert await seed_dev_events(mongo, random.Random(1)) == 6
+    assert await seed_dev_events(mongo, FakeRedisClient(), random.Random(1)) == 6
     first = {d["event_id"] for d in events._docs if d.get(SEED_FIELD)}
-    assert await seed_dev_events(mongo, random.Random(2)) == 6
+    assert await seed_dev_events(mongo, FakeRedisClient(), random.Random(2)) == 6
     second = [d for d in events._docs if d.get(SEED_FIELD)]
     assert len(second) == 6 and first.isdisjoint(d["event_id"] for d in second)
     assert any(d["event_id"] == "real" for d in events._docs)  # other events untouched
@@ -68,4 +68,4 @@ async def test_mock_events_are_made_and_replaced_on_each_start(monkeypatch):
 async def test_no_admin_no_mock_events(monkeypatch):
     monkeypatch.setenv("ENV", "development")
     monkeypatch.setenv("INITIAL_ADMIN_USERNAME", "nobody")
-    assert await seed_dev_events(FakeMongoClient()) == 0
+    assert await seed_dev_events(FakeMongoClient(), FakeRedisClient()) == 0

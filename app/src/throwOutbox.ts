@@ -195,8 +195,9 @@ export function createThrowOutbox() {
     return created
   }
 
-  /** Record the Rounds the server has for a Match (round sequence -> round_id). */
+  /** Record the Rounds the server has for a Match (round sequence -> round_id), and forget any it no longer has. */
   function rememberRounds(matchId: string, roundIdBySeq: Record<number, string>) {
+    for (const key of [...rounds.keys()]) if (key.startsWith(`${matchId}:`)) rounds.delete(key)
     for (const [seq, roundId] of Object.entries(roundIdBySeq)) rounds.set(`${matchId}:${seq}`, roundId)
   }
 

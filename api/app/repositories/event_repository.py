@@ -280,6 +280,13 @@ class EventRepository:
         )
         return Event(**doc) if doc else None
 
+    async def move_to_arenas(self, event_id: str, current: list[str], wanted: list[str]) -> Event | None:
+        """Put an open event on ``wanted``. None if it is finished or no longer on
+        ``current``; ``DuplicateKeyError`` if another open event has one of them."""
+        # An event stored before arenas existed has no field and is on none
+        on = {"arena_ids": current} if current else {"arena_ids": {"$in": [[], None]}}
+        return await self.update_event_fields_where(event_id, {**on, "is_finished": False}, {"arena_ids": wanted})
+
     async def set_event_type(
         self, event_id: str, current: EventType, new: EventType, pairing_style: PairingStyle
     ) -> Event | None:

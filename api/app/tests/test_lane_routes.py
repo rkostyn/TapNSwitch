@@ -239,8 +239,8 @@ async def test_standard_and_tournament_events_coexist():
     floor = await assign_event_arenas(repo, redis, floor, ["red"])
     tourney = await assign_event_arenas(repo, redis, tourney, ["blue", "green"])
 
-    floor_matches = await generate_swiss_matches(mongo, floor.event_id)
-    tourney_matches = await generate_swiss_matches(mongo, tourney.event_id)
+    floor_matches = await generate_swiss_matches(mongo, floor.event_id, redis_client=redis)
+    tourney_matches = await generate_swiss_matches(mongo, tourney.event_id, redis_client=redis)
     assert len(floor_matches) == 6 and {m.arena_id for m in floor_matches} == {"red-1", "red-2"}
     assert [m.arena_id for m in tourney_matches] == ["blue-1", "blue-2"]  # swiss round 1
 
@@ -257,8 +257,8 @@ async def test_standard_and_tournament_events_coexist():
             "points": 5, "timestamp": event.timestamp,
         })
         await repo.update_roster(event.event_id, lambda roster, _late: roster_edits.add(roster, "Eve"))
-    floor_all = await generate_swiss_matches(mongo, floor.event_id)
-    tourney_all = await generate_swiss_matches(mongo, tourney.event_id)
+    floor_all = await generate_swiss_matches(mongo, floor.event_id, redis_client=redis)
+    tourney_all = await generate_swiss_matches(mongo, tourney.event_id, redis_client=redis)
     floor_eve = (await repo.get_event(floor.event_id)).roster[-1].player_id
     tourney_eve = (await repo.get_event(tourney.event_id)).roster[-1].player_id
     floor_new = [m for m in floor_all if floor_eve in (m.player_1_id, m.player_2_id)]

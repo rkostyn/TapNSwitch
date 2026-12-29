@@ -96,7 +96,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     await migrate_tie_breaker_rounds(client)
     # Development only: fresh mock events for the initial admin
     try:
-        await seed_dev_events(client)
+        await seed_dev_events(client, redis)
     except Exception:
         logger.exception("Could not create the development mock events")
     sync_task = asyncio.create_task(_checkfront_sync_loop(client))
