@@ -1,13 +1,14 @@
 // One event's data and actions for EventDetail: loading the event and its
 // matches, the roster (add/remove/late), group-stage config and generation,
 // swiss scores, the bracket, per-match rounds, opening a match (with lock
-// takeover), switching the event type, and closing the event. Every action shares one busy flag and one
+// takeover), switching the event type, and closing or deleting the event. Every action shares one busy flag and one
 // error message, shown in EventDetail's error banner.
 
 import { computed, ref } from 'vue'
 import {
   addPlayer,
   apiErrorMessage,
+  deleteEvent,
   errorStatus,
   finishEvent,
   generateBracket,
@@ -17,6 +18,7 @@ import {
   getEvent,
   getMatchesByEvent,
   getStandings,
+  getThrows,
   playerLeaves,
   removedNameChoice,
   removePlayer,
@@ -34,6 +36,7 @@ import {
   type SwissStanding,
 } from '../api'
 import { isDelayedByLate, matchLabel, sortForMatchList } from '../eventMatches'
+import { getOrCreateClientId } from '../clientId'
 import { eventTypeOf, eventTypeRules, pairingStyleOf } from '../eventType'
 import { lockForScoring } from '../matchLock'
 import type { SelectMatchPayload } from '../match'
@@ -50,6 +53,8 @@ export interface EventDetailHooks {
   onRosterChanged: (event: ApiEvent) => void
   /** The event has been closed. */
   onClosed: () => void
+  /** The event has been deleted, here or on another device. */
+  onDeleted: () => void
 }
 
 export function useEventDetail(eventId: () => string, hooks: EventDetailHooks) {
@@ -77,6 +82,9 @@ export function useEventDetail(eventId: () => string, hooks: EventDetailHooks) {
   const bracketPlayers = ref<number | null>(null)
   // Quarterfinals, semifinals and final; null: as the rest
   const bracketFinalsRounds = ref<number | null>(null)
+
+  // What deleting the event would lose, while Staff are asked
+  const deleting = ref<{ scoredMatches: number; openElsewhere: number } | null>(null)
 
   // Takeover state: a match another device holds, awaiting override confirmation
   const takeover = ref<{ match: ApiMatch; lockedBy: string } | null>(null)
@@ -123,7 +131,7 @@ export function useEventDetail(eventId: () => string, hooks: EventDetailHooks) {
     } catch (e) {
       console.error(`Failed to load event ${eventId()}`, e)
       event.value = null
-      error.value = 'Failed to load event.'
+      error.value = errorStatus(e) === 404 ? 'This event no longer exists.' : 'Failed to load event.'
       loading.value = false
       return
     }
@@ -403,6 +411,31 @@ export function useEventDetail(eventId: () => string, hooks: EventDetailHooks) {
     }, 'Failed to close the event.')
   }
 
+  // First step of a delete: what it would lose, counted afresh as other devices may be scoring
+  async function askDelete() {
+    await run(async () => {
+      const [current, throws] = await Promise.all([getMatchesByEvent(eventId()), getThrows({ eventId: eventId() })])
+      const clientId = getOrCreateClientId()
+      deleting.value = {
+        scoredMatches: new Set(throws.map(t => t.match_id)).size,
+        openElsewhere: current.filter(m => m.is_locked && m.locked_by !== clientId).length,
+      }
+    }, 'Could not check what deleting the event would lose.')
+  }
+
+  async function confirmDelete() {
+    deleting.value = null
+    await run(async () => {
+      try {
+        await deleteEvent(eventId())
+      } catch (e) {
+        // Already deleted, on another device or by a try whose answer was lost
+        if (errorStatus(e) !== 404) throw e
+      }
+      hooks.onDeleted()
+    }, 'Failed to delete the event.')
+  }
+
   return {
     event,
     matches,
@@ -449,6 +482,9 @@ export function useEventDetail(eventId: () => string, hooks: EventDetailHooks) {
     selectMatch,
     confirmTakeover,
     changeEventType,
+    deleting,
+    askDelete,
+    confirmDelete,
     closeEvent,
   }
 }

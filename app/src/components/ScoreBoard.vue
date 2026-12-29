@@ -22,7 +22,7 @@
   }>()
 
   const sync = useMatchSync(() => props.matchContext)
-  const { syncError, finishing, loadFailed, unsavedCount, isUnsaved } = sync
+  const { syncError, finishing, loadFailed, gone, unsavedCount, isUnsaved } = sync
   const scoring = useMatchScoring(props, sync)
   const {
     currentRound,
@@ -140,7 +140,8 @@
   <div class="scoreboard-root">
     <div v-if="syncError" class="round-bar">
       <span class="sync-error">{{ syncError }}</span>
-      <button v-if="loadFailed" type="button" class="retry-load-btn" @click="resetGame">Try again</button>
+      <button v-if="gone" type="button" class="retry-load-btn" @click="emit('matchDone')">Back to Events</button>
+      <button v-else-if="loadFailed" type="button" class="retry-load-btn" @click="resetGame">Try again</button>
     </div>
 
     <div class="tab-bar">

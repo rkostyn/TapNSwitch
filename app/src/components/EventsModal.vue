@@ -14,6 +14,7 @@
     close: []
     selectMatch: [payload: SelectMatchPayload]
     rosterChanged: [event: ApiEvent]
+    eventDeleted: [eventId: string]
   }>()
 
   const view = ref<'list' | 'create' | 'detail'>(props.initialEventId ? 'detail' : 'list')
@@ -29,6 +30,12 @@
   function openEvent(event: ApiEvent) {
     selectedEventId.value = event.event_id
     view.value = 'detail'
+  }
+
+  function onEventDeleted(eventId: string) {
+    view.value = 'list'
+    void loadEvents()
+    emit('eventDeleted', eventId)
   }
 
   function onSelectMatch(payload: SelectMatchPayload) {
@@ -200,6 +207,7 @@
           @back="view = 'list'; loadEvents()"
           @selectMatch="onSelectMatch"
           @rosterChanged="emit('rosterChanged', $event)"
+          @deleted="onEventDeleted"
         />
 
         <!-- List view -->

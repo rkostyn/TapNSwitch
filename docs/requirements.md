@@ -156,9 +156,10 @@ When a Client picks its next match, favor the matches on its Lane (the Lane it l
   - Matches on other Lanes of the event stay one tap away under "More matches".
 As a user, I have a button to close an event. 
 As a user, by default I don't see closed events.
-As a user, I can delete an Event of mine, open or closed, from Event Detail. (Agreed December 2026, not built yet.)
+As a user, I can delete an Event of mine, open or closed, from Event Detail.
   - It asks twice. The first prompt says how many Matches with scores will be lost for good, and warns if a Match is open on another Client; the second is a final confirm.
-  - Deleting an Event made from a Booking is remembered: Sync and webhooks don't create it again, and the prompt says so.
+  - Deleting an Event made from a Booking is remembered: Sync and webhooks don't create it again, and the prompt says so. Every Booking merged into the Event is remembered, for a year; another Booking for the same session still comes in. The admin panel's delete does the same.
+  - A Client with one of its Matches open says the Match was deleted, and stops trying to save its scores.
 
 Baltimore Floor (keep this simple):
   - 6 Arenas, named by color: red, green, blue, yellow, white, black

@@ -181,6 +181,13 @@
     player2Name.value = displayPlayer(context.player2Id, event.roster)
   }
 
+  // One of its Matches may be on the scoring screen, behind the Events list
+  function onEventDeleted(eventId: string) {
+    if (matchContext.value?.eventId !== eventId) return
+    matchContext.value = null
+    scoreboardDone.value = true
+  }
+
   function onMatchDone() {
     const eventId = matchContext.value?.eventId ?? null
     matchContext.value = null
@@ -207,6 +214,7 @@
       @selectMatch="onSelectMatch"
       @selectGroup="onSelectGroup"
       @rosterChanged="onRosterChanged"
+      @eventDeleted="onEventDeleted"
     />
 
     <div class="content">

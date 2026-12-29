@@ -42,3 +42,21 @@ describe('EventsModal new Event form', () => {
     wrapper.unmount()
   })
 })
+
+describe('EventsModal after an Event is deleted', () => {
+  it('goes back to the Events list, loaded again', async () => {
+    vi.resetAllMocks()
+    api.getEvents.mockResolvedValue([])
+    const detail = { name: 'EventDetail', emits: ['deleted'], template: '<button @click="$emit(\'deleted\', \'e1\')">deleted</button>' }
+    const wrapper = mount(EventsModal, { attachTo: document.body, props: { initialEventId: 'e1' }, global: { stubs: { EventDetail: detail } } })
+    await flushPromises()
+
+    button('deleted').click()
+    await flushPromises()
+
+    expect(document.body.textContent).toContain('No events today.')
+    expect(api.getEvents).toHaveBeenCalledTimes(2)
+    expect(wrapper.emitted('eventDeleted')).toEqual([['e1']])
+    wrapper.unmount()
+  })
+})

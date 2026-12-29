@@ -136,7 +136,7 @@ Event
 
 **Finishing:** Once an event or match is marked finished, no new child records can be created under it.
 
-**Deleting:** `DELETE /event/{id}` also deletes the event's matches, their rounds, and its throws; `DELETE /match/{id}` also deletes the match's rounds and throws. The admin delete for `events` and `matches` does the same. Deleting a User in the admin panel signs them out everywhere and removes all their Events, their Matches outside any Event, their Floor and their Lane TV links. Admins can't delete their own User (`409`). A token whose User is gone or disabled is refused.
+**Deleting:** `DELETE /event/{id}` also deletes the event's matches, their rounds, and its throws; `DELETE /match/{id}` also deletes the match's rounds and throws. The admin delete for `events` and `matches` does the same. Deleting an Event first remembers its Bookings in `deleted_bookings` (User, `source` and Booking id), and a Sync or webhook ignores those (the webhook answers 202), so they don't create it again. Deleting a User in the admin panel signs them out everywhere and removes all their Events, their Matches outside any Event, their Floor and their Lane TV links. Admins can't delete their own User (`409`). A token whose User is gone or disabled is refused.
 
 **Rosters:** each thrower has a UUID (`roster[].player_id`) that matches, throws, `late_players` and standings refer to, so renaming moves no scores. `players` lists the names of active throwers. Events stored before this use the name as the id. Roster edits are versioned conditional updates, so two devices editing one roster cannot overwrite each other. Leaving early keeps a thrower in the standings; removing does not. Either way their unthrown group matches become solo matches for the opponent, and bracket opponents advance. Arena assignment (`PUT /event/{id}/arenas`) runs under a short Redis lock so two groups cannot claim the same arena.
 
@@ -146,7 +146,7 @@ Stored documents carry no schema version. A change to what is stored is handled 
 
 - **Startup migrations** (`app/bootstrap/`, called from `lifespan` in `app/main.py`) rewrite older documents: `migrate_owners.py`, `migrate_tie_breakers.py`, `remove_twin_rounds.py`. They run on every start, so each must be safe to repeat: it finds the documents still in the old form, and does nothing when there are none. What it can't decide it leaves alone and logs.
 - **Defaults on reading.** A field added later has a default in its model, or where it is read (`ruleset_or_default`), so an older document loads without being rewritten. A field no longer used, such as `venue_id` on Throws, is ignored on reading and not removed from the store.
-- **Expiry.** Events, Matches, Rounds and Throws are deleted a year after their `timestamp` by TTL indexes, so their older forms go away by themselves. Users, Floors and Lane TV links don't expire: code that reads those must cope with the oldest form until a migration rewrites it.
+- **Expiry.** Events, Matches, Rounds, Throws and the remembered Bookings of deleted Events are deleted a year after their `timestamp` by TTL indexes, so their older forms go away by themselves. Users, Floors and Lane TV links don't expire: code that reads those must cope with the oldest form until a migration rewrites it.
 
 Indexes are listed in `app/db/indexes.json` and created on every start (`app/db/indexes.py`). One that can't be built, because its definition changed or the data holds duplicates, is logged and skipped. An existing index is never changed or dropped; [deploy/README.md](../deploy/README.md#changing-an-index) has the steps to do that by hand.
 
@@ -172,7 +172,7 @@ Login expects `credentials` as a base64-encoded (UTF-8) `username:password` stri
 |---|---|---|---|
 | `POST` | `/event` | Yes | Create an event; optional `arena_ids` puts it on those colors at once (409, and nothing created, if one is taken); scoring options `tiebreakers` (on: a match level on rounds goes to big axe; off: the higher total wins, level totals tie, bracket matches still go to big axe), `out_of_reach` (off), `play_all_rounds` (on), `finals_rounds_per_match` (quarterfinals, semifinals and final) |
 | `GET` | `/event/{event_id}` | Yes | Get event by ID (owning account only) |
-| `DELETE` | `/event/{event_id}` | Yes | Delete event |
+| `DELETE` | `/event/{event_id}` | Yes | Delete an Event, open or closed, with everything in it; its Bookings are not imported again |
 | `POST` | `/event/{event_id}/lock` | Yes | Lock event |
 | `POST` | `/event/{event_id}/unlock` | Yes | Unlock event |
 | `POST` | `/event/{event_id}/finish` | Yes | Mark event as finished |

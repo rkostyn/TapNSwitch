@@ -21,6 +21,7 @@
     back: []
     selectMatch: [payload: SelectMatchPayload]
     rosterChanged: [event: ApiEvent]
+    deleted: [eventId: string]
   }>()
 
   const clientId = getOrCreateClientId()
@@ -35,6 +36,9 @@
 
   // Close-event confirmation
   const closing = ref(false)
+
+  // Delete-event confirmation: what will be lost, then a final confirm
+  const deleteStep = ref<'losses' | 'final'>('losses')
 
   const {
     event,
@@ -82,6 +86,9 @@
     confirmTakeover,
     changeEventType,
     closeEvent,
+    deleting,
+    askDelete,
+    confirmDelete,
   } = useEventDetail(() => props.eventId, {
     onLoaded(loaded) {
       if (loaded.bracket_generated_at) activeTab.value = 'bracket'
@@ -90,6 +97,7 @@
     onMatchSelected: payload => emit('selectMatch', payload),
     onRosterChanged: updated => emit('rosterChanged', updated),
     onClosed: () => emit('back'),
+    onDeleted: () => emit('deleted', props.eventId),
   })
 
   const roster = computed(() => event.value?.roster ?? [])
@@ -181,6 +189,21 @@
   }
 
   onMounted(load)
+
+  // The Bookings the event came from, for the delete prompt; '' for one made by hand
+  const bookingNote = computed(() => {
+    const source = bookingSourceLabel(event.value?.source, event.value?.booking_system)
+    if (!source) return ''
+    const count = event.value?.checkfront_booking_ids?.length ?? 1
+    return count > 1
+      ? `Its ${count} bookings from ${source} won't be imported again.`
+      : `Its booking from ${source} won't be imported again.`
+  })
+
+  async function startDelete() {
+    deleteStep.value = 'losses'
+    await askDelete()
+  }
 
   async function confirmCloseEvent() {
     closing.value = false
@@ -534,7 +557,47 @@
         :disabled="busy"
         @click="closing = true"
       >Close Event</button>
+
+      <!-- Set apart from Close Event, so neither is tapped for the other -->
+      <div class="delete-event">
+        <button class="outline-pill-btn danger-btn" :disabled="busy" @click="startDelete">Delete Event</button>
+      </div>
     </template>
+
+    <!-- Delete event: two popups, closed only by ✕ or Cancel -->
+    <Teleport to="body">
+      <div v-if="deleting" class="modal-overlay">
+        <div class="modal delete-modal" role="dialog" aria-modal="true" aria-labelledby="delete-event-title">
+          <button type="button" class="modal-close" aria-label="Close" @click="deleting = null">✕</button>
+          <template v-if="deleteStep === 'losses'">
+            <h2 id="delete-event-title" class="modal-title">Delete this event?</h2>
+            <p class="confirm-text">
+              <template v-if="deleting.scoredMatches">
+                <strong>{{ deleting.scoredMatches }} match{{ deleting.scoredMatches === 1 ? '' : 'es' }} with scores</strong>
+                in <strong>{{ event?.event_name }}</strong> will be lost for good.
+              </template>
+              <template v-else>No match in <strong>{{ event?.event_name }}</strong> has scores.</template>
+            </p>
+            <p v-if="deleting.openElsewhere" class="regen-note delete-warning">
+              {{ deleting.openElsewhere === 1 ? 'A match is' : `${deleting.openElsewhere} matches are` }} open on another device. Its scores can't be saved once the event is deleted.
+            </p>
+            <p v-if="bookingNote" class="confirm-text">{{ bookingNote }} You can still create an event for it by hand.</p>
+            <div class="modal-actions">
+              <button class="modal-cancel" @click="deleting = null">Cancel</button>
+              <button class="modal-submit danger" @click="deleteStep = 'final'">Continue</button>
+            </div>
+          </template>
+          <template v-else>
+            <h2 id="delete-event-title" class="modal-title">Are you sure?</h2>
+            <p class="confirm-text"><strong>{{ event?.event_name }}</strong> will be deleted for good. This can't be undone.</p>
+            <div class="modal-actions">
+              <button class="modal-cancel" @click="deleting = null">Cancel</button>
+              <button class="modal-submit danger" @click="confirmDelete">Delete for Good</button>
+            </div>
+          </template>
+        </div>
+      </div>
+    </Teleport>
 
     <!-- Close event confirmation -->
     <div v-if="closing" class="confirm-box">
@@ -910,6 +973,16 @@
   font-size: 0.8rem;
   padding: 6px 14px;
 }
+
+.delete-event {
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--color-bg-secondary);
+}
+
+.delete-modal { max-width: 440px; }
+
+.delete-warning { margin-bottom: 8px; }
 
 .my-lane {
   margin: 0;

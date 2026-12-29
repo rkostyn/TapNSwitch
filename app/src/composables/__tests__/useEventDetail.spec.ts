@@ -31,7 +31,7 @@ function event(stored: SwissStanding[] | null): ApiEvent {
 }
 
 function detail() {
-  return useEventDetail(() => 'e1', { onLoaded: () => {}, onMatchSelected: () => {}, onRosterChanged: () => {}, onClosed: () => {} })
+  return useEventDetail(() => 'e1', { onLoaded: () => {}, onMatchSelected: () => {}, onRosterChanged: () => {}, onClosed: () => {}, onDeleted: () => {} })
 }
 
 describe('useEventDetail standings', () => {

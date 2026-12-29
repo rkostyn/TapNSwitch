@@ -125,6 +125,8 @@ export interface ApiEvent {
   source?: 'manual' | 'checkfront' | 'tripworks' | 'booking'
   booking_system?: string | null
   checkfront_booking_code?: string | null
+  /** The Bookings the Event was made from: several when a session's were merged */
+  checkfront_booking_ids?: string[]
   /** Set when the Booking was cancelled in Checkfront (Booking cancelled) */
   booking_cancelled_at?: string | null
   start_timestamp?: string | null
@@ -426,6 +428,11 @@ export async function getLaneBoard(): Promise<LaneBoard> {
 export async function assignEventArenas(eventId: string, arenaIds: string[]): Promise<ApiEvent> {
   const { data } = await http.put(`/event/${eventId}/arenas`, { arena_ids: arenaIds })
   return data
+}
+
+/** Delete an Event with its Matches and their scores. Its Bookings are not imported again. */
+export async function deleteEvent(eventId: string): Promise<void> {
+  await http.delete(`/event/${eventId}`)
 }
 
 export async function finishEvent(eventId: string): Promise<ApiEvent> {

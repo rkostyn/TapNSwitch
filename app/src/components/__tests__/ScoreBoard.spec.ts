@@ -39,6 +39,31 @@ describe('ScoreBoard', () => {
     expect(fakeScoringApi.throws[fakeScoringApi.throws.length - 1]).toMatchObject({ player_id: 'p1', points: 7, clutch_called: true })
   })
 
+  it('says so when the Match was deleted while it was being scored, and stops saving', async () => {
+    vi.useFakeTimers()
+    try {
+      const board = await mountScoreBoard()
+      await tap(board, 'Ana', 'Score 5')
+      fakeScoringApi.refuseNext('submitThrow', 404, 'Match not found')
+      fakeScoringApi.refuseNext('getMatch', 404, 'Match not found')
+      const sent = fakeScoringApi.endpoints.submitThrow.mock.calls.length
+
+      await tap(board, 'Ben', 'Score 3')
+      await vi.advanceTimersByTimeAsync(10 * RETRY_FIRST_MS)
+
+      expect(fakeScoringApi.endpoints.submitThrow).toHaveBeenCalledTimes(sent + 1)
+      expect(throwOutbox.pending('match-1')).toEqual([])
+      expect(board.find('.sync-error').text()).toContain('This Match was deleted, or its Event was')
+      expect(buttonWithText(board, 'Try again')).toBeUndefined()
+      await expect(tap(board, 'Ana', 'Score 5')).rejects.toThrow('disabled')
+
+      await buttonWithText(board, 'Back to Events')!.trigger('click')
+      expect(board.emitted('matchDone')).toHaveLength(1)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   describe('the Tie Breaker', () => {
     const tieBreakerHint = (board: VueWrapper) => board.find('.tiebreak-hint').text()
 

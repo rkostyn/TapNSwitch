@@ -71,4 +71,32 @@ describe('useMatchSync', () => {
     expect(fakeScoringApi.rounds).toEqual([])
     expect(fakeScoringApi.tieBreaker(ctx.matchId)[0]!.throws.map(t => t.throw_id)).toEqual(['old-tb'])
   })
+
+  it.each([
+    ['opening it', async (sync: ReturnType<typeof useMatchSync>) => {
+      fakeScoringApi.refuseNext('getMatch', 404, 'Match not found')
+      await sync.load(ctx, () => 1)
+    }],
+    ['finishing it', async (sync: ReturnType<typeof useMatchSync>) => {
+      fakeScoringApi.refuseNext('finishMatch', 404, 'Match not found')
+      expect(await sync.finish()).toBe(false)
+    }],
+  ])('says the Match was deleted when %s finds it gone', async (_name, act) => {
+    const sync = useMatchSync(() => ctx)
+    sync.matchId.value = ctx.matchId
+
+    await act(sync)
+
+    expect(sync.gone.value).toBe(true)
+    expect(sync.syncError.value).toContain('was deleted')
+  })
+
+  it('offers another try, not "deleted", when the Match only failed to load', async () => {
+    const sync = useMatchSync(() => ctx)
+    fakeScoringApi.failNext('getMatch')
+
+    await sync.load(ctx, () => 1)
+
+    expect([sync.loadFailed.value, sync.gone.value]).toEqual([true, false])
+  })
 })

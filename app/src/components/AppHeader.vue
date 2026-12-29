@@ -37,6 +37,7 @@
     selectMatch: [payload: SelectMatchPayload]
     selectGroup: [group: ApiEvent | null]
     rosterChanged: [event: ApiEvent]
+    eventDeleted: [eventId: string]
   }>()
 
   const showLogin = ref(false)
@@ -349,6 +350,7 @@
     @close="onEventsClose"
     @selectMatch="emit('selectMatch', $event)"
     @rosterChanged="emit('rosterChanged', $event)"
+    @eventDeleted="emit('eventDeleted', $event)"
   />
   <LanesBoard v-if="showLanes" @close="onLanesClose" @openEvent="openEventFromLanes" />
   <SettingsModal v-if="showSettings" @close="showSettings = false" />
