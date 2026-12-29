@@ -98,6 +98,25 @@ def test_removing_drops_them_from_standings_but_keeps_opponent_scores(client, au
     assert standings[bob]["points"] == 5
 
 
+def test_a_removed_opponent_still_counts_in_the_last_tiebreaks(client, auth_token):
+    event = _event(client, auth_token, ("Alice", "Bob", "Carol"))
+    event_id, ids = event["event_id"], _ids(event)
+    alice, bob, carol = ids["Alice"], ids["Bob"], ids["Carol"]
+    for match in generate(client, auth_token, event_id):
+        # Alice beats both others, taking one Round of each; Bob beats Carol
+        pair = {match["player_1_id"], match["player_2_id"]}
+        win(client, auth_token, match, alice if alice in pair else bob)
+    before = _scores(client, auth_token, event_id)
+
+    assert client.delete(f"/event/{event_id}/player/{alice}", headers=headers(auth_token)).status_code == 200
+
+    after = _scores(client, auth_token, event_id)
+    assert set(after) == {bob, carol}
+    for player in (bob, carol):
+        for tiebreak in ("strength", "opponents_rounds_won"):
+            assert after[player][tiebreak] == before[player][tiebreak] > 0
+
+
 def test_leaving_mid_bracket_walks_the_opponent_through(client, auth_token):
     event = _event(client, auth_token)
     event_id = event["event_id"]

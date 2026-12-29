@@ -40,11 +40,12 @@ def match_wins(players: Iterable[str], matches) -> dict[str, float]:
 
 
 def opponents(matches) -> dict[str, list[str]]:
-    """Who each thrower has been paired with (ghost byes left out)."""
+    """Who each Player has met in a finished Match, once for each (Ghost Matches
+    left out)."""
     met: dict[str, list[str]] = {}
     for match in matches:
         a, b = _pair(match)
-        if not a or not b or GHOST_PLAYER_ID in (a, b):
+        if not match.is_finished or not a or not b or GHOST_PLAYER_ID in (a, b):
             continue
         met.setdefault(a, []).append(b)
         met.setdefault(b, []).append(a)
@@ -52,7 +53,8 @@ def opponents(matches) -> dict[str, list[str]]:
 
 
 def strength_of_bracket(players: Iterable[str], matches, wins: dict[str, float]) -> dict[str, float]:
-    """Each thrower's opponents' match wins added up."""
+    """Each Player's opponents' match wins added up. ``wins`` holds the
+    opponents' too, Removed ones included."""
     met = opponents(matches)
     return {p: sum(wins.get(o, 0.0) for o in met.get(p, [])) for p in players}
 

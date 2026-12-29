@@ -147,6 +147,25 @@ def test_strength_of_bracket_is_the_last_tiebreak():
     assert next(s for s in standings if s["player"] == "a")["strength"] == 1
 
 
+def test_only_opponents_of_finished_matches_count_and_a_rematch_counts_twice():
+    # a has met x (1 win) twice and is part way through a Match with z (1 win)
+    ms = [_m("a", "x", "a"), _m("a", "x", "a"), _m("x", "w", "x"), _m("z", "w", "z"), _m("a", "z", finished=False)]
+    wins = match_wins("axwz", ms)
+    assert strength_of_bracket("axwz", ms, wins)["a"] == 2
+
+
+def test_a_removed_opponent_counts_with_what_they_had_earned():
+    # x beat y and lost to a, then was Removed: not among the Players
+    ms = [_m("x", "y", "x", match_id="m1"), _m("a", "x", "a", match_id="m2")]
+    throws = [
+        _throw("x", "m1", "r1", 5), _throw("y", "m1", "r1", 0), _throw("x", "m1", "r2", 5), _throw("y", "m1", "r2", 0),
+        _throw("a", "m2", "r3", 5), _throw("x", "m2", "r3", 0), _throw("a", "m2", "r4", 0), _throw("x", "m2", "r4", 5),
+    ]
+    rows = {s["player"]: s for s in compute_swiss_standings(["a", "y"], ms, throws)}
+    assert set(rows) == {"a", "y"}
+    assert (rows["a"]["strength"], rows["a"]["opponents_rounds_won"]) == (1, 3)
+
+
 # ---------------------------------------------------------------------------
 # Through the API: a round at a time, on the coach's button
 # ---------------------------------------------------------------------------

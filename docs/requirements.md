@@ -125,7 +125,7 @@ As a user I want Pool Play built automatically for the Event's Players:
       - Then the number of rounds won
       - Then Opponents' Rounds Won (the rounds won by the Player's Pool Play opponents, added up), more is better
       - Lastly, rounds lost, fewer is better (a level round is neither won nor lost)
-    - For Strength of Schedule and Opponents' Rounds Won, an opponent counts once for each finished Match against them, so a rematch counts twice and a Match not finished doesn't count. A Removed opponent still counts with what they had earned. (Agreed December 2026, not built yet.)
+    - For Strength of Schedule and Opponents' Rounds Won, an opponent counts once for each finished Match against them, so a rematch counts twice and a Match not finished doesn't count. A Removed opponent still counts with what they had earned.
     - Then by name, so the order is always stable
   - The Bracket is seeded in the same order.
   - A manual button to generate the single elimination Bracket
