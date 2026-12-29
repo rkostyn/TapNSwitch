@@ -538,7 +538,7 @@ describe('rulesets', () => {
     const path = fileURLToPath(new URL('../../../../docs/rulesets.json', import.meta.url))
     const expected = JSON.parse(readFileSync(path, 'utf8')).rulesets
     const actual = Object.fromEntries(Object.entries(RULESETS).map(([key, r]) => [
-      key, { name: r.name, scores: sorted(r.scores), clutchScores: sorted(r.clutchScores), drop: r.drop },
+      key, { name: r.name, scores: sorted(r.scores), clutchScores: sorted(r.clutchScores), drop: r.drop, bull: r.bull },
     ]))
     expect(actual).toEqual(expected)
   })

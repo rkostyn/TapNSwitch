@@ -16,7 +16,7 @@ from app.repositories import invite_repository
 from app.repositories.invite_repository import InviteRepository
 from app.repositories.user_repository import UserRepository
 from app.tests.conftest import _fake_mongo, _fake_redis
-from app.tests.helpers import admin_sign_in, login, new_account
+from app.tests.helpers import account_headers, admin_sign_in, new_account
 
 REFUSAL = "This Invite is not valid: it has expired or was already used. Ask for a new Invite."
 
@@ -49,7 +49,11 @@ def test_an_invite_creates_a_user_who_can_sign_in(client, admin):
 
     assert response.status_code == 200, response.text
     assert response.json()["username"] == "invited-one"
-    assert login(client, {"name": "invited-one", "password": "longenough123"}).status_code == 200
+    auth = account_headers(client, {"name": "invited-one", "password": "longenough123"})
+    user = client.get("/auth/user", headers=auth).json()
+    assert (user["user_name"], user["email"]) == ("invited-one", "invited-one@example.com")
+    assert user["created_at"]
+    assert user["is_admin"] is False
 
 
 def test_an_invite_works_once(client, admin):

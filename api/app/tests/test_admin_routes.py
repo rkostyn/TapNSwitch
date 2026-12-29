@@ -11,14 +11,10 @@ import hashlib
 import pytest
 
 from app.tests.conftest import ADMIN_PASSWORD, ADMIN_USERNAME, _fake_redis, seed_admin_session
-from app.tests.helpers import admin_cookies
+from app.tests.helpers import admin_cookies, admin_sign_in, headers, login, post_admin_sign_in
 
 _LOGOUT_TOKEN = "test-admin-logout-token-fixed"
 seed_admin_session(_LOGOUT_TOKEN)
-
-
-def auth_headers(token):
-    return {"Authorization": f"Bearer {token}"}
 
 
 def b64(s: str) -> str:
@@ -124,7 +120,7 @@ def test_get_admin_logout_clears_session(client):
 # ---------------------------------------------------------------------------
 
 def test_patch_admin_doc_unauthenticated(client, auth_token):
-    event_id = client.post("/event", json={"event_name": "Test Event", "players": ["Alice", "Bob"]}, headers=auth_headers(auth_token)).json()["event_id"]
+    event_id = client.post("/event", json={"event_name": "Test Event", "players": ["Alice", "Bob"]}, headers=headers(auth_token)).json()["event_id"]
     response = client.patch(f"/admin/events/{event_id}", json={"is_finished": True})
     assert response.status_code == 401
 
@@ -142,7 +138,7 @@ def test_patch_admin_doc_not_found(client):
 
 
 def test_patch_admin_doc_empty_body_after_denylist_strip(client, auth_token):
-    event_id = client.post("/event", json={"event_name": "Test Event", "players": ["Alice", "Bob"]}, headers=auth_headers(auth_token)).json()["event_id"]
+    event_id = client.post("/event", json={"event_name": "Test Event", "players": ["Alice", "Bob"]}, headers=headers(auth_token)).json()["event_id"]
     # Send only denylist fields — should result in 400 after stripping
     response = client.patch(
         f"/admin/events/{event_id}",
@@ -153,7 +149,7 @@ def test_patch_admin_doc_empty_body_after_denylist_strip(client, auth_token):
 
 
 def test_patch_admin_doc_non_allowlisted_field_rejected(client, auth_token):
-    event_id = client.post("/event", json={"event_name": "Test Event", "players": ["Alice", "Bob"]}, headers=auth_headers(auth_token)).json()["event_id"]
+    event_id = client.post("/event", json={"event_name": "Test Event", "players": ["Alice", "Bob"]}, headers=headers(auth_token)).json()["event_id"]
     # event_id is not in the allowlist for events — should be filtered, leaving empty body → 400
     response = client.patch(
         f"/admin/events/{event_id}",
@@ -166,16 +162,16 @@ def test_patch_admin_doc_non_allowlisted_field_rejected(client, auth_token):
 def test_patch_admin_doc_cannot_change_an_events_ruleset(client, auth_token):
     event_id = client.post(
         "/event", json={"event_name": "Test Event", "players": ["Alice", "Bob"], "ruleset": "urban"},
-        headers=auth_headers(auth_token),
+        headers=headers(auth_token),
     ).json()["event_id"]
     response = client.patch(f"/admin/events/{event_id}", json={"ruleset": "iatf"}, cookies=admin_cookies())
     assert response.status_code == 400
-    event = client.get(f"/event/{event_id}", headers=auth_headers(auth_token)).json()
+    event = client.get(f"/event/{event_id}", headers=headers(auth_token)).json()
     assert event["ruleset"] == "urban"
 
 
 def test_patch_admin_doc_mixed_strips_non_allowlisted(client, auth_token):
-    event_id = client.post("/event", json={"event_name": "Test Event", "players": ["Alice", "Bob"]}, headers=auth_headers(auth_token)).json()["event_id"]
+    event_id = client.post("/event", json={"event_name": "Test Event", "players": ["Alice", "Bob"]}, headers=headers(auth_token)).json()["event_id"]
     # is_finished is allowed; event_id is not — only is_finished should be applied
     response = client.patch(
         f"/admin/events/{event_id}",
@@ -183,13 +179,13 @@ def test_patch_admin_doc_mixed_strips_non_allowlisted(client, auth_token):
         cookies=admin_cookies(),
     )
     assert response.status_code == 200
-    data = client.get(f"/event/{event_id}", headers={"Authorization": f"Bearer {auth_token}"}).json()
+    data = client.get(f"/event/{event_id}", headers=headers(auth_token)).json()
     assert data["is_finished"] is True
     assert data["event_id"] == event_id  # unchanged
 
 
 def test_patch_admin_doc_success(client, auth_token):
-    event_id = client.post("/event", json={"event_name": "Test Event", "players": ["Alice", "Bob"]}, headers=auth_headers(auth_token)).json()["event_id"]
+    event_id = client.post("/event", json={"event_name": "Test Event", "players": ["Alice", "Bob"]}, headers=headers(auth_token)).json()["event_id"]
     response = client.patch(
         f"/admin/events/{event_id}",
         json={"is_finished": True},
@@ -198,11 +194,11 @@ def test_patch_admin_doc_success(client, auth_token):
     assert response.status_code == 200
     assert response.json()["updated"] == 1
     # Verify change persisted
-    assert client.get(f"/event/{event_id}", headers={"Authorization": f"Bearer {auth_token}"}).json()["is_finished"] is True
+    assert client.get(f"/event/{event_id}", headers=headers(auth_token)).json()["is_finished"] is True
 
 
 def test_patch_admin_doc_strips_id_field(client, auth_token):
-    event_id = client.post("/event", json={"event_name": "Test Event", "players": ["Alice", "Bob"]}, headers=auth_headers(auth_token)).json()["event_id"]
+    event_id = client.post("/event", json={"event_name": "Test Event", "players": ["Alice", "Bob"]}, headers=headers(auth_token)).json()["event_id"]
     # event_id is the collection's id field — should be stripped, rest applied
     response = client.patch(
         f"/admin/events/{event_id}",
@@ -211,7 +207,7 @@ def test_patch_admin_doc_strips_id_field(client, auth_token):
     )
     assert response.status_code == 200
     # event_id must remain unchanged
-    data = client.get(f"/event/{event_id}", headers={"Authorization": f"Bearer {auth_token}"}).json()
+    data = client.get(f"/event/{event_id}", headers=headers(auth_token)).json()
     assert data["event_id"] == event_id
     assert data["is_finished"] is True
 
@@ -221,7 +217,7 @@ def test_patch_admin_doc_strips_id_field(client, auth_token):
 # ---------------------------------------------------------------------------
 
 def test_delete_admin_doc_unauthenticated(client, auth_token):
-    event_id = client.post("/event", json={"event_name": "Test Event", "players": ["Alice", "Bob"]}, headers=auth_headers(auth_token)).json()["event_id"]
+    event_id = client.post("/event", json={"event_name": "Test Event", "players": ["Alice", "Bob"]}, headers=headers(auth_token)).json()["event_id"]
     response = client.delete(f"/admin/events/{event_id}")
     assert response.status_code == 401
 
@@ -238,10 +234,10 @@ def test_delete_admin_doc_not_found(client):
 
 
 def test_delete_admin_doc_success(client, auth_token):
-    event_id = client.post("/event", json={"event_name": "Test Event", "players": ["Alice", "Bob"]}, headers=auth_headers(auth_token)).json()["event_id"]
+    event_id = client.post("/event", json={"event_name": "Test Event", "players": ["Alice", "Bob"]}, headers=headers(auth_token)).json()["event_id"]
     response = client.delete(f"/admin/events/{event_id}", cookies=admin_cookies())
     assert response.status_code == 204
-    assert client.get(f"/event/{event_id}", headers={"Authorization": f"Bearer {auth_token}"}).status_code == 404
+    assert client.get(f"/event/{event_id}", headers=headers(auth_token)).status_code == 404
 
 
 # ---------------------------------------------------------------------------
@@ -249,7 +245,7 @@ def test_delete_admin_doc_success(client, auth_token):
 # ---------------------------------------------------------------------------
 
 def test_get_admin_detail_unauthenticated(client, auth_token):
-    event_id = client.post("/event", json={"event_name": "Test Event", "players": ["Alice", "Bob"]}, headers=auth_headers(auth_token)).json()["event_id"]
+    event_id = client.post("/event", json={"event_name": "Test Event", "players": ["Alice", "Bob"]}, headers=headers(auth_token)).json()["event_id"]
     response = client.get(f"/admin/events/{event_id}", follow_redirects=False)
     assert response.status_code == 302
     assert "login" in response.headers["location"]
@@ -266,7 +262,7 @@ def test_get_admin_detail_not_found(client):
 
 
 def test_get_admin_detail_success(client, auth_token):
-    event_id = client.post("/event", json={"event_name": "Test Event", "players": ["Alice", "Bob"]}, headers=auth_headers(auth_token)).json()["event_id"]
+    event_id = client.post("/event", json={"event_name": "Test Event", "players": ["Alice", "Bob"]}, headers=headers(auth_token)).json()["event_id"]
     response = client.get(f"/admin/events/{event_id}", cookies=admin_cookies())
     assert response.status_code == 200
     assert event_id.encode() in response.content
@@ -308,7 +304,7 @@ def test_post_create_user_unauthenticated(client):
     assert "login" in response.headers["location"]
 
 
-def test_post_create_user_success_redirects(client):
+def test_post_create_user_success_redirects(client, no_rate_limits):
     response = client.post(
         "/admin/users/create",
         data={"user_name": "created_user_1", "email": "created1@example.com", "password": "secret123"},
@@ -317,6 +313,10 @@ def test_post_create_user_success_redirects(client):
     )
     assert response.status_code == 302
     assert response.headers["location"].endswith("/admin/")
+    created = {"name": "created_user_1", "password": "secret123"}
+    assert login(client, created).status_code == 200
+    # Not an Admin, so the panel refuses them
+    assert post_admin_sign_in(client, created).status_code == 200
 
 
 def test_post_create_user_generated_password(client):
@@ -330,7 +330,7 @@ def test_post_create_user_generated_password(client):
     assert b"created_user_2" in response.content
 
 
-def test_post_create_user_as_admin_flag(client):
+def test_post_create_user_as_admin_flag(client, no_rate_limits):
     response = client.post(
         "/admin/users/create",
         data={"user_name": "admin_created", "email": "admincreated@example.com", "password": "secret123", "is_admin": "true"},
@@ -338,23 +338,28 @@ def test_post_create_user_as_admin_flag(client):
         follow_redirects=False,
     )
     assert response.status_code == 302
+    assert admin_sign_in(client, {"name": "admin_created", "password": "secret123"})
 
 
-def test_post_create_user_duplicate_shows_error(client):
+@pytest.mark.parametrize("second", [
+    {"user_name": "dup_admin_user", "email": "dupadmin2@example.com"},
+    {"user_name": "dup_admin_user2", "email": "dupadmin@example.com"},
+], ids=["user name", "email"])
+def test_post_create_user_duplicate_shows_error(client, second):
     # Seed the first creation
     client.post(
         "/admin/users/create",
         data={"user_name": "dup_admin_user", "email": "dupadmin@example.com", "password": "secret123"},
         cookies=admin_cookies(),
     )
-    # Second attempt with same username should render an error on the form page
+    # A second User with the same user name or email should render an error on the form page
     response = client.post(
         "/admin/users/create",
-        data={"user_name": "dup_admin_user", "email": "dupadmin2@example.com", "password": "secret123"},
+        data={**second, "password": "secret123"},
         cookies=admin_cookies(),
     )
     assert response.status_code == 200
-    assert b"already exists" in response.content.lower() or b"error" in response.content.lower()
+    assert b"already exists" in response.content.lower()
 
 
 # ---------------------------------------------------------------------------
@@ -457,7 +462,7 @@ def test_admin_create_match_json_success(client):
 def test_admin_create_match_in_an_event_gets_the_events_ruleset(client, auth_token):
     event_id = client.post(
         "/event", json={"event_name": "Test Event", "players": ["Alice", "Bob"], "ruleset": "urban"},
-        headers=auth_headers(auth_token),
+        headers=headers(auth_token),
     ).json()["event_id"]
     response = client.post(
         "/admin/create/match",
@@ -465,7 +470,7 @@ def test_admin_create_match_in_an_event_gets_the_events_ruleset(client, auth_tok
         cookies=admin_cookies(),
     )
     assert response.status_code == 200
-    match = client.get(f"/match/{response.json()['match_id']}", headers=auth_headers(auth_token)).json()
+    match = client.get(f"/match/{response.json()['match_id']}", headers=headers(auth_token)).json()
     assert match["ruleset"] == "urban"
 
 
@@ -477,7 +482,7 @@ def test_admin_create_round_json_unauthenticated(client, auth_token):
     match_id = client.post(
         "/match",
         json={"player_1_id": "p1", "player_2_id": "p2", "sequence": 1},
-        headers={"Authorization": f"Bearer {auth_token}"},
+        headers=headers(auth_token),
     ).json()["match_id"]
     response = client.post(
         "/admin/create/round",
@@ -490,7 +495,7 @@ def test_admin_create_round_json_success(client, auth_token):
     match_id = client.post(
         "/match",
         json={"player_1_id": "p1", "player_2_id": "p2", "sequence": 1},
-        headers={"Authorization": f"Bearer {auth_token}"},
+        headers=headers(auth_token),
     ).json()["match_id"]
     response = client.post(
         "/admin/create/round",
@@ -509,12 +514,12 @@ def _make_match_and_round(client, auth_token):
     match_id = client.post(
         "/match",
         json={"player_1_id": "p1", "player_2_id": "p2", "sequence": 1},
-        headers={"Authorization": f"Bearer {auth_token}"},
+        headers=headers(auth_token),
     ).json()["match_id"]
     round_id = client.post(
         "/round",
         json={"match_id": match_id, "player_1_id": "p1", "player_2_id": "p2", "sequence": 1},
-        headers={"Authorization": f"Bearer {auth_token}"},
+        headers=headers(auth_token),
     ).json()["round_id"]
     return match_id, round_id
 

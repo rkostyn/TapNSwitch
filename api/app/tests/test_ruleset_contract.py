@@ -15,6 +15,7 @@ def test_every_ruleset_matches_the_shared_scores():
             "scores": sorted(r.scores),
             "clutchScores": sorted(r.clutch_scores),
             "drop": r.drop,
+            "bull": r.bull,
         }
         for key, r in RULESETS.items()
     }

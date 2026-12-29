@@ -263,7 +263,7 @@ python -m pytest -q
 ruff check .
 ```
 
-Tests run against in-memory fakes (`app/tests/fakes.py`). The fake Mongo raises `UnsupportedQueryOperator` for any query or update operator it does not implement; add new operators there with real MongoDB semantics and a test in `app/tests/test_fakes.py`. Ruff is configured in `ruff.toml` (pyflakes, pycodestyle errors, isort, bugbear); formatting is not enforced.
+Tests run against in-memory fakes (`app/tests/fakes.py`). The fake Mongo raises `UnsupportedQueryOperator` for any query, update, sort or aggregate stage it does not implement; add what you need there with real MongoDB semantics and a test in `app/tests/test_fakes.py`. Ruff is configured in `ruff.toml` (pyflakes, pycodestyle errors, isort, bugbear); formatting is not enforced.
 
 The Docker image installs only `requirements.txt` and `.dockerignore` keeps `app/tests` out of it.
 

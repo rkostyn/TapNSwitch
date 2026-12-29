@@ -8,6 +8,8 @@ import re
 import time
 import uuid
 
+from bson import ObjectId
+
 # ---------------------------------------------------------------------------
 # MongoDB query helpers
 # ---------------------------------------------------------------------------
@@ -289,6 +291,10 @@ class FakeCursor:
         self._limit_n = None
 
     def sort(self, field, direction=1):
+        if not isinstance(field, str) or "." in field:
+            raise UnsupportedQueryOperator(f"Fake Mongo only sorts by one top-level field, not {field!r}")
+        if direction not in (1, -1):
+            raise UnsupportedQueryOperator(f"Fake Mongo does not implement sort direction {direction!r}")
         self._sort_field = field
         self._sort_dir = direction
         return self
@@ -329,12 +335,13 @@ class FakeCursor:
 # ---------------------------------------------------------------------------
 
 class _InsertOneResult:
-    inserted_id = "fake_id"
+    def __init__(self, inserted_id):
+        self.inserted_id = inserted_id
 
 
 class _InsertManyResult:
-    def __init__(self, n):
-        self.inserted_ids = ["fake_id"] * n
+    def __init__(self, inserted_ids):
+        self.inserted_ids = inserted_ids
 
 
 class _UpdateResult:
@@ -371,14 +378,17 @@ class FakeCollection:
         ]
         return FakeCursor(matched)
 
-    async def insert_one(self, doc):
+    def _insert(self, doc):
+        # As pymongo does, a missing _id is added to the caller's document too
+        doc.setdefault("_id", ObjectId())
         self._docs.append(copy.deepcopy(doc))
-        return _InsertOneResult()
+        return doc["_id"]
+
+    async def insert_one(self, doc):
+        return _InsertOneResult(self._insert(doc))
 
     async def insert_many(self, docs):
-        for doc in docs:
-            self._docs.append(copy.deepcopy(doc))
-        return _InsertManyResult(len(docs))
+        return _InsertManyResult([self._insert(doc) for doc in docs])
 
     async def find_one_and_delete(self, filter_query):
         for i, doc in enumerate(self._docs):
@@ -400,8 +410,9 @@ class FakeCollection:
     async def update_one(self, filter_query, update, upsert=False):
         for doc in self._docs:
             if _matches_filter(doc, filter_query):
+                before = copy.deepcopy(doc)
                 _apply_update(doc, update)
-                return _UpdateResult(1, 1)
+                return _UpdateResult(1, int(doc != before))
         if upsert:
             seed = {k: v for k, v in filter_query.items() if not k.startswith("$") and not _is_operator_expr(v)}
             self._docs.append(_apply_update(copy.deepcopy(seed), update))
@@ -422,10 +433,17 @@ class FakeCollection:
     async def aggregate(self, pipeline):
         docs = [copy.deepcopy(d) for d in self._docs]
         for stage in pipeline:
-            if "$match" in stage:
-                docs = [d for d in docs if _matches_filter(d, stage["$match"])]
-            elif "$project" in stage:
-                docs = [_apply_projection(d, stage["$project"]) for d in docs]
+            if len(stage) != 1:
+                raise UnsupportedQueryOperator(f"An aggregate stage has exactly one key, not {sorted(stage)}")
+            [(op, spec)] = stage.items()
+            if op == "$match":
+                docs = [d for d in docs if _matches_filter(d, spec)]
+            elif op == "$project":
+                if any(v not in (0, 1) for v in spec.values()):
+                    raise UnsupportedQueryOperator("Fake Mongo's $project only includes or excludes fields")
+                docs = [_apply_projection(d, spec) for d in docs]
+            else:
+                raise UnsupportedQueryOperator(f"Fake Mongo does not implement aggregate stage {op!r}")
         return FakeCursor(docs)
 
     async def create_index(self, keys, unique=False, expireAfterSeconds=None):

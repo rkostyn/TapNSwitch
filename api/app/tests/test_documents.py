@@ -34,7 +34,7 @@ _CHECKFRONT_KEYS = {
 
 
 async def _stored(mongo, collection):
-    return (await mongo.get_collection(DB_NAME, collection))._docs
+    return await (await mongo.get_collection(DB_NAME, collection)).find({}, {"_id": 0}).to_list()
 
 
 async def test_match_shapes_agree():

@@ -65,17 +65,6 @@ class UserRepository:
             logger.error("Insert returned no inserted_id (id=%s)", user_id)
             raise Exception("Failed to create user")
 
-    async def get_user(self, user_id: str) -> User:
-        collection = await self._collection()
-
-        user_doc = await collection.find_one({"user_name": user_id})
-        if user_doc:
-            logger.info("User found: %s", user_id)
-            return _user(user_doc)
-        else:
-            logger.warning("User not found: %s", user_id)
-            return None
-
     async def delete_user(self, user_delete: UserDelete) -> bool:
         collection = await self._collection()
 

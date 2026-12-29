@@ -137,3 +137,73 @@ async def test_find_one_and_update_return_document():
     after = await coll.find_one_and_update({"k": 1}, {"$set": {"v": 2}}, return_document=ReturnDocument.AFTER)
     assert before["v"] == 0
     assert after["v"] == 2
+
+
+async def test_update_one_counts_only_a_document_it_changed():
+    coll = FakeCollection()
+    await coll.insert_one({"k": 1, "v": 0, "tags": ["a"]})
+    changed = await coll.update_one({"k": 1}, {"$set": {"v": 1}})
+    same_value = await coll.update_one({"k": 1}, {"$set": {"v": 1}})
+    already_in_set = await coll.update_one({"k": 1}, {"$addToSet": {"tags": "a"}})
+    no_match = await coll.update_one({"k": 2}, {"$set": {"v": 1}})
+    assert (changed.matched_count, changed.modified_count) == (1, 1)
+    assert (same_value.matched_count, same_value.modified_count) == (1, 0)
+    assert (already_in_set.matched_count, already_in_set.modified_count) == (1, 0)
+    assert (no_match.matched_count, no_match.modified_count) == (0, 0)
+
+
+# ---------------------------------------------------------------------------
+# Inserts, sort and aggregate
+# ---------------------------------------------------------------------------
+
+async def test_inserts_return_the_distinct_id_of_each_stored_document():
+    coll = FakeCollection()
+    one = await coll.insert_one({"k": 1})
+    many = await coll.insert_many([{"k": 2}, {"k": 3}])
+    ids = [one.inserted_id, *many.inserted_ids]
+    assert len(set(ids)) == 3
+    assert [(await coll.find_one({"_id": i}))["k"] for i in ids] == [1, 2, 3]
+
+
+async def test_an_insert_keeps_an_id_it_is_given():
+    coll = FakeCollection()
+    assert (await coll.insert_one({"_id": "mine"})).inserted_id == "mine"
+
+
+async def test_sort_by_one_field():
+    coll = FakeCollection()
+    await coll.insert_many([{"k": 2}, {"k": 1}, {"k": 3}])
+    assert [d["k"] for d in await coll.find().sort("k").to_list()] == [1, 2, 3]
+    assert [d["k"] for d in await coll.find().sort("k", -1).to_list()] == [3, 2, 1]
+
+
+@pytest.mark.parametrize("args", [
+    ([("a", 1), ("b", -1)],),
+    ([("a", 1)],),
+    ({"a": 1},),
+    ("a.b",),
+    ("a", "text"),
+    ("a", 0),
+], ids=["several fields", "list", "dict", "dotted path", "text index", "no direction"])
+def test_unsupported_sort_raises(args):
+    with pytest.raises(UnsupportedQueryOperator):
+        FakeCollection().find().sort(*args)
+
+
+async def test_aggregate_match_and_project():
+    coll = FakeCollection()
+    await coll.insert_many([{"a": 1, "b": 1}, {"a": 2, "b": 2}])
+    cursor = await coll.aggregate([{"$match": {"a": 2}}, {"$project": {"_id": 0, "b": 1}}])
+    assert await cursor.to_list() == [{"b": 2}]
+
+
+@pytest.mark.parametrize("stage", [
+    {"$group": {"_id": "$a"}},
+    {"$sort": {"a": 1}},
+    {"$match": {"a": 1}, "$limit": 1},
+    {"$project": {"b": "$a"}},
+], ids=["group", "sort", "two stages in one", "computed field"])
+async def test_unsupported_aggregate_stage_raises(stage):
+    # Even with no documents for the stage to work on
+    with pytest.raises(UnsupportedQueryOperator):
+        await FakeCollection().aggregate([stage])

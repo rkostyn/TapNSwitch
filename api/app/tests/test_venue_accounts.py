@@ -754,6 +754,18 @@ def test_account_default_ruleset_is_iatf_until_set(client):
     assert client.put("/account", json={"default_ruleset": "darts"}, headers=headers).status_code == 422
 
 
+@pytest.mark.parametrize("stored", [{}, {"default_ruleset": None}, {"default_ruleset": "darts"}],
+                         ids=["missing", "null", "unknown"])
+def test_a_missing_or_unknown_stored_default_ruleset_reads_as_iatf(client, stored):
+    account = new_account("ruleset-stored")
+    users = _fake_mongo._get_or_create(DB_NAME, "users")
+    next(d for d in users._docs if d["user_id"] == account["user_id"]).update(stored)
+    auth = account_headers(client, account)
+
+    assert client.get("/account", headers=auth).json()["default_ruleset"] == "iatf"
+    assert _event(client, auth)["ruleset"] == "iatf"
+
+
 def test_changing_the_default_ruleset_keeps_existing_events_and_matches(client):
     account = new_account("ruleset-keep")
     headers = account_headers(client, account)

@@ -5,12 +5,8 @@ from app.repositories.event_repository import EventRepository
 from app.services.checkfront_events import sync_checkfront_booking
 from app.tests.checkfront_samples import SAMPLE_BOOKING
 from app.tests.fakes import FakeMongoClient
-from app.tests.helpers import VENUE_ID, venue_repo
+from app.tests.helpers import VENUE_ID, headers, venue_repo
 from app.venue import guess_arena_ids, lane_label, lanes_for_arena_ids, suggested_arena_count
-
-
-def auth_headers(token):
-    return {"Authorization": f"Bearer {token}"}
 
 
 def test_suggested_arena_count_matches_baltimore_group_sizes():
@@ -72,18 +68,18 @@ def test_assign_group_to_arena_and_see_it_on_the_board(client, auth_token):
     event_id = client.post(
         "/event",
         json={"event_name": "Smith party", "players": ["Alex", "Blake", "Casey", "Drew"]},
-        headers=auth_headers(auth_token),
+        headers=headers(auth_token),
     ).json()["event_id"]
 
     assigned = client.put(
         f"/event/{event_id}/arenas",
         json={"arena_ids": ["red"]},
-        headers=auth_headers(auth_token),
+        headers=headers(auth_token),
     )
     assert assigned.status_code == 200
     assert assigned.json()["arena_ids"] == ["red"]
 
-    board = client.get("/lanes", headers=auth_headers(auth_token))
+    board = client.get("/lanes", headers=headers(auth_token))
     assert board.status_code == 200
     data = board.json()
     assert data["venue"] == "testuser"  # the account's venue name, else its user name
@@ -98,24 +94,24 @@ def test_cannot_put_two_groups_on_the_same_arena(client, auth_token):
     first = client.post(
         "/event",
         json={"event_name": "Smith party", "players": ["Alex", "Blake"]},
-        headers=auth_headers(auth_token),
+        headers=headers(auth_token),
     ).json()["event_id"]
     second = client.post(
         "/event",
         json={"event_name": "Lee party", "players": ["Casey", "Drew"]},
-        headers=auth_headers(auth_token),
+        headers=headers(auth_token),
     ).json()["event_id"]
 
     assert client.put(
         f"/event/{first}/arenas",
         json={"arena_ids": ["green"]},
-        headers=auth_headers(auth_token),
+        headers=headers(auth_token),
     ).status_code == 200
 
     clash = client.put(
         f"/event/{second}/arenas",
         json={"arena_ids": ["green"]},
-        headers=auth_headers(auth_token),
+        headers=headers(auth_token),
     )
     assert clash.status_code == 409
     assert clash.json()["detail"]["arena_id"] == "green"
@@ -126,12 +122,12 @@ def test_unknown_arena_is_rejected(client, auth_token):
     event_id = client.post(
         "/event",
         json={"event_name": "Walk-ins", "players": ["Alex", "Blake"]},
-        headers=auth_headers(auth_token),
+        headers=headers(auth_token),
     ).json()["event_id"]
     response = client.put(
         f"/event/{event_id}/arenas",
         json={"arena_ids": ["purple"]},
-        headers=auth_headers(auth_token),
+        headers=headers(auth_token),
     )
     assert response.status_code == 400
 
@@ -140,19 +136,19 @@ def test_closing_an_event_frees_its_arenas(client, auth_token):
     event_id = client.post(
         "/event",
         json={"event_name": "Smith party", "players": ["Alex", "Blake"]},
-        headers=auth_headers(auth_token),
+        headers=headers(auth_token),
     ).json()["event_id"]
     client.put(
         f"/event/{event_id}/arenas",
         json={"arena_ids": ["blue", "yellow"]},
-        headers=auth_headers(auth_token),
+        headers=headers(auth_token),
     )
 
-    finished = client.post(f"/event/{event_id}/finish", headers=auth_headers(auth_token))
+    finished = client.post(f"/event/{event_id}/finish", headers=headers(auth_token))
     assert finished.status_code == 200
     assert finished.json()["arena_ids"] == []
 
-    board = client.get("/lanes", headers=auth_headers(auth_token)).json()
+    board = client.get("/lanes", headers=headers(auth_token)).json()
     blue = next(arena for arena in board["arenas"] if arena["arena_id"] == "blue")
     assert blue["group"] is None
 
@@ -166,12 +162,12 @@ def _event_on_arena(client, auth_token, arena_id, event_type="standard"):
             "players": ["Alex", "Blake", "Casey", "Drew"],
             "event_type": event_type,
         },
-        headers=auth_headers(auth_token),
+        headers=headers(auth_token),
     ).json()["event_id"]
     assigned = client.put(
         f"/event/{event_id}/arenas",
         json={"arena_ids": [arena_id]},
-        headers=auth_headers(auth_token),
+        headers=headers(auth_token),
     )
     assert assigned.status_code == 200
     return event_id
@@ -180,10 +176,10 @@ def _event_on_arena(client, auth_token, arena_id, event_type="standard"):
 def test_swiss_generate_deals_matches_onto_group_lanes(client, auth_token):
     # Tournament events only (ported from the former tournaments/api copy).
     event_id = _event_on_arena(client, auth_token, "black", event_type="tournament")
-    board = client.get("/lanes", headers=auth_headers(auth_token)).json()
+    board = client.get("/lanes", headers=headers(auth_token)).json()
     black = next(arena for arena in board["arenas"] if arena["arena_id"] == "black")
     assert black["group"]["event_type"] == "tournament"
-    matches = client.post(f"/event/{event_id}/swiss/generate", headers=auth_headers(auth_token)).json()
+    matches = client.post(f"/event/{event_id}/swiss/generate", headers=headers(auth_token)).json()
     assert len(matches) == 2  # swiss by default: round 1 only
     assert [m["arena_id"] for m in matches] == ["black-1", "black-2"]
 
@@ -192,18 +188,18 @@ def test_swiss_generate_without_arenas_leaves_lane_empty(client, auth_token):
     event_id = client.post(
         "/event",
         json={"event_name": "No lanes", "players": ["Alex", "Blake"], "event_type": "tournament"},
-        headers=auth_headers(auth_token),
+        headers=headers(auth_token),
     ).json()["event_id"]
-    matches = client.post(f"/event/{event_id}/swiss/generate", headers=auth_headers(auth_token)).json()
+    matches = client.post(f"/event/{event_id}/swiss/generate", headers=headers(auth_token)).json()
     assert matches and all(m["arena_id"] is None for m in matches)
 
 
 def test_standard_event_deals_matches_onto_its_lanes(client, auth_token):
     event_id = _event_on_arena(client, auth_token, "white")
-    board = client.get("/lanes", headers=auth_headers(auth_token)).json()
+    board = client.get("/lanes", headers=headers(auth_token)).json()
     white = next(arena for arena in board["arenas"] if arena["arena_id"] == "white")
     assert white["group"]["event_type"] == "standard"
-    matches = client.post(f"/event/{event_id}/swiss/generate", headers=auth_headers(auth_token)).json()
+    matches = client.post(f"/event/{event_id}/swiss/generate", headers=headers(auth_token)).json()
     assert len(matches) == 6  # round robin on the floor
     lanes = [m["arena_id"] for m in sorted(matches, key=lambda m: m["sequence"])]
     assert lanes == ["white-1", "white-2"] * 3  # dealt round the group's lanes in play order
@@ -213,9 +209,9 @@ def test_waiting_groups_carry_event_type(client, auth_token):
     event_id = client.post(
         "/event",
         json={"event_name": "Waiting tourney", "players": ["Alex", "Blake"], "event_type": "tournament"},
-        headers=auth_headers(auth_token),
+        headers=headers(auth_token),
     ).json()["event_id"]
-    board = client.get("/lanes", headers=auth_headers(auth_token)).json()
+    board = client.get("/lanes", headers=headers(auth_token)).json()
     waiting = next(group for group in board["waiting"] if group["event_id"] == event_id)
     assert waiting["event_type"] == "tournament"
 
