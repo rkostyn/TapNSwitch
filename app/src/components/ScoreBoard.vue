@@ -22,7 +22,7 @@
   }>()
 
   const sync = useMatchSync(() => props.matchContext)
-  const { syncError, finishing, loadFailed, unsavedCount, isUnsaved } = sync
+  const { syncError, finishing, loadFailed, unsavedCount, isUnsaved, finished, reopening } = sync
   const scoring = useMatchScoring(props, sync)
   const {
     currentRound,
@@ -184,7 +184,7 @@
                     >•</span>
                   </button>
                   <button
-                    v-if="isSelected(sidesSwapped ? 2 : 1, i-1)"
+                    v-if="!showTiebreak && isSelected(sidesSwapped ? 2 : 1, i-1)"
                     type="button"
                     class="reset-cancel-btn"
                     aria-label="Delete score"
@@ -210,7 +210,7 @@
                     >•</span>
                   </button>
                   <button
-                    v-if="isSelected(sidesSwapped ? 1 : 2, i-1)"
+                    v-if="!showTiebreak && isSelected(sidesSwapped ? 1 : 2, i-1)"
                     type="button"
                     class="reset-cancel-btn"
                     aria-label="Delete score"
@@ -242,22 +242,22 @@
           <button v-else-if="needsTiebreak && !tiebreak" class="next-round-btn" @click="startTiebreak">
             Drawn — Start Tie Breaker
           </button>
-          <button v-else-if="roundComplete && !gameOver && !matchContext?.isFinished" class="next-round-btn" @click="nextRound">
+          <button v-else-if="roundComplete && !gameOver && !finished" class="next-round-btn" @click="nextRound">
             Round {{ currentRound }} complete — Start Round {{ currentRound + 1 }}
           </button>
           <!-- An event match ends here too, in the Next Round button's place (hidden while drawn: the tie breaker comes first).
                It waits for every score to be saved. -->
           <button
-            v-else-if="gameOver && matchContext && !matchContext.isFinished && !tieUnresolved"
+            v-else-if="gameOver && matchContext && !finished && !tieUnresolved"
             class="next-round-btn"
             :disabled="finishing || unsavedCount > 0"
             @click="finishEventMatch"
-          >{{ unsavedCount > 0 ? 'Saving scores…' : finishing ? 'Finishing…' : gameWinner ? 'Finish Match' : 'Finish Match — Drawn' }}</button>
+          >{{ unsavedCount > 0 ? 'Saving scores…' : finishing ? 'Finishing…' : gameWinner ? `${gameWinner} wins — Finish Match` : 'Finish Match — Drawn' }}</button>
           <button v-else-if="gameOver && !matchContext && !tieUnresolved" class="new-game-btn" @click="emit('requestConfig')">
             {{ gameWinner ? `${gameWinner} wins — New Game` : 'New Game' }}
           </button>
           <!-- Who is up next on this lane when there is someone; otherwise whose throw it is -->
-          <span v-else-if="!matchContext?.isFinished && !gameOver && !roundComplete" class="match-in-progress" :class="{ 'next-up': nextUp }">
+          <span v-else-if="!finished && !gameOver && !roundComplete" class="match-in-progress" :class="{ 'next-up': nextUp }">
             <template v-if="nextUp">Next: {{ nextUp.player1 }} vs {{ nextUp.player2 }}</template>
             <template v-else-if="player1Disabled">Waiting for {{ player2Name }}</template>
             <template v-else-if="player2Disabled">Waiting for {{ player1Name }}</template>
@@ -274,9 +274,14 @@
 
     <div class="results-section">
       <!-- Leaving lets the Match go: a score still unsaved then could no longer be saved -->
-      <button v-if="matchContext?.isFinished" class="new-game-btn" :disabled="unsavedCount > 0" @click="backToEvent">
-        {{ unsavedCount > 0 ? 'Saving scores…' : 'Done Editing — Back to Event' }}
-      </button>
+      <div v-if="finished" class="finished-actions">
+        <button class="new-game-btn" :disabled="unsavedCount > 0" @click="backToEvent">
+          {{ unsavedCount > 0 ? 'Saving scores…' : 'Done Editing — Back to Event' }}
+        </button>
+        <button class="reopen-btn" :disabled="reopening || unsavedCount > 0" @click="sync.reopen()">
+          {{ reopening ? 'Reopening…' : 'Reopen Match' }}
+        </button>
+      </div>
       <div class="results-table-wrap">
         <table class="results-table">
           <thead>
@@ -802,5 +807,31 @@
 
 .new-game-btn:hover {
   background: #6d28d9;
+}
+
+.finished-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 12px;
+}
+
+.finished-actions button {
+  min-height: var(--touch-min);
+}
+
+.reopen-btn {
+  font-size: 0.95rem;
+  font-weight: bold;
+  padding: 8px 20px;
+  color: #e2e8f0;
+  background: #1e293b;
+  border: 1px solid #475569;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.reopen-btn:hover {
+  background: #334155;
 }
 </style>

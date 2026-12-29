@@ -13,6 +13,7 @@ import {
   getMatch,
   getRoundsByMatch,
   getThrows,
+  reopenMatch,
   type ApiThrow,
   type ApiTieBreakerAttempt,
 } from '../api'
@@ -29,6 +30,9 @@ export function useMatchSync(context: () => MatchContext | null) {
   // The Match could not be loaded: its board must not be scored
   const loadFailed = ref(false)
   const finishing = ref(false)
+  const reopening = ref(false)
+  // The Match is finished on the server: its scores can be edited, but it takes no new Round
+  const finished = ref(false)
 
   // Deliver saves left waiting from before a reload
   throwOutbox.resume()
@@ -48,13 +52,14 @@ export function useMatchSync(context: () => MatchContext | null) {
     roundIdBySeq.value = {}
     localError.value = ''
     loadFailed.value = false
+    finished.value = context()?.isFinished ?? false
   }
 
   function ensureRound(seq: number): Promise<void> {
     const ctx = context()
     if (!ctx || roundIdBySeq.value[seq]) return Promise.resolve()
     // Finished matches can't grow new rounds — only existing ones are editable
-    if (ctx.isFinished) return Promise.resolve()
+    if (finished.value) return Promise.resolve()
     const id = matchId.value
     return throwOutbox.roundFor(id, seq, ctx.player1Id, ctx.player2Id).then(roundId => {
       if (matchId.value === id) roundIdBySeq.value = { ...roundIdBySeq.value, [seq]: roundId }
@@ -108,6 +113,16 @@ export function useMatchSync(context: () => MatchContext | null) {
     throwOutbox.enqueue({ kind: 'tieBreakerSubmit', tieBreakerAttempt: attempt, ...newThrow(ctx, entry, player) })
   }
 
+  /** Save the new score of a Tie Breaker throw, which keeps the old one's id. */
+  function editTiebreakThrow(entry: ScoreEntry, oldEntry: ScoreEntry) {
+    if (!context() || !oldEntry.throwId) return
+    entry.throwId = oldEntry.throwId
+    throwOutbox.enqueue({
+      kind: 'tieBreakerEdit', matchId: matchId.value, throwId: entry.throwId,
+      points: entry.value, clutch: !!entry.clutch, drop: !!entry.drop,
+    })
+  }
+
   /** Delete a cleared score's throw. */
   function removeThrow(old: Slot | undefined) {
     if (!context() || !old?.throwId) return
@@ -136,6 +151,7 @@ export function useMatchSync(context: () => MatchContext | null) {
       const map: Record<number, string> = {}
       for (const r of rounds) map[r.sequence] = r.round_id
       roundIdBySeq.value = map
+      finished.value = match.is_finished
       throwOutbox.rememberRounds(ctx.matchId, map)
       const shown = throwOutbox.overlay(ctx.matchId, throws, map)
       const tieBreaker = throwOutbox.overlayTieBreaker(ctx.matchId, match.tie_breaker ?? [])
@@ -172,6 +188,21 @@ export function useMatchSync(context: () => MatchContext | null) {
     }
   }
 
+  /** Put the finished Match back into play, its scores kept. A refusal shows the server's reason. */
+  async function reopen() {
+    reopening.value = true
+    localError.value = ''
+    try {
+      await reopenMatch(matchId.value)
+      finished.value = false
+    } catch (e) {
+      console.error(`Failed to reopen match ${matchId.value}`, e)
+      localError.value = apiErrorMessage(e, 'Failed to reopen the match.')
+    } finally {
+      reopening.value = false
+    }
+  }
+
   /**
    * Leave a finished match after editing its scores — the API recomputes the
    * winner on every edit, so there is nothing to re-finish.
@@ -188,15 +219,19 @@ export function useMatchSync(context: () => MatchContext | null) {
     loadFailed,
     unsavedCount,
     finishing,
+    reopening,
+    finished,
     isUnsaved,
     clear,
     ensureRound,
     startRoundInBackground,
     saveThrow,
     saveTiebreakThrow,
+    editTiebreakThrow,
     removeThrow,
     load,
     finish,
+    reopen,
     leave,
   }
 }

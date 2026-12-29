@@ -19,6 +19,7 @@ import {
   apiErrorMessage,
   deleteThrow,
   editThrow,
+  editTieBreakerThrow,
   errorDetail,
   errorStatus,
   startRound,
@@ -69,6 +70,8 @@ export type OutboxEntry =
   // A Throw in Tie Breaker attempt `tieBreakerAttempt` (from 1)
   | ({ kind: 'tieBreakerSubmit'; tieBreakerAttempt: number } & NewThrow)
   | ({ kind: 'edit'; matchId: string; throwId: string } & Score)
+  // A new score for a Throw in the latest Tie Breaker attempt
+  | ({ kind: 'tieBreakerEdit'; matchId: string; throwId: string } & Score)
   | { kind: 'delete'; matchId: string; throwId: string }
 
 // Before Tie Breaker saves had their own kind, they were submits with
@@ -211,6 +214,8 @@ export function createThrowOutbox() {
       })
     } else if (entry.kind === 'edit') {
       await editThrow(entry.throwId, { points: entry.points, isDrop: entry.drop, clutchCalled: entry.clutch })
+    } else if (entry.kind === 'tieBreakerEdit') {
+      await editTieBreakerThrow(entry.matchId, entry.throwId, { points: entry.points, isDrop: entry.drop, clutchCalled: entry.clutch })
     } else {
       await deleteThrow(entry.throwId)
     }
@@ -294,7 +299,7 @@ export function createThrowOutbox() {
     const roundIds = { ...roundIdBySeq }
     let shown = [...throws]
     pending(matchId).forEach((e, i) => {
-      if (e.kind === 'tieBreakerSubmit') {
+      if (e.kind === 'tieBreakerSubmit' || e.kind === 'tieBreakerEdit') {
         return // see overlayTieBreaker
       } else if (e.kind === 'submit') {
         // A submit whose answer was lost is already on the server
@@ -317,12 +322,17 @@ export function createThrowOutbox() {
 
   /**
    * The server's Tie Breaker attempts of a Match with its waiting Tie Breaker
-   * Throws added, each into its attempt (opening it if the server has not
+   * Throws added and edits applied, each new Throw into its attempt (opening it if the server has not
    * yet), so a Match reopened before they are delivered still shows them.
    */
   function overlayTieBreaker(matchId: string, attempts: ApiTieBreakerAttempt[]): ApiTieBreakerAttempt[] {
     const shown = attempts.map(a => ({ ...a, throws: [...a.throws] }))
     for (const e of pending(matchId)) {
+      if (e.kind === 'tieBreakerEdit') {
+        for (const a of shown) {
+          a.throws = a.throws.map(t => (t.throw_id === e.throwId ? { ...t, points: e.points, clutch_called: e.clutch, is_drop: e.drop } : t))
+        }
+      }
       if (e.kind !== 'tieBreakerSubmit') continue
       // A submit whose answer was lost is already on the server
       if (shown.some(a => a.throws.some(t => t.throw_id === e.throwId))) continue

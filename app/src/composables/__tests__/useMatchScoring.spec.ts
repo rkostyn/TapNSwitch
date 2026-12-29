@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { reactive } from 'vue'
 import { fakeScoringApi } from '../../__tests__/fakeScoringApi'
 import { eventMatch } from '../../__tests__/scoringFixtures'
+import { GHOST_PLAYER_ID } from '../../config'
 
 vi.mock('../../api', async () => (await import('../../__tests__/fakeScoringApi')).fakeApiModule())
 
@@ -10,9 +11,9 @@ const { useMatchSync } = await import('../useMatchSync')
 const { useMatchScoring } = await import('../useMatchScoring')
 const { throwOutbox, RETRY_FIRST_MS } = await import('../../throwOutbox')
 
-async function openEventMatch(totalRounds = 3) {
+async function openEventMatch(totalRounds = 3, matchContext = eventMatch()) {
   const props = reactive({
-    player1Name: 'Ana', player2Name: 'Ben', totalRounds, matchContext: eventMatch(), ruleset: 'iatf' as const,
+    player1Name: 'Ana', player2Name: 'Ben', totalRounds, matchContext, ruleset: 'iatf' as const,
   })
   const sync = useMatchSync(() => props.matchContext)
   const scoring = useMatchScoring(props, sync)
@@ -278,6 +279,43 @@ describe('useMatchScoring on venue Wi-Fi', () => {
 
       expect(attemptThrows()).toEqual([[['p1', 5], ['p2', 5]], [['p1', 0], ['p2', 0]], [['p1', 7]]])
       expect(reopened.sync.unsavedCount.value).toBe(0)
+    })
+
+    it('keeps an unsaved correction through a reload, shows it, and delivers it', async () => {
+      const first = await levelMatchInTieBreaker()
+      await throwRound(first, [5], [3])
+      const [saved] = fakeScoringApi.tieBreaker('match-1')[0]!.throws
+      fakeScoringApi.failNext('editTieBreakerThrow')
+      first.selectScore(1, 0)
+      first.score(1, { points: 1, clutch: false })
+      await flushPromises()
+
+      throwOutbox.reload()
+      fakeScoringApi.failNext('editTieBreakerThrow')
+      const reopened = await openEventMatch(1)
+      expect(reopened.gameWinner.value).toBe('Ben')
+      expect(reopened.sync.unsavedCount.value).toBe(1)
+      await retry()
+
+      expect(fakeScoringApi.tieBreaker('match-1')[0]!.throws[0]).toEqual({ ...saved, points: 1 })
+      expect(reopened.sync.unsavedCount.value).toBe(0)
+    })
+
+    it('in a Ghost Match, corrects only the Player’s Throw', async () => {
+      const scoring = await openEventMatch(1, eventMatch({ player2Id: GHOST_PLAYER_ID }))
+      for (let i = 0; i < 5; i++) scoring.score(1, { points: 0, clutch: false })
+      scoring.startTiebreak()
+      scoring.score(1, { points: 5, clutch: false })
+      await flushPromises()
+
+      scoring.selectScore(2, 0)
+      expect(scoring.isSelected(2, 0)).toBe(false)
+      scoring.selectScore(1, 0)
+      scoring.score(1, { points: 0, clutch: false })
+      await flushPromises()
+
+      expect(scoring.gameWinner.value).toBeNull()
+      expect(attemptThrows()).toEqual([[['p1', 0], [GHOST_PLAYER_ID, 0]]])
     })
   })
 })

@@ -17,6 +17,7 @@ import {
   isClutchAvailable,
   isGameOver,
   isPadDisabled,
+  isTiebreakThrowEditable,
   maxStillToScore,
   isOutOfReach,
   isRoundComplete,
@@ -26,6 +27,7 @@ import {
   outcome,
   placeScore,
   recordTiebreakThrow,
+  replaceTiebreakThrow,
   resolveTiebreakAttempt,
   restoreMatch,
   roundRows,
@@ -149,7 +151,7 @@ describe('placing a score', () => {
 })
 
 describe('scoring pads', () => {
-  const base: PadState = { ghostSide: null, selected: null, reviewing: false, tiebreak: null, throws1: 0, throws2: 0 }
+  const base: PadState = { ghostSide: null, selected: null, reviewing: false, roundOver: false, tiebreak: null, throws1: 0, throws2: 0 }
 
   it('alternate throws: the side that is ahead waits', () => {
     expect(isPadDisabled(1, base)).toBe(false)
@@ -166,6 +168,14 @@ describe('scoring pads', () => {
   it('editing a selected score or reviewing a past round ignores turn order', () => {
     expect(isPadDisabled(1, { ...base, throws1: 3, throws2: 2, selected: { player: 1, index: 0 } })).toBe(false)
     expect(isPadDisabled(1, { ...base, throws1: 3, throws2: 2, reviewing: true })).toBe(false)
+  })
+
+  it('a Round that is over takes no new Throw, only edits', () => {
+    const over = { ...base, roundOver: true, throws1: 5, throws2: 3 }
+    expect(isPadDisabled(1, over)).toBe(true)
+    expect(isPadDisabled(2, over)).toBe(true)
+    expect(isPadDisabled(2, { ...over, reviewing: true })).toBe(true)
+    expect(isPadDisabled(2, { ...over, selected: { player: 2, index: 0 } })).toBe(false)
   })
 
   it('in a tie breaker a side locks once it has thrown this attempt', () => {
@@ -260,11 +270,14 @@ describe('the Ghost answers', () => {
 })
 
 describe('tie breaker', () => {
+  /** A Throw of `value`; a 7 is a called Clutch. */
+  const thrown = (value: number) => (value === 7 ? { value, clutch: true } : { value })
+
   /** Throw one attempt for both sides and resolve it. */
   function attempt(tb: Tiebreak, v1: number, v2: number) {
-    expect(recordTiebreakThrow(tb, 1, { value: v1 })).toBe(true)
+    expect(recordTiebreakThrow(tb, 1, thrown(v1))).toBe(true)
     expect(resolveTiebreakAttempt(tb)).toBe('pending')
-    expect(recordTiebreakThrow(tb, 2, { value: v2 })).toBe(true)
+    expect(recordTiebreakThrow(tb, 2, thrown(v2))).toBe(true)
     return resolveTiebreakAttempt(tb)
   }
 
@@ -317,6 +330,18 @@ describe('tie breaker', () => {
     expect(tb.missedClutchRounds).toBe(0)
   })
 
+  it('level plain Throws above 0 at clutch leave the miss count as it is', () => {
+    const tb = newTiebreak()
+    attempt(tb, 5, 5)
+    attempt(tb, 0, 0)
+    attempt(tb, 0, 0)
+    attempt(tb, 5, 5)
+    expect(tb.phase).toBe('clutch')
+    expect(tb.missedClutchRounds).toBe(2)
+    attempt(tb, 0, 0)
+    expect(tb.phase).toBe('bull')
+  })
+
   it('three both-missed clutch attempts in a row drop back to bulls', () => {
     const tb = newTiebreak()
     attempt(tb, 5, 5)
@@ -337,6 +362,77 @@ describe('tie breaker', () => {
     expect(attempt(tb, 0, 7)).toBe('decided')
     expect(tb.winner).toBe(2)
     expect(tb.s1).toHaveLength(2) // no further attempt opened
+  })
+})
+
+describe('correcting a Tie Breaker Throw', () => {
+  /** Attempts of [Player 1, Player 2] scores, thrown in turn; a 7 is a called Clutch. */
+  function thrownAttempts(...attempts: Array<[number, number | null]>): Tiebreak {
+    const tb = newTiebreak()
+    for (const [v1, v2] of attempts) {
+      recordTiebreakThrow(tb, 1, { value: v1, clutch: v1 === 7 })
+      if (v2 !== null) recordTiebreakThrow(tb, 2, { value: v2, clutch: v2 === 7 })
+      resolveTiebreakAttempt(tb)
+    }
+    return tb
+  }
+
+  it('only Throws of the latest attempt that has one can be edited', () => {
+    const tb = thrownAttempts([5, 5], [0, 0])
+    expect(isTiebreakThrowEditable(tb, 1, 0)).toBe(false)
+    expect(isTiebreakThrowEditable(tb, 1, 1)).toBe(true)
+    expect(isTiebreakThrowEditable(tb, 1, 2)).toBe(false) // not thrown yet
+    recordTiebreakThrow(tb, 1, { value: 0 })
+    expect(isTiebreakThrowEditable(tb, 2, 1)).toBe(false)
+    expect(isTiebreakThrowEditable(tb, 1, 2)).toBe(true)
+    expect(isTiebreakThrowEditable(tb, 2, 2)).toBe(false)
+  })
+
+  it('an edit of the deciding attempt can change the winner', () => {
+    const tb = thrownAttempts([5, 3])
+    expect(replaceTiebreakThrow(tb, 1, { value: 1 })).toMatchObject({ value: 5 })
+    expect(tb.winner).toBe(2)
+    expect(tb.s1).toEqual([{ value: 1 }])
+  })
+
+  it('an edit that levels the deciding attempt opens the next one, in its phase', () => {
+    const tb = thrownAttempts([5, 3])
+    replaceTiebreakThrow(tb, 2, { value: 5 })
+    expect(tb.winner).toBeNull()
+    expect(tb.phase).toBe('clutch')
+    expect(tb.s1).toHaveLength(2)
+    expect(tb.s2[1]).toBeNull()
+  })
+
+  it('an edit that splits a level attempt decides it and takes back the next one', () => {
+    const tb = thrownAttempts([5, 5])
+    replaceTiebreakThrow(tb, 2, { value: 3 })
+    expect(tb.winner).toBe(1)
+    expect(tb.phase).toBe('bull')
+    expect(tb.s1).toHaveLength(1)
+  })
+
+  it('works the missed-Clutch count out again', () => {
+    const tb = thrownAttempts([5, 5], [0, 0], [0, 0], [0, 0])
+    expect(tb.phase).toBe('bull')
+    replaceTiebreakThrow(tb, 1, { value: 7, clutch: true })
+    expect(tb.winner).toBe(1)
+    replaceTiebreakThrow(tb, 2, { value: 7, clutch: true })
+    expect(tb.phase).toBe('clutch')
+    expect(tb.missedClutchRounds).toBe(0)
+  })
+
+  it('offers Clutch by the phase the edited attempt was thrown in', () => {
+    const pads: PadState = {
+      ghostSide: null, selected: { player: 1, index: 0 }, reviewing: false, roundOver: true, tiebreak: thrownAttempts([5, 5]),
+      throws1: 5, throws2: 5,
+    }
+    expect(isClutchAvailable(1, pads)).toBe(false) // the bull, though the next attempt is at clutch
+    const missed = thrownAttempts([5, 5], [0, 0], [0, 0], [0, 0])
+    expect(isClutchAvailable(1, { ...pads, tiebreak: missed, selected: { player: 1, index: 3 } })).toBe(true)
+    const decided = thrownAttempts([5, 5], [7, 0])
+    expect(isClutchAvailable(2, { ...pads, tiebreak: decided, selected: { player: 2, index: 1 } })).toBe(true)
+    expect(isPadDisabled(2, { ...pads, tiebreak: decided, selected: { player: 2, index: 1 } })).toBe(false)
   })
 })
 
@@ -421,7 +517,13 @@ describe('restoring a match from the server', () => {
   it('keeps the throw id so a restored throw can be replaced', () => {
     const throws = [t('r1', 'a', 3)]
     const restored = restoreMatch({ 1: 'r1' }, throws, 'a', 'b', 3)
-    expect(restored.scores1[0]).toEqual({ value: 3, drop: false, throwId: throws[0]!.throw_id })
+    expect(restored.scores1[0]).toEqual({ value: 3, clutch: false, drop: false, throwId: throws[0]!.throw_id })
+  })
+
+  it('keeps a called Clutch', () => {
+    const throws = [...five('r1', 'a', 1).slice(1), t('r1', 'a', 7, { clutch_called: true })]
+    const restored = restoreMatch({ 1: 'r1' }, throws, 'a', 'b', 3)
+    expect(restored.scores1.map(x => x?.clutch)).toEqual([false, false, false, false, true])
   })
 
   it('orders throws by timestamp, not arrival order', () => {
@@ -578,8 +680,8 @@ describe('rulesets', () => {
 
 describe('Urban tie breaker', () => {
   function attempt(tb: Tiebreak, v1: number, v2: number) {
-    recordTiebreakThrow(tb, 1, { value: v1 })
-    recordTiebreakThrow(tb, 2, { value: v2 })
+    recordTiebreakThrow(tb, 1, { value: v1, clutch: v1 > 5 })
+    recordTiebreakThrow(tb, 2, { value: v2, clutch: v2 > 5 })
     return resolveTiebreakAttempt(tb, 'urban')
   }
 

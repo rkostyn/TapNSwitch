@@ -182,15 +182,15 @@ For tournament events the default Format is Swiss (see Tournament below).
 As a user, if I select a round, I can update the scores even if the match is finished.
   - If the server refuses an edit (for example, it would change the winner of a Bracket Match whose winner has moved on), the scoring screen shows the server's message and goes back to the score the server has.
   - Tapping a selected score again deselects it. Only its ✕ deletes the score. (Agreed December 2026, not built yet.)
-  - A finished Match opened on the scoring screen has a Reopen button. It is refused once a Bracket Match's winner has gone through. (Agreed December 2026, not built yet.)
-  - An edit that leaves a finished Match needing a Tie Breaker Reopens it, and the screen offers to start the Tie Breaker. (Agreed December 2026, not built yet.)
+  - Once a Round is over (with *Out of reach* on, maybe before every axe is thrown) it takes no new score. Its scores can still be edited, and if an edit means it is no longer over, the pads work again.
+  - A finished Match opened on the scoring screen has a Reopen button. It is refused once a Bracket Match's winner has gone through.
+  - An edit that leaves a finished Match needing a Tie Breaker Reopens it, and the screen offers to start the Tie Breaker.
 As a user on a portrait iPad or a phone, the pad switches to whoever throws next and shows that Player's name. In a Ghost Match it stays on the Player. (Agreed December 2026, not built yet.)
 A Drop shows as a red "D" on the scoring screen, as on the Lane TV. (Agreed December 2026, not built yet.)
 
 A Match can only be finished once it is decided; the server refuses Finish until then:
   - Every Round it needs is over: every axe thrown, or with *Out of reach* on, one Player can no longer catch up. With *Play all rounds* off, the Match needs Rounds only until one Player has won most of them.
-  - No Tie Breaker attempt is half-thrown.
-  - A Match that goes to a Tie Breaker has been settled by it, in Pool Play and Ghost Matches too. (Agreed December 2026, not built yet.)
+  - A Match that goes to a Tie Breaker has been settled by it, in Pool Play and Ghost Matches too.
   - There is no force-finish. A Player who has to go is marked Left Early or Removed, which turns their unthrown Matches into Ghost Matches.
 
 Scores are saved so venue Wi-Fi can't duplicate, lose or misplace them:
@@ -205,9 +205,9 @@ A match is considered a draw if there are equal rounds taken between Players.  T
 If a match is tied, then there is a Tie Breaker. 
 A Tie Breaker is a single throw for each side. If both sides get a bull, they can go for clutch.
 In a Tie Breaker, if three clutches in a row are missed Players must go back down to hit bulls.  If they both hit their bulls they can go up for clutch again.
-  - A Player may throw without calling Clutch. Level Throws that aren't both called Clutch hits or both 0 leave the count of missed clutches as it is; only both Players hitting a called Clutch resets it. (Agreed December 2026, not built yet.)
-In a Tie Breaker, the latest attempt can be corrected, even when it decided the Match, until the next attempt has a Throw or the Match is finished. Earlier attempts can't. (Agreed December 2026, not built yet.)
-If a Round is edited during a Tie Breaker so the Match is no longer level, the Tie Breaker is set aside: the Match is decided on its Rounds and can be finished. If it becomes level again, the Tie Breaker resumes where it was. (Agreed December 2026, not built yet.)
+  - A Player may throw without calling Clutch. Level Throws that aren't both called Clutch hits or both 0 leave the count of missed clutches as it is; only both Players hitting a called Clutch resets it.
+In a Tie Breaker, the latest attempt can be corrected, even when it decided the Match, until the next attempt has a Throw or the Match is finished. Earlier attempts can't.
+If a Round is edited during a Tie Breaker so the Match is no longer level, the Tie Breaker is set aside: the Match is decided on its Rounds and can be finished. If it becomes level again, the Tie Breaker resumes where it was.
 In a Tie Breaker, this can use the same buttons.  It should also prevent the match from being finished.
 
 Every Match is scored on a Ruleset: **IATF** (the default) or **Urban**. A Match stored without one scores as IATF.

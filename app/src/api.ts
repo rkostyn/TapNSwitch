@@ -639,6 +639,18 @@ export async function editThrow(throwId: string, edit: { points: number; isDrop?
   return data
 }
 
+/** Replace the score of a Throw in the Match's latest Tie Breaker attempt; it keeps its id and place. */
+export async function editTieBreakerThrow(
+  matchId: string, throwId: string, edit: { points: number; isDrop?: boolean; clutchCalled?: boolean },
+): Promise<ApiMatch> {
+  const { data } = await http.put(`/match/${matchId}/tie-breaker/${throwId}`, {
+    points: edit.points,
+    is_drop: edit.isDrop ?? false,
+    clutch_called: edit.clutchCalled ?? false,
+  })
+  return data
+}
+
 export async function deleteThrow(throwId: string): Promise<void> {
   await http.delete(`/throw/${throwId}`)
 }

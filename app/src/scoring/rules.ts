@@ -323,8 +323,8 @@ export function resolveTiebreakAttempt(tb: Tiebreak, ruleset: Ruleset = DEFAULT_
     // Both stuck their bulls — they may go up for clutch
     if (v1 === RULESETS[ruleset].bull) tb.phase = 'clutch'
   } else if (v1 > 0) {
-    // Both landed a clutch — stay up for clutch
-    tb.missedClutchRounds = 0
+    // Both landed a called clutch: the misses start over. Level plain throws leave the count alone
+    if (e1.clutch && e2.clutch) tb.missedClutchRounds = 0
   } else {
     tb.missedClutchRounds++
     if (tb.missedClutchRounds >= MISSED_CLUTCH_LIMIT) {
@@ -336,6 +336,45 @@ export function resolveTiebreakAttempt(tb: Tiebreak, ruleset: Ruleset = DEFAULT_
   tb.s1.push(null)
   tb.s2.push(null)
   return 'next'
+}
+
+/** The last attempt (from 0) that has a throw: the only one that can still be corrected. */
+function latestThrownAttempt(tb: Tiebreak): number {
+  const last = tb.s1.length - 1
+  return tb.s1[last] || tb.s2[last] ? last : last - 1
+}
+
+/** Whether a side's throw in attempt `index` (from 0) can still be replaced. */
+export function isTiebreakThrowEditable(tb: Tiebreak, player: PlayerSide, index: number): boolean {
+  return index === latestThrownAttempt(tb) && !!(player === 1 ? tb.s1 : tb.s2)[index]
+}
+
+/** The tie breaker as it stood after its first `count` attempts, thrown again in order. */
+function replayTiebreak(tb: Tiebreak, count: number, ruleset: Ruleset): Tiebreak {
+  const replayed = newTiebreak()
+  for (let i = 0; i < count; i++) {
+    replayed.s1[i] = tb.s1[i] ?? null
+    replayed.s2[i] = tb.s2[i] ?? null
+    resolveTiebreakAttempt(replayed, ruleset)
+  }
+  return replayed
+}
+
+/**
+ * Replace a side's throw in the latest attempt that has one (in place):
+ * the phase, missed-clutch count, winner and open attempt are worked out
+ * again. Returns the throw it replaced, or null when that side has none there.
+ */
+export function replaceTiebreakThrow(
+  tb: Tiebreak, player: PlayerSide, entry: ScoreEntry, ruleset: Ruleset = DEFAULT_RULESET,
+): Slot {
+  const index = latestThrownAttempt(tb)
+  const arr = player === 1 ? tb.s1 : tb.s2
+  const previous = arr[index] ?? null
+  if (!previous) return null
+  arr[index] = entry
+  Object.assign(tb, replayTiebreak(tb, index + 1, ruleset))
+  return previous
 }
 
 // --- The Ghost -------------------------------------------------------------------
@@ -368,6 +407,8 @@ export interface PadState {
   selected: { player: PlayerSide; index: number } | null
   /** An earlier round is open for review/editing. */
   reviewing: boolean
+  /** The round on display is over: its throws can be edited, but it takes no new one. */
+  roundOver: boolean
   tiebreak: Tiebreak | null
   /** Throws so far in the live round. */
   throws1: number
@@ -376,25 +417,31 @@ export interface PadState {
 
 /**
  * Alternating-throw rules only gate the live round; past rounds edit freely.
+ * A round that is over takes no new throw, only edits of the placed ones.
  * During a tie breaker a side locks once its throw for the current attempt is in.
  */
 export function isPadDisabled(player: PlayerSide, s: PadState): boolean {
   if (player === s.ghostSide) return true // the ghost never throws by hand
   if (s.selected?.player === player) return false // editing a placed score
+  if (!s.reviewing && isTiebreakActive(s.tiebreak)) return tiebreakThrown(s.tiebreak, player)
+  if (s.roundOver) return true
   if (s.reviewing) return false
-  if (isTiebreakActive(s.tiebreak)) return tiebreakThrown(s.tiebreak, player)
   return player === 1 ? s.throws1 > s.throws2 : s.throws2 > s.throws1
 }
 
 /**
  * Clutch can be called on a side's final throw of a round, or in the tie
- * breaker's clutch phase. Reviewing a past round, only when re-entering that
+ * breaker's clutch phase (correcting a tie-break throw: the phase its attempt
+ * was thrown in). Reviewing a past round, only when re-entering that
  * side's final throw: the API refuses a Clutch anywhere else.
  */
-export function isClutchAvailable(player: PlayerSide, s: PadState): boolean {
+export function isClutchAvailable(player: PlayerSide, s: PadState, ruleset: Ruleset = DEFAULT_RULESET): boolean {
   // Replacing the last and final throw? Clutch is still on the table.
   const replacingLast = s.selected?.player === player && s.selected.index === THROWS - 1
   if (s.reviewing) return replacingLast
+  if (s.tiebreak && s.selected?.player === player) {
+    return replayTiebreak(s.tiebreak, s.selected.index, ruleset).phase === 'clutch'
+  }
   if (isTiebreakActive(s.tiebreak)) return s.tiebreak.phase === 'clutch'
   if (replacingLast) return true
   return (player === 1 ? s.throws1 : s.throws2) === THROWS - 1
@@ -461,7 +508,7 @@ export function restoreMatch(
       const arr = t.player_id === player1Id ? arr1 : t.player_id === player2Id ? arr2 : null
       if (!arr) continue
       const idx = arr.indexOf(null)
-      if (idx !== -1) arr[idx] = { value: t.points, drop: !!t.is_drop, throwId: t.throw_id }
+      if (idx !== -1) arr[idx] = { value: t.points, clutch: !!t.clutch_called, drop: !!t.is_drop, throwId: t.throw_id }
     }
     bySeq[Number(seq)] = { arr1, arr2 }
   }
