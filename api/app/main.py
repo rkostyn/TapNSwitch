@@ -202,7 +202,7 @@ async def startup_check():
 PING_TIMEOUT_SECONDS = 3
 
 
-async def _answers(database: MongoClient | RedisClient) -> bool:
+async def _answers_ping(database: MongoClient | RedisClient) -> bool:
     try:
         async with asyncio.timeout(PING_TIMEOUT_SECONDS):
             return await database.ping()
@@ -214,9 +214,9 @@ async def _answers(database: MongoClient | RedisClient) -> bool:
 @app.get("/healthz", include_in_schema=False)
 async def healthz(request: Request):
     logger.debug("Health check requested")
-    if not await _answers(request.app.state.mongo_client):
+    if not await _answers_ping(request.app.state.mongo_client):
         raise HTTPException(status_code=503, detail="MongoDB unavailable")
-    if not await _answers(request.app.state.redis_client):
+    if not await _answers_ping(request.app.state.redis_client):
         raise HTTPException(status_code=503, detail="Redis unavailable")
     return {"message": "ok"}
 

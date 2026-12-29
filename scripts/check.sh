@@ -4,6 +4,7 @@
 # Prints one line a step, and a step's output only when it fails. Every step
 # runs; exits 1 if any failed. The MongoDB tests get a throwaway container,
 # or use TEST_MONGODB_URI if it is set.
+# Building the two images needs Docker either way.
 set -uo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
