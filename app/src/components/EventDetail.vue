@@ -7,7 +7,7 @@
   import { displayPlayer, listedPlayers } from '../roster'
   import { boardUrl } from '../displayRoute'
   import { rememberedLane } from '../deviceLane'
-  import { bookingSourceLabel, type ApiEvent, type RosterPlayer } from '../api'
+  import { bookingSourceLabel, type ApiEvent, type RemovedPlayer, type RosterPlayer } from '../api'
   import type { SelectMatchPayload } from '../match'
   import { laneLabel } from '../venue'
   import { rulesetTag } from '../scoring/rules'
@@ -65,7 +65,8 @@
     renameEventPlayer,
     leaveEarly,
     removeFromEvent,
-    returnPlayer,
+    bringBack,
+    removedChoice,
     toggleLate,
     saveConfigAndGenerate,
     regenerateMatches,
@@ -92,6 +93,12 @@
   })
 
   const roster = computed(() => event.value?.roster ?? [])
+  // Swiss Tournament, from its first Throw until Generate Scores
+  const playersLocked = computed(() => !!event.value?.players_locked)
+
+  // Tells Removed Players of the same name apart
+  const removedScores = (p: RemovedPlayer) =>
+    `${p.matches_played} match${p.matches_played === 1 ? '' : 'es'} played, ${p.match_wins} won, ${p.points} points`
 
   // The bracket cut: how many of the top of the standings go through
   const bracketCut = computed(() => event.value?.bracket_size ?? null)
@@ -255,6 +262,13 @@
           <span v-if="event.checkfront_booking_code">({{ event.checkfront_booking_code }})</span>.
           Add names below for extra throwers or walk-ins.
         </p>
+        <p v-if="playersLocked" class="lane-note">
+          Players are locked from the first throw of Swiss round 1 until you press Generate Scores: nobody can be
+          added, leave early, be removed or return. If someone goes home, enter their scores for them.
+        </p>
+        <p v-else-if="event.closed_to_new_players && !event.is_finished" class="lane-note">
+          Swiss round 1 has been played, so new players can't join. Type a removed player's name to bring them back.
+        </p>
         <ul class="player-list">
           <li v-for="player in players" :key="player.player_id" class="player-item">
             <div class="player-row">
@@ -295,7 +309,7 @@
                 </p>
                 <div class="player-actions">
                   <button class="outline-pill-btn player-btn" :disabled="busy" @click="departing = null">Cancel</button>
-                  <button class="outline-pill-btn player-btn danger-btn" :disabled="busy" @click="confirmDeparture(player)">
+                  <button class="outline-pill-btn player-btn danger-btn" :disabled="busy || playersLocked" @click="confirmDeparture(player)">
                     {{ departing === 'leave' ? 'Confirm Leave Early' : 'Confirm Remove' }}
                   </button>
                 </div>
@@ -305,10 +319,10 @@
                   <button class="outline-pill-btn player-btn" :disabled="busy" @click="toggleLate(player.player_id)">
                     {{ event.late_players.includes(player.player_id) ? 'Arrived' : 'Mark Late' }}
                   </button>
-                  <button class="outline-pill-btn player-btn" :disabled="busy" @click="departing = 'leave'">Leave Early</button>
+                  <button class="outline-pill-btn player-btn" :disabled="busy || playersLocked" @click="departing = 'leave'">Leave Early</button>
                 </template>
-                <button v-else class="outline-pill-btn player-btn" :disabled="busy" @click="returnPlayer(player.name)">Return</button>
-                <button class="outline-pill-btn player-btn danger-btn" :disabled="busy" @click="departing = 'remove'">Remove</button>
+                <button v-else class="outline-pill-btn player-btn" :disabled="busy || playersLocked" @click="bringBack(player.player_id)">Return</button>
+                <button class="outline-pill-btn player-btn danger-btn" :disabled="busy || playersLocked" @click="departing = 'remove'">Remove</button>
               </div>
             </div>
           </li>
@@ -317,11 +331,11 @@
           <input
             class="modal-input add-player-input"
             v-model="newPlayer"
-            placeholder="New player name"
-            :disabled="busy"
-            @keyup.enter="submitAddPlayer"
+            :placeholder="event.closed_to_new_players ? 'Removed player name' : 'New player name'"
+            :disabled="busy || playersLocked"
+            @keyup.enter="submitAddPlayer()"
           />
-          <button class="modal-submit" :disabled="busy || !newPlayer.trim()" @click="submitAddPlayer">Add</button>
+          <button class="modal-submit" :disabled="busy || playersLocked || !newPlayer.trim()" @click="submitAddPlayer()">Add</button>
         </div>
         </template>
       </section>
@@ -530,6 +544,28 @@
       <div class="modal-actions">
         <button class="modal-cancel" @click="closing = false">Cancel</button>
         <button class="modal-submit danger" @click="confirmCloseEvent">Close Event</button>
+      </div>
+    </div>
+
+    <!-- Adding the name of a Removed Player: bring them back, or someone new? -->
+    <div v-if="removedChoice" class="confirm-box removed-choice">
+      <p class="confirm-text">
+        <strong>{{ removedChoice.name }}</strong> was removed from this event. Bring them back with their scores<template v-if="removedChoice.can_add_new">, or add a new player</template>?
+      </p>
+      <ul class="player-list">
+        <li v-for="player in removedChoice.removed" :key="player.player_id" class="player-item">
+          <div class="player-row">
+            <span>
+              <span class="player-name">{{ player.name }}</span>
+              <span class="style-hint removed-scores">{{ removedScores(player) }}</span>
+            </span>
+            <button class="outline-pill-btn player-btn" :disabled="busy || playersLocked" @click="bringBack(player.player_id)">Bring Back</button>
+          </div>
+        </li>
+      </ul>
+      <div class="modal-actions">
+        <button class="modal-cancel" :disabled="busy" @click="removedChoice = null">Cancel</button>
+        <button v-if="removedChoice.can_add_new" class="modal-submit" :disabled="busy" @click="submitAddPlayer(true)">Add a New Player</button>
       </div>
     </div>
 
@@ -856,6 +892,8 @@
   border-radius: var(--radius-md);
   padding: 12px 16px;
 }
+
+.removed-scores { display: block; }
 
 .confirm-text {
   margin: 0 0 8px;

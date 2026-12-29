@@ -10,7 +10,7 @@ from app.repositories.user_repository import UserRepository
 from app.services import cascade
 from app.services.event_filters import is_placeholder_event_doc
 from app.services.floors import get_floor
-from app.services.roster_edits import merge_imported
+from app.services.roster_edits import PlayersLockedError, merge_imported, require_players_open
 from app.settings import CANCELLED_STATUSES, get_settings
 from app.venue import suggested_arena_count
 
@@ -42,9 +42,13 @@ async def _update_imported(
 ) -> Event | None:
     """Merge the booking's names into the roster, then store ``fields`` and
     lane hints sized for the result."""
-    merged = await repo.update_roster(
-        event.event_id, lambda roster, _late: merge_imported(roster, booking.player_names)
-    )
+    try:
+        merged = await repo.update_roster(
+            event.event_id, lambda roster, _late: merge_imported(roster, booking.player_names), require_players_open,
+        )
+    except PlayersLockedError:
+        logger.info("Checkfront booking %s: players of event %s are locked, none added", booking.code, event.event_id)
+        merged = await repo.get_event(event.event_id)
     if not merged:
         return None
     return await repo.update_event_fields(event.event_id, {**fields, **_lane_hints(booking, merged.players, floor)})

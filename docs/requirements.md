@@ -88,11 +88,13 @@ As a user I want to edit a Player from an "Edit" button, even mid-event:
   - Left Early keeps their scores in the standings; Removed takes them out of the standings
   - Either way opponents keep their scores, unthrown Pool Play matches become Ghost Matches, and Bracket opponents advance
   - A Pool Play Match already partly thrown stays as it is: Staff enter scores for the Player who left so it can be finished
-  - Adding the name of a Removed Player asks whether to bring them back with their scores or add a new Player. (Agreed December 2026, not built yet.)
-  - In a Tournament with Swiss Pool Play, the Players are locked from the first Throw of Swiss Round 1 until Staff press Generate Scores. (Agreed December 2026, not built yet.)
+  - Adding the name of a Removed Player asks whether to bring them back with their scores or add a new Player. If several Removed Players share the name, each is listed with their scores to pick from.
+  - In a Tournament with Swiss Pool Play, the Players are locked from the first Throw of Swiss Round 1 until Staff press Generate Scores.
     - While locked, nobody can be added (by hand or from a Booking), leave early, be removed or be brought back. Renaming and Late still work.
     - A Player who goes home stays in the pairings, and Staff enter their scores.
-    - After Generate Scores, Left Early and Removed work again, so a Player who has gone can be taken out before the Bracket is seeded. Adding stays closed.
+    - After Generate Scores, Left Early and Removed work again, so a Player who has gone can be taken out before the Bracket is seeded, or brought back. Adding someone new stays closed.
+    - Editing a score after Generate Scores doesn't lock the Players again. Pairing another Swiss Round does, until Generate Scores is pressed again.
+    - Deleting the first Throw doesn't unlock them, but generating Swiss Round 1 again while it has no Throws does.
     - Standard Events and Round Robin Tournaments are never locked.
 As a user I want Pool Play built automatically for the Event's Players:
   - Default Format is Round Robin (everyone plays everyone once)

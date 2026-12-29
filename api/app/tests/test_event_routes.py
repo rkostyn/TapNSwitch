@@ -443,8 +443,10 @@ def test_tournament_event_defaults_to_swiss(client, auth_token):
     assert len(counts) == 4 and all(c == 1 for c in counts.values())
 
 
-def test_tournament_late_entrant_joins_the_round_in_progress(client, auth_token):
-    event_id = _tournament(client, auth_token)["event_id"]
+def test_late_entrant_to_a_standard_swiss_event_joins_the_round_in_progress(client, auth_token):
+    event_id = _create_event(client, auth_token)["event_id"]
+    config = {"swiss_matches_per_player": 2, "swiss_rounds_per_match": 2, "pairing_style": "swiss"}
+    client.put(f"/event/{event_id}/swiss-config", json=config, headers=headers(auth_token))
     matches = client.post(f"/event/{event_id}/swiss/generate", headers=headers(auth_token)).json()
     _submit_round_throws(client, auth_token, matches[0], 1, 5, 1)
     client.post(f"/event/{event_id}/player", json={"player_name": "Eve"}, headers=headers(auth_token))

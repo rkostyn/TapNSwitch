@@ -140,6 +140,10 @@ export interface ApiEvent {
   swiss_round?: number
   swiss_standings: SwissStanding[] | null
   standings_generated_at: string | null
+  /** Swiss Tournament in Pool Play: nobody can be added, leave early, be removed or be brought back */
+  players_locked?: boolean
+  /** Swiss Tournament whose Swiss Round 1 has a Throw: nobody new can join, even after Generate Scores */
+  closed_to_new_players?: boolean
   bracket_rounds_per_match: number
   /** How many of the top of the standings make the bracket; null: everyone */
   bracket_size?: number | null
@@ -429,8 +433,34 @@ export async function finishEvent(eventId: string): Promise<ApiEvent> {
   return data
 }
 
-export async function addPlayer(eventId: string, playerName: string): Promise<ApiEvent> {
-  const { data } = await http.post(`/event/${eventId}/player`, { player_name: playerName })
+/** A Removed Player whose name is being added, with what tells namesakes apart. */
+export interface RemovedPlayer {
+  player_id: string
+  name: string
+  matches_played: number
+  match_wins: number
+  points: number
+}
+
+/** What adding a Removed Player's name asks: who to bring back, or whether to add someone new. */
+export interface RemovedNameChoice {
+  removed: RemovedPlayer[]
+  can_add_new: boolean
+}
+
+/** The choice the API asks for (409) when a name being added is a Removed Player's; else null. */
+export function removedNameChoice(e: unknown): RemovedNameChoice | null {
+  const detail = errorDetail(e)
+  if (errorStatus(e) !== 409 || !detail || typeof detail !== 'object' || !('removed' in detail)) return null
+  return detail as RemovedNameChoice
+}
+
+/**
+ * Add a Player, or bring back one who left early. A Removed Player's name is
+ * refused (see `removedNameChoice`) unless `asNew`: Staff said it is someone else.
+ */
+export async function addPlayer(eventId: string, playerName: string, asNew = false): Promise<ApiEvent> {
+  const { data } = await http.post(`/event/${eventId}/player`, { player_name: playerName, as_new: asNew })
   return data
 }
 
@@ -444,6 +474,12 @@ export async function renamePlayer(eventId: string, playerId: string, playerName
 /** Leave early: keeps their scores in the standings. */
 export async function playerLeaves(eventId: string, playerId: string): Promise<ApiEvent> {
   const { data } = await http.post(`${playerPath(eventId, playerId)}/leave`)
+  return data
+}
+
+/** Bring back a Player who left early or was removed, with their scores. */
+export async function returnPlayer(eventId: string, playerId: string): Promise<ApiEvent> {
+  const { data } = await http.post(`${playerPath(eventId, playerId)}/return`)
   return data
 }
 

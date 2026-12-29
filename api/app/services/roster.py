@@ -13,25 +13,64 @@ from app.repositories.event_repository import EventRepository
 from app.repositories.match_repository import MatchRepository
 from app.repositories.throw_repository import ThrowRepository
 from app.services import cascade, roster_edits
-from app.services.errors import NotFoundError
-from app.services.event_stages import get_open_event
+from app.services.errors import ConflictError, NotFoundError
+from app.services.event_stages import get_open_event, live_standings
 from app.services.match_results import resolve_walkovers
+from app.services.roster_edits import RemovedNameError, require_players_open
 from app.services.tournament import GHOST_PLAYER_ID
 
 logger = get_logger(__name__)
 
 
-async def _change(mongo_client: MongoClient, event_id: str, change) -> Event:
+async def _change(mongo_client: MongoClient, event_id: str, change, check=None) -> Event:
     repo = EventRepository(mongo_client)
     await get_open_event(repo, event_id)
-    updated = await repo.update_roster(event_id, change)
+    updated = await repo.update_roster(event_id, change, check)
     if not updated:
         raise NotFoundError("Event not found")
     return updated
 
 
-async def add_player(mongo_client: MongoClient, event_id: str, name: str) -> Event:
-    return await _change(mongo_client, event_id, lambda roster, _late: roster_edits.add(roster, name))
+async def add_player(mongo_client: MongoClient, event_id: str, name: str, as_new: bool = False) -> Event:
+    """Add a Player, or bring back one who left early. The name of a Removed
+    Player is refused with who was Removed and their scores, for Staff to
+    choose one to bring back (``return_player``) or ask again ``as_new``."""
+    try:
+        return await _change(
+            mongo_client, event_id, lambda roster, _late: roster_edits.add(roster, name, as_new),
+            require_players_open,
+        )
+    except RemovedNameError as e:
+        event = await get_open_event(EventRepository(mongo_client), event_id)
+        require_players_open(event, event.roster)
+        matches = await MatchRepository(mongo_client).get_matches_by_event(event_id, match_type="swiss")
+        scores = await live_standings(mongo_client, event, matches, [p.player_id for p in e.removed])
+        names = {p.player_id: p.name for p in e.removed}
+        raise ConflictError({
+            "message": e.detail,
+            "removed": [
+                {
+                    "player_id": s["player"], "name": names[s["player"]],
+                    "matches_played": s["matches_played"], "match_wins": s["match_wins"], "points": s["points"],
+                }
+                for s in scores
+            ],
+            "can_add_new": not event.closed_to_new_players,
+        }) from e
+
+
+async def return_player(mongo_client: MongoClient, event_id: str, player_id: str) -> Event:
+    """Bring back a Player who left early or was Removed, with their scores."""
+    event = await _change(
+        mongo_client, event_id, lambda roster, _late: roster_edits.bring_back(roster, player_id),
+        require_players_open,
+    )
+    if event.swiss_standings is not None:
+        matches = await MatchRepository(mongo_client).get_matches_by_event(event_id, match_type="swiss")
+        event = await EventRepository(mongo_client).update_event_fields(
+            event_id, {"swiss_standings": await live_standings(mongo_client, event, matches)}
+        )
+    return event
 
 
 async def rename_player(mongo_client: MongoClient, event_id: str, player_id: str, name: str) -> Event:
@@ -52,6 +91,7 @@ async def player_leaves(mongo_client: MongoClient, event_id: str, player_id: str
     event = await _change(
         mongo_client, event_id,
         lambda roster, late: roster_edits.depart(roster, late, player_id, "left"),
+        require_players_open,
     )
     await _withdraw_from_matches(mongo_client, event, player_id)
     return event
@@ -63,6 +103,7 @@ async def remove_player(mongo_client: MongoClient, event_id: str, player_id: str
     event = await _change(
         mongo_client, event_id,
         lambda roster, late: roster_edits.depart(roster, late, player_id, "removed"),
+        require_players_open,
     )
     await _withdraw_from_matches(mongo_client, event, player_id)
     if event.swiss_standings is not None:

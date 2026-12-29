@@ -18,8 +18,10 @@ import {
   getMatchesByEvent,
   getStandings,
   playerLeaves,
+  removedNameChoice,
   removePlayer,
   renamePlayer,
+  returnPlayer,
   setEventType,
   setPlayerLate,
   unfinishedMatches,
@@ -28,6 +30,7 @@ import {
   type ApiEvent,
   type ApiMatch,
   type EventType,
+  type RemovedNameChoice,
   type SwissStanding,
 } from '../api'
 import { isDelayedByLate, matchLabel, sortForMatchList } from '../eventMatches'
@@ -58,6 +61,8 @@ export function useEventDetail(eventId: () => string, hooks: EventDetailHooks) {
 
   // Roster and group-stage form
   const newPlayer = ref('')
+  // The name being added is a Removed Player's: bring them back, or add someone new?
+  const removedChoice = ref<RemovedNameChoice & { name: string } | null>(null)
   const pairingStyle = ref<PairingStyle>('round_robin')
   const configMatches = ref(2)
   const configRounds = ref(3)
@@ -171,11 +176,33 @@ export function useEventDetail(eventId: () => string, hooks: EventDetailHooks) {
     hooks.onRosterChanged(updated)
   }
 
-  async function submitAddPlayer() {
+  // Change who is playing. Another Client's first Throw may have locked the
+  // Players since this one loaded the Event, so a refusal reloads it: the
+  // buttons then show the lock.
+  async function changePlayers(change: () => Promise<void>, fallback: string) {
+    await run(async () => {
+      try {
+        await change()
+      } catch (e) {
+        if (errorStatus(e) === 409) event.value = await getEvent(eventId()).catch(() => event.value)
+        throw e
+      }
+    }, fallback)
+  }
+
+  async function submitAddPlayer(asNew = false) {
     const name = newPlayer.value.trim()
     if (!name) return
-    await run(async () => {
-      rosterChanged(await addPlayer(eventId(), name))
+    await changePlayers(async () => {
+      try {
+        rosterChanged(await addPlayer(eventId(), name, asNew))
+      } catch (e) {
+        const choice = removedNameChoice(e)
+        if (!choice) throw e
+        removedChoice.value = { ...choice, name }
+        return
+      }
+      removedChoice.value = null
       newPlayer.value = ''
       offerRegen()
     }, 'Failed to add player.')
@@ -194,7 +221,7 @@ export function useEventDetail(eventId: () => string, hooks: EventDetailHooks) {
   // Leaving or removing also changes matches, so reload them (without the
   // full-screen loading state, which would collapse the player list)
   async function depart(action: typeof playerLeaves, playerId: string, fallback: string) {
-    await run(async () => {
+    await changePlayers(async () => {
       rosterChanged(await action(eventId(), playerId))
       matches.value = await getMatchesByEvent(eventId())
       await loadStandings()
@@ -205,10 +232,13 @@ export function useEventDetail(eventId: () => string, hooks: EventDetailHooks) {
   const leaveEarly = (playerId: string) => depart(playerLeaves, playerId, 'Failed to update player.')
   const removeFromEvent = (playerId: string) => depart(removePlayer, playerId, 'Failed to remove player.')
 
-  // Adding the name of someone who left brings them back under the same id
-  async function returnPlayer(name: string) {
-    await run(async () => {
-      rosterChanged(await addPlayer(eventId(), name))
+  // Bring back someone who left early or was removed, under the same id
+  async function bringBack(playerId: string) {
+    await changePlayers(async () => {
+      rosterChanged(await returnPlayer(eventId(), playerId))
+      if (removedChoice.value) newPlayer.value = ''
+      removedChoice.value = null
+      await loadStandings()
       offerRegen()
     }, 'Failed to bring the player back.')
   }
@@ -403,7 +433,8 @@ export function useEventDetail(eventId: () => string, hooks: EventDetailHooks) {
     renameEventPlayer,
     leaveEarly,
     removeFromEvent,
-    returnPlayer,
+    bringBack,
+    removedChoice,
     toggleLate,
     saveConfigAndGenerate,
     regenerateMatches,

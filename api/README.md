@@ -82,11 +82,14 @@ Swiss is paired a round at a time, and every thrower plays once per round. `swis
 
 - `POST /event/{id}/swiss/generate` pairs round 1 at random. Matches carry their `swiss_round`, and the event its current `swiss_round`.
 - `POST /event/{id}/swiss/next-round` pairs the next round from the results, once every match of the current round is finished (409 before then unless `?force=true`, which a coach confirms in the app; and 409 once all rounds are paired). Matches left open stay playable and count once finished. Throwers with the same match record meet (winners against winners, 2-0 against 2-0); an odd one out meets the closest record, and rematches are avoided unless nothing else works. With an odd number of throwers, the lowest record without a bye yet gets one: a solo match against the ghost, which counts as a win. Pairing is only ever done when a coach asks.
-- A thrower added after play starts joins the round in progress (paired with the other new throwers, or a bye) and is paired normally from the next round.
+- A Player added to a Standard Event after play starts joins the Swiss Round in progress (paired with the other new Players, or a Ghost Match) and is paired normally from the next one.
+- A Tournament's Players are locked from the first Throw of Swiss Round 1 until `POST /event/{id}/swiss/scores`: adding, leaving early, removing and returning answer 409, and a Booking update adds no names. The first Throw sets `players_locked_at` before it is stored, and a roster write only applies while that and `standings_generated_at` are as it read them, so a Player can't be added alongside the first Throw. The Event returns the result as `players_locked`, and as `closed_to_new_players` (nobody new, for the rest of the Event). Pairing more Matches clears the generated scores, which locks the Players again.
+
+`POST /event/{id}/swiss/scores` and `POST /event/{id}/bracket/generate` answer 409 while a Pool Play Match is unfinished (Swiss or Round Robin), with `detail.unfinished` saying how many, unless `?force=true`.
 
 The bracket takes the top `bracket_size` of the standings (set on `POST /event`, or `players` on `POST /event/{id}/bracket/generate`; omitted: everyone), seeded opposite: 1 v N, 2 v N-1, middle v middle, with byes to the top seeds when the field isn't a power of two.
 
-Group-stage standings (swiss and round robin) rank by match wins (a bye is a win, a level match half), then rounds won, then the best single round, then total axe points, then strength of bracket (the opponents' match wins added up). Each standing carries `match_wins` and `strength`.
+Group-stage standings (swiss and round robin) rank by match wins (a bye is a win, a level match half), then rounds won, then the best single round, then total axe points, then strength of bracket (the opponents' match wins added up, over finished Matches and counting Removed opponents). Each standing carries `match_wins` and `strength`.
 
 ## Event types
 
@@ -173,10 +176,11 @@ Login expects `credentials` as a base64-encoded (UTF-8) `username:password` stri
 | `POST` | `/event/{event_id}/lock` | Yes | Lock event |
 | `POST` | `/event/{event_id}/unlock` | Yes | Unlock event |
 | `POST` | `/event/{event_id}/finish` | Yes | Mark event as finished |
-| `POST` | `/event/{event_id}/player` | Yes | Add a thrower (or bring back one who left) |
+| `POST` | `/event/{event_id}/player` | Yes | Add a Player (or bring back one who left early). A Removed Player's name answers 409 with who was `removed` and their scores, unless `as_new` is true |
 | `PATCH` | `/event/{event_id}/player/{player_id}` | Yes | Rename a thrower |
 | `PUT` | `/event/{event_id}/player/{player_id}/late` | Yes | Mark late or arrived |
 | `POST` | `/event/{event_id}/player/{player_id}/leave` | Yes | Leave early |
+| `POST` | `/event/{event_id}/player/{player_id}/return` | Yes | Bring back a Player who left early or was Removed, with their scores |
 | `DELETE` | `/event/{event_id}/player/{player_id}` | Yes | Remove completely |
 | `PUT` | `/event/{event_id}/type` | Yes | Set the event type (`standard` or `tournament`); see [Event types](#event-types) |
 

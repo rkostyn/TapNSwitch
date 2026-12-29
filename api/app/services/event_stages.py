@@ -171,7 +171,8 @@ async def generate_swiss_matches(mongo_client: MongoClient, event_id: str) -> li
     marked = await repo.update_event_fields_where(
         event_id,
         event_type_condition(event.event_type),
-        {"swiss_generated_at": now, "swiss_round": swiss_round, "swiss_standings": None, "standings_generated_at": None},
+        {"swiss_generated_at": now, "swiss_round": swiss_round, "swiss_standings": None,
+         "standings_generated_at": None, "players_locked_at": None},
     )
     if marked is None:
         await match_repo.delete_matches([m.match_id for m in matches])
@@ -275,16 +276,21 @@ async def pair_next_swiss_round(mongo_client: MongoClient, event_id: str, force:
     return await match_repo.get_matches_by_event(event_id, match_type="swiss")
 
 
-async def live_standings(mongo_client: MongoClient, event: Event, swiss_matches: list[Match]) -> list[dict]:
+async def live_standings(
+    mongo_client: MongoClient, event: Event, swiss_matches: list[Match], players: list[str] | None = None,
+) -> list[dict]:
     """Standings worked out from the Matches and Throws as they stand. The one
     place standings are computed: the standings route, Generate Scores and the
     Board all read them through here, never from a stored copy. Ranked in the
-    Event's Ruleset order, so Bracket seeding follows it too."""
+    Event's Ruleset order, so Bracket seeding follows it too. ``players``: whose
+    (default: everyone not Removed)."""
+    if players is None:
+        players = event.player_ids("active", "left")
     if not swiss_matches:
-        return compute_swiss_standings(event.player_ids("active", "left"), [], [], ruleset=event.ruleset)
+        return compute_swiss_standings(players, [], [], ruleset=event.ruleset)
     throws = await ThrowRepository(mongo_client).get_throws_by_criteria(ThrowsGet(event_id=event.event_id))
     return compute_swiss_standings(
-        event.player_ids("active", "left"),
+        players,
         swiss_matches,
         throws,
         {p.player_id: p.name for p in event.roster},

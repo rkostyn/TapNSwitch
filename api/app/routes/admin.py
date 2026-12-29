@@ -348,6 +348,8 @@ async def admin_create_throw(
     match = await MatchRepository(mongo_client).get_match(body.match_id)
     ruleset = match.ruleset if match else DEFAULT_RULESET
     require_valid_throw(ruleset, body)
+    if match and match.event_id and match.match_type == "swiss":
+        await EventRepository(mongo_client).lock_players(match.event_id)
     result = await ThrowRepository(mongo_client).submit_throw(body)
     if result:
         return JSONResponse(status_code=200, content={"throw_id": result["throw_id"]})
