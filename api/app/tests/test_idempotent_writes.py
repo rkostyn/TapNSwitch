@@ -37,7 +37,8 @@ async def test_submitting_the_same_throw_id_twice_stores_one_throw(real_mongo):
     first = await repo.submit_throw(_throw())
     second = await repo.submit_throw(_throw())
 
-    assert first == second == {"throw_id": "t-1"}
+    assert first == {"throw_id": "t-1", "created": True}
+    assert second == {"throw_id": "t-1", "created": False}
     assert len(await _stored(real_mongo, "throws", match_id="m-1")) == 1
 
 
@@ -46,7 +47,8 @@ async def test_the_same_throw_submitted_twice_at_once_stores_one_throw(real_mong
 
     results = await asyncio.gather(*(repo.submit_throw(_throw()) for _ in range(5)))
 
-    assert all(r == {"throw_id": "t-1"} for r in results)
+    assert all(r["throw_id"] == "t-1" for r in results)
+    assert [r["created"] for r in results].count(True) == 1
     assert len(await _stored(real_mongo, "throws", match_id="m-1")) == 1
 
 

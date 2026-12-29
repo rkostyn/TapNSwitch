@@ -12,6 +12,18 @@ from app.repositories.documents import new_match_document
 logger = get_logger(__name__)
 
 
+def score_writer_condition(holder: str) -> dict:
+    """Query condition for a Match whose scores ``holder`` may change, checked
+    by the write itself. The same rule as ``match_guards.require_score_writer``."""
+    return {
+        "is_being_removed": {"$ne": True},
+        "$or": [
+            {"is_locked": True, "locked_by": holder},
+            {"is_locked": {"$ne": True}, "is_finished": {"$ne": True}},
+        ],
+    }
+
+
 class MatchRepository:
     def __init__(self, mongo_client: MongoClient):
         self.mongo_client = mongo_client
@@ -225,27 +237,28 @@ class MatchRepository:
 
     async def add_tie_breaker_throw(
         self, match_id: str, index: int, throw: TieBreakerThrow, *, phase: TieBreakerPhase, opens: bool,
+        holder: str,
     ) -> bool:
         """Put ``throw`` into Tie Breaker attempt ``index`` (from 0), opening that
         attempt in ``phase`` when ``opens``. False, with nothing written, when the
-        Tie Breaker has moved on since it was read: the attempt was already
-        opened, a later one exists, or the Player has already thrown in it."""
+        Match has moved on since it was read: ``holder`` may no longer change its
+        scores, the attempt was already opened, a later one exists, or the
+        Player has already thrown in it."""
         collection = await self._collection()
         doc = throw.model_dump()
         if opens:
-            query: dict = {"match_id": match_id, f"tie_breaker.{index}": {"$exists": False}}
+            query: dict = {f"tie_breaker.{index}": {"$exists": False}}
             if index:
                 query[f"tie_breaker.{index - 1}"] = {"$exists": True}
             update = {"$push": {"tie_breaker": {"phase": phase, "throws": [doc]}}}
         else:
             query = {
-                "match_id": match_id,
                 f"tie_breaker.{index}": {"$exists": True},
                 f"tie_breaker.{index + 1}": {"$exists": False},
                 f"tie_breaker.{index}.throws.player_id": {"$ne": throw.player_id},
             }
             update = {"$push": {f"tie_breaker.{index}.throws": doc}}
-        result = await collection.update_one(query, update)
+        result = await collection.update_one({"match_id": match_id, **score_writer_condition(holder), **query}, update)
         if result.modified_count:
             logger.info("Tie Breaker throw %s in attempt %d of match %s", throw.throw_id, index + 1, match_id)
         return bool(result.modified_count)

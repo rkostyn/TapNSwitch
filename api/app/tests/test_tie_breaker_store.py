@@ -28,17 +28,17 @@ async def test_attempts_are_written_in_order_and_once_per_player(mongo):
     match = await repo.create_match(MatchCreate(player_1_id="a", player_2_id="b", sequence=1), event=None)
     mid = match.match_id
 
-    assert await repo.add_tie_breaker_throw(mid, 0, _throw("a"), phase="bull", opens=True)
+    assert await repo.add_tie_breaker_throw(mid, 0, _throw("a"), phase="bull", opens=True, holder="ipad-one")
     # Someone else opened attempt 1 first
-    assert not await repo.add_tie_breaker_throw(mid, 0, _throw("b"), phase="bull", opens=True)
+    assert not await repo.add_tie_breaker_throw(mid, 0, _throw("b"), phase="bull", opens=True, holder="ipad-one")
     # Attempt 3 can't open before attempt 2
-    assert not await repo.add_tie_breaker_throw(mid, 2, _throw("b"), phase="bull", opens=True)
-    assert await repo.add_tie_breaker_throw(mid, 0, _throw("b"), phase="bull", opens=False)
+    assert not await repo.add_tie_breaker_throw(mid, 2, _throw("b"), phase="bull", opens=True, holder="ipad-one")
+    assert await repo.add_tie_breaker_throw(mid, 0, _throw("b"), phase="bull", opens=False, holder="ipad-one")
     # A second Throw by the same Player in one attempt
-    assert not await repo.add_tie_breaker_throw(mid, 0, _throw("b", 3), phase="bull", opens=False)
-    assert await repo.add_tie_breaker_throw(mid, 1, _throw("a", 7), phase="clutch", opens=True)
+    assert not await repo.add_tie_breaker_throw(mid, 0, _throw("b", 3), phase="bull", opens=False, holder="ipad-one")
+    assert await repo.add_tie_breaker_throw(mid, 1, _throw("a", 7), phase="clutch", opens=True, holder="ipad-one")
     # Attempt 1 is old now
-    assert not await repo.add_tie_breaker_throw(mid, 0, _throw("a", 1), phase="bull", opens=False)
+    assert not await repo.add_tie_breaker_throw(mid, 0, _throw("a", 1), phase="bull", opens=False, holder="ipad-one")
 
     stored = await repo.get_match(mid)
     assert [(a.phase, [(t.player_id, t.points) for t in a.throws]) for a in stored.tie_breaker] == [
