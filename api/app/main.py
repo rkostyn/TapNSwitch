@@ -198,11 +198,25 @@ async def startup_check():
     return {"message": "ok"}
 
 
+# The MongoDB driver looks for a server for 30 seconds before a ping fails
+PING_TIMEOUT_SECONDS = 3
+
+
+async def _answers(database: MongoClient | RedisClient) -> bool:
+    try:
+        async with asyncio.timeout(PING_TIMEOUT_SECONDS):
+            return await database.ping()
+    except TimeoutError:
+        logger.error("%s ping timed out", type(database).__name__)
+        return False
+
+
 @app.get("/healthz", include_in_schema=False)
 async def healthz(request: Request):
     logger.debug("Health check requested")
-    await request.app.state.mongo_client.ping()
-    if not await request.app.state.redis_client.ping():
+    if not await _answers(request.app.state.mongo_client):
+        raise HTTPException(status_code=503, detail="MongoDB unavailable")
+    if not await _answers(request.app.state.redis_client):
         raise HTTPException(status_code=503, detail="Redis unavailable")
     return {"message": "ok"}
 

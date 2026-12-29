@@ -1,0 +1,13 @@
+# Keep what the image builds for itself, and local settings, out of the build.
+node_modules/
+dist/
+coverage/
+.env
+*.local
+# Only for the dev server
+.env.development
+.wrangler/
+.claude/
+.DS_Store
+Dockerfile
+README.md

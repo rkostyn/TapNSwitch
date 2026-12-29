@@ -32,7 +32,16 @@ if [ "${1:-}" = "--down" ]; then
   exec "${compose[@]}" down --volumes
 fi
 
-"${compose[@]}" up --detach --build
+api_logs() {
+  echo "The API's last log lines:" >&2
+  "${compose[@]}" logs --tail 40 api >&2
+}
+
+# Waits for the API to be healthy, and fails if it never is
+if ! "${compose[@]}" up --detach --build; then
+  api_logs
+  exit 1
+fi
 
 for _ in $(seq 60); do
   if curl -fsS "$api/healthz" >/dev/null 2>&1 && curl -fsS "$app" >/dev/null 2>&1; then
@@ -44,6 +53,6 @@ for _ in $(seq 60); do
   sleep 1
 done
 
-echo "The stack did not answer within 60 seconds. The API's last log lines:" >&2
-"${compose[@]}" logs --tail 40 api >&2
+echo "The stack did not answer within 60 seconds." >&2
+api_logs
 exit 1

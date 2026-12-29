@@ -12,6 +12,10 @@ RUN pip install --no-cache-dir --upgrade pip && \
 
 COPY app ./
 
+# Docker lets any user listen on port 80 inside a container
+RUN adduser -S -D -H api
+USER api
+
 # Without uvicorn's own proxy handling, which trusts 127.0.0.1: TRUSTED_PROXIES
 # alone decides whose X-Forwarded-For counts
 CMD ["fastapi", "run", "/app/main.py", "--port", "80", "--workers", "1", "--no-proxy-headers"]

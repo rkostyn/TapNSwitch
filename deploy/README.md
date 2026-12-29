@@ -7,6 +7,11 @@ The frontend is served on port 8000 and the API on 8001. Set `FRONTEND_PORT`,
 `API_PORT` and `API_URL` in `.env` to change them. Data lives in the
 `deploy_mongo_data` and `deploy_redis_data` volumes.
 
+Every service has a health check (`docker compose ps` shows them). The API's is
+`/healthz`, which answers 503 while MongoDB or Redis is down. The frontend
+starts once the API is healthy, so if `up` stops with `dependency failed to
+start`, look at `docker compose logs api`.
+
 ## Production
 
 The stack runs as production unless `.env` says `ENV=development`; any other
@@ -58,8 +63,9 @@ To let someone join, use **create Invite** in the admin panel and send them the
 link. It works once, expires in 7 days, and stops working if you lose admin
 access.
 
-Each user is a venue account with its own floor, Checkfront credentials and
-lane TV links, all managed on the user's page in the admin panel. Set
+A Venue is a User on a paid plan. Paid plans aren't built yet, so today every
+User has a Floor, Checkfront credentials and Lane TV links, all managed on the
+User's page in the admin panel. Set
 `SECRETS_KEY` (a Fernet key) before saving Checkfront credentials, and
 `APP_URL` so the panel shows full TV and Invite links. Checkfront credentials are never
 read from `.env`: each Venue enters its own in Settings and points Checkfront
@@ -76,6 +82,11 @@ All venue data (Users, events, Players, scores) lives in the Mongo volume,
 is the host's job, for example DigitalOcean droplet backups or volume
 snapshots. A disk-level backup is taken while Mongo is running, so test a
 restore once to be sure the copy comes back cleanly.
+
+The Redis volume, `deploy_redis_data`, needs no backup. Losing it signs everyone
+out, of the app and the admin panel, and leaves Lane TVs blank until the next
+score. It also resets the rate limits. No Events or scores are lost, and
+Matches keep their Locks: all of those are in Mongo.
 
 ## Changing an index
 
@@ -117,8 +128,13 @@ The same message with a `DuplicateKey` error means a unique index can't be built
 because the collection already holds duplicates. Dropping an index doesn't help:
 remove the duplicates (take a backup first), then restart the API.
 
-## Upgrading Mongo
+## Upgrading Mongo and the other images
 
 `docker-compose.yml` pins the Mongo image to `mongo:8.0` so a new release
 can't arrive unannounced. To upgrade, take a backup first, then bump the
 pinned tag deliberately and run `docker compose up -d`.
+
+Redis (in `docker-compose.yml`), Python (`api/Dockerfile`), and Node and nginx
+(`app/Dockerfile`) are pinned to a minor version the same way: patches arrive
+with a pull or rebuild, anything bigger needs the tag changed. Keep Node on the
+major version in `.nvmrc`.

@@ -14,7 +14,7 @@ services:
       retries: 5
 
   redis:
-    image: redis:7-alpine
+    image: redis:7.4-alpine
     restart: unless-stopped
     volumes:
       - redis_data:/data
@@ -56,17 +56,31 @@ services:
       CHECKFRONT_PLAYER_FIELD_KEYS: ${CHECKFRONT_PLAYER_FIELD_KEYS:-}
       CHECKFRONT_ACCEPT_STATUSES: ${CHECKFRONT_ACCEPT_STATUSES:-PAID,CONF,PEND,HOLD,WAIT,STOP,PREP}
       VENUE_TIMEZONE: ${VENUE_TIMEZONE:-America/New_York}
+    # 503 while MongoDB or Redis is down. The start period covers data
+    # migrations and index builds, which run before the API answers
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/healthz"]
+      interval: 5s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
 
   frontend:
     build:
       context: ../app
     restart: unless-stopped
     depends_on:
-      - api
+      api:
+        condition: service_healthy
     ports:
       - "${FRONTEND_PORT:-8000}:80"
     environment:
       API_URL: ${API_URL:-http://localhost:${API_PORT:-8001}}
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
 
 volumes:
   mongo_data:
