@@ -137,6 +137,16 @@ Event
 
 **Rosters:** each thrower has a UUID (`roster[].player_id`) that matches, throws, `late_players` and standings refer to, so renaming moves no scores. `players` lists the names of active throwers. Events stored before this use the name as the id. Roster edits are versioned conditional updates, so two devices editing one roster cannot overwrite each other. Leaving early keeps a thrower in the standings; removing does not. Either way their unthrown group matches become solo matches for the opponent, and bracket opponents advance. Arena assignment (`PUT /event/{id}/arenas`) runs under a short Redis lock so two groups cannot claim the same arena.
 
+### How stored data changes
+
+Stored documents carry no schema version. A change to what is stored is handled in one of three ways:
+
+- **Startup migrations** (`app/bootstrap/`, called from `lifespan` in `app/main.py`) rewrite older documents: `migrate_owners.py`, `migrate_tie_breakers.py`, `remove_twin_rounds.py`. They run on every start, so each must be safe to repeat: it finds the documents still in the old form, and does nothing when there are none. What it can't decide it leaves alone and logs.
+- **Defaults on reading.** A field added later has a default in its model, or where it is read (`ruleset_or_default`), so an older document loads without being rewritten. A field no longer used, such as `venue_id` on Throws, is ignored on reading and not removed from the store.
+- **Expiry.** Events, Matches, Rounds and Throws are deleted a year after their `timestamp` by TTL indexes, so their older forms go away by themselves. Users, Floors and Lane TV links don't expire: code that reads those must cope with the oldest form until a migration rewrites it.
+
+Indexes are listed in `app/db/indexes.json` and created on every start (`app/db/indexes.py`). One that can't be built, because its definition changed or the data holds duplicates, is logged and skipped. An existing index is never changed or dropped; [deploy/README.md](../deploy/README.md#changing-an-index) has the steps to do that by hand.
+
 ## API Overview
 
 ### Auth — `/auth`
@@ -199,7 +209,7 @@ Login expects `credentials` as a base64-encoded (UTF-8) `username:password` stri
 |---|---|---|---|
 | `POST` | `/throw/submit` | Yes | Submit a throw |
 | `GET` | `/throw/{throw_id}` | No | Get throw by ID |
-| `GET` | `/throw/search` | No | Search throws by player/round/match/event/venue |
+| `GET` | `/throw/search` | No | Search throws by player/round/match/event |
 | `DELETE` | `/throw/{throw_id}` | Yes | Delete throw |
 
 ### Venue and lanes
@@ -242,7 +252,7 @@ python create_admin_user.py --username admin --email admin@example.com
 
 - `app/routes/` parses input, calls a service or repository, and turns errors into HTTP responses. Services raise the domain errors in `app/services/errors.py`; `app/routes/errors.py` maps them to status codes.
 - `app/services/` holds the logic: `tournament.py` (round robin pairing, standings, brackets), `swiss.py` (Swiss pairing a round at a time, match records, strength of bracket), `event_stages.py` (swiss schedule, late entries, standings and bracket for an event), `match_guards.py` (checks before scoring a match), `roster.py` and `roster_edits.py` (thrower edits and what they do to matches), `cascade.py` (deleting an event or match with its children), `lanes.py` (lane board, arena assignment, venue layout), `floors.py` (each account's floor and lane TV links), `lane_dealing.py` (dealing matches onto lanes), `access.py` (which account may touch an event), `lane_status.py` (live and next match per lane), `event_board.py` (tournament board), `checkfront_accounts.py` (per-account Checkfront credentials).
-- `app/repositories/` talks to MongoDB, one class per collection; `documents.py` is the single builder for new event and match documents.
+- `app/repositories/` talks to MongoDB, one class per collection; `documents.py` is the single builder for new event and match documents. Floors and Lane TV links (`floors`, `lane_links`) have no repository: `app/services/floors.py` reads and writes both, because they change together.
 - `app/settings.py` reads the environment; `app/db/mongo.py` defines `DB_NAME`.
 
 ## Running Tests and Lint

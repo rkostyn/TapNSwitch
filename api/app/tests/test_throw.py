@@ -15,7 +15,6 @@ throw_submit = ThrowSubmit(
     round_id="test_round",
     match_id="test_match",
     event_id="test_event",
-    venue_id="test_venue",
     points=10,
     clutch_called=True,
     is_premier=False,

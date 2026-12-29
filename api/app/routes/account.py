@@ -2,7 +2,7 @@
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.security import HTTPAuthorizationCredentials
 
-from app.db.mongo import DB_NAME, MongoClient
+from app.db.mongo import MongoClient
 from app.db.redis import RedisClient
 from app.dependencies import (
     bearer_scheme,
@@ -158,8 +158,7 @@ async def regenerate_lane(
 # ---------------------------------------------------------------------------
 
 async def _checkfront_summary(mongo_client: MongoClient, user_id: str) -> dict:
-    collection = await mongo_client.get_collection(DB_NAME, "users")
-    doc = await collection.find_one({"user_id": user_id}, {"_id": 0, "password_hash": 0})
+    doc = await UserRepository(mongo_client).get_user_doc(user_id)
     if not doc:
         raise HTTPException(status_code=404, detail="User not found")
     return {
@@ -217,8 +216,7 @@ async def test_checkfront(
 # ---------------------------------------------------------------------------
 
 async def _booking_summary(mongo_client: MongoClient, user_id: str) -> dict:
-    collection = await mongo_client.get_collection(DB_NAME, "users")
-    doc = await collection.find_one({"user_id": user_id}, {"_id": 0, "password_hash": 0})
+    doc = await UserRepository(mongo_client).get_user_doc(user_id)
     if not doc:
         raise HTTPException(status_code=404, detail="User not found")
     return {

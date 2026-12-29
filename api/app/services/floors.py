@@ -5,6 +5,8 @@ lookup; regenerating it retires the old link."""
 import re
 import uuid
 
+from pymongo.errors import DuplicateKeyError
+
 from app.db.mongo import DB_NAME, MongoClient
 from app.models.floor import Floor, FloorArena, FloorLane
 from app.repositories.event_repository import EventRepository
@@ -50,8 +52,13 @@ async def get_floor(mongo_client: MongoClient, owner: str) -> Floor:
         for arena in floor.arenas:
             for lane in arena.lanes:
                 lane.lane_uuid = issued.get(lane.lane_id) or str(uuid.uuid4())
-        await collection.insert_one(floor.model_dump(exclude={"venue_name"}))
-        await _sync_links(mongo_client, floor)
+        try:
+            await collection.insert_one(floor.model_dump(exclude={"venue_name"}))
+        except DuplicateKeyError:
+            # Read for the first time twice at once: the unique owner index let one in, which adds the links
+            floor = Floor(**await collection.find_one({"owner": owner}, {"_id": 0}))
+        else:
+            await _sync_links(mongo_client, floor)
     floor.venue_name = await venue_name(mongo_client, owner)
     return floor
 

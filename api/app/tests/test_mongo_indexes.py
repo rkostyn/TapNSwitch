@@ -16,6 +16,7 @@ from app.integrations.checkfront.models import CheckfrontBooking
 from app.models.event import EventCreate
 from app.repositories.event_repository import EventRepository
 from app.services.checkfront_events import sync_checkfront_booking
+from app.services.floors import get_floor
 
 pytestmark = pytest.mark.mongo
 
@@ -103,7 +104,7 @@ async def test_startup_survives_duplicate_checkfront_events_from_before_the_uniq
     assert (("timestamp", 1),) in names
 
 
-ONE_YEAR_SECONDS =365 * 24 * 60 * 60
+ONE_YEAR_SECONDS = 365 * 24 * 60 * 60
 
 
 @pytest.mark.parametrize("collection_name", ["events", "matches", "rounds", "throws"])
@@ -113,3 +114,35 @@ async def test_scoring_data_expires_one_year_after_its_timestamp(real_mongo, col
 
     ttl = [(index["key"], index["expireAfterSeconds"]) for index in info.values() if "expireAfterSeconds" in index]
     assert ttl == [([("timestamp", 1)], ONE_YEAR_SECONDS)]
+
+
+@pytest.mark.parametrize("collection_name, key, unique", [
+    ("events", "owner", False),
+    ("users", "user_id", True),
+    ("floors", "owner", True),
+    ("lane_links", "lane_uuid", True),
+    ("throws", "round_id", False),
+])
+async def test_startup_builds_the_index_each_lookup_needs(real_mongo, collection_name, key, unique):
+    collection = await real_mongo.get_collection(DB_NAME, collection_name)
+    info = await collection.index_information()
+
+    # A partial index doesn't serve every query on its key
+    built = [
+        index.get("unique", False) for index in info.values()
+        if index["key"] == [(key, 1)] and "partialFilterExpression" not in index
+    ]
+    assert built == [unique]
+
+
+async def test_a_floor_first_read_twice_at_once_is_made_once(real_mongo):
+    await _add_users(real_mongo, VENUE)
+
+    read = await asyncio.gather(*(get_floor(real_mongo, VENUE) for _ in range(8)))
+
+    floors = await real_mongo.get_collection(DB_NAME, "floors")
+    assert await floors.count_documents({"owner": VENUE}) == 1
+    assert all(floor == read[0] for floor in read)
+    links = await real_mongo.get_collection(DB_NAME, "lane_links")
+    linked = {link["lane_uuid"] async for link in links.find({"owner": VENUE})}
+    assert linked == {lane.lane_uuid for arena in read[0].arenas for lane in arena.lanes}

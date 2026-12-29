@@ -77,6 +77,45 @@ is the host's job, for example DigitalOcean droplet backups or volume
 snapshots. A disk-level backup is taken while Mongo is running, so test a
 restore once to be sure the copy comes back cleanly.
 
+## Changing an index
+
+The API creates its indexes (`api/app/db/indexes.json`) on every start, but
+never changes or drops one. When a release changes the options of an index that
+already exists (unique, expiry, partial filter), Mongo refuses the new
+definition. The API logs `Could not create index <name> on axes.<collection>;
+skipped` and starts anyway, with the old index still in place. To replace it,
+from `deploy/`:
+
+1. Find the message, with the index's name and collection. The error under it
+   says `IndexOptionsConflict` or `IndexKeySpecsConflict`:
+
+       docker compose logs api | grep "Could not create index"
+
+2. Stop the API, so nothing is written while the index is missing:
+
+       docker compose stop api
+
+3. Open a Mongo shell on the `axes` database:
+
+       docker compose exec mongo sh -c 'mongosh axes -u "$MONGO_INITDB_ROOT_USERNAME" -p "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin'
+
+   and drop the old index, for example `owner_1` on `floors`:
+
+       db.floors.getIndexes()
+       db.floors.dropIndex("owner_1")
+
+4. Start the API, which builds the new index, and check that the message is gone:
+
+       docker compose start api
+       docker compose logs --since 5m api | grep "Could not create index"
+
+An index whose keys changed has a new name, so it is built without a message and
+the old one stays beside it. Drop the old one the same way.
+
+The same message with a `DuplicateKey` error means a unique index can't be built
+because the collection already holds duplicates. Dropping an index doesn't help:
+remove the duplicates (take a backup first), then restart the API.
+
 ## Upgrading Mongo
 
 `docker-compose.yml` pins the Mongo image to `mongo:8.0` so a new release

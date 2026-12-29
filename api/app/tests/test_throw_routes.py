@@ -1,6 +1,7 @@
 import pytest
 
 from app.db.mongo import DB_NAME
+from app.tests.conftest import _fake_mongo
 from app.tests.helpers import open_match, throw_round
 
 EVENT_PAYLOAD = {"event_name": "Test Event", "players": ["Alice", "Bob"]}
@@ -39,6 +40,23 @@ def test_submit_throw(client, auth_token):
     response = client.post("/throw/submit", json=make_throw_payload(match_id, round_id), headers=auth_headers(auth_token))
     assert response.status_code == 200
     assert response.json()["throw_id"]
+
+
+def test_a_throw_stored_with_a_venue_id_still_loads_without_it(client, auth_token):
+    _, match_id = make_match(client, auth_token)
+    round_id = make_round(client, auth_token, match_id)
+    headers = auth_headers(auth_token)
+    throw_id = client.post("/throw/submit", json=make_throw_payload(match_id, round_id), headers=headers).json()["throw_id"]
+    stored = next(d for d in _fake_mongo._get_or_create(DB_NAME, "throws")._docs if d["throw_id"] == throw_id)
+    stored["venue_id"] = "old-venue"
+
+    one = client.get(f"/throw/{throw_id}", headers=headers)
+    found = client.get("/throw/search", params={"round_id": round_id}, headers=headers)
+
+    assert (one.status_code, found.status_code) == (200, 200)
+    assert one.json()["points"] == THROW_PAYLOAD["points"]
+    assert found.json() == [one.json()]
+    assert "venue_id" not in one.json()
 
 
 def test_submit_throw_unauthenticated(client, auth_token):

@@ -16,7 +16,6 @@ class ThrowSubmit(BaseModel):
     tie_breaker_attempt: Optional[int] = Field(default=None, ge=1, le=1000)
     match_id: str = Field(min_length=1, max_length=64)
     event_id: Optional[str] = Field(default=None, max_length=64)
-    venue_id: Optional[str] = Field(default=None, max_length=128)
     points: int = Field(ge=0)
     clutch_called: Optional[bool] = False
     is_premier: Optional[bool] = False
@@ -41,13 +40,12 @@ class ThrowEdit(BaseModel):
 class ThrowGet(BaseModel):
     throw_id: str
 
-# Get all throws matching criteria (e.g. all throws for a player, round, match, event, or venue)
+# Get all throws matching criteria (e.g. all throws for a player, round, match, or event)
 class ThrowsGet(BaseModel):
     player_id: Optional[str] = None
     round_id: Optional[str] = None
     match_id: Optional[str] = None
     event_id: Optional[str] = None
-    venue_id: Optional[str] = None
 
 class Throw(BaseModel):
     throw_id: str
@@ -56,7 +54,6 @@ class Throw(BaseModel):
     round_id: str
     match_id: str
     event_id: Optional[str] = None
-    venue_id: Optional[str] = None
     points:  int
     clutch_called: Optional[bool] = False
     is_premier: Optional[bool] = False
