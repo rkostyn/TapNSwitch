@@ -22,8 +22,8 @@ from app.services.swiss import had_bye, match_wins, pair_round, played_pairs
 from app.services.tournament import (
     GHOST_PLAYER_ID,
     build_bracket_matches,
-    build_group_pairings,
     build_late_entry_pairings,
+    build_round_robin_pairings,
     compute_swiss_standings,
     late_entry_quota,
 )
@@ -162,9 +162,7 @@ async def generate_swiss_matches(mongo_client: MongoClient, event_id: str) -> li
         )
         swiss_round = 1
     else:
-        pairings = build_group_pairings(
-            event.pairing_style, event.player_ids(), event.late_players, event.swiss_matches_per_player
-        )
+        pairings = build_round_robin_pairings(event.player_ids(), event.late_players)
         docs = swiss_match_docs(event_id, pairings, event.swiss_rounds_per_match, now, ruleset=event.ruleset)
         swiss_round = 0
     matches = await match_repo.insert_matches(docs)

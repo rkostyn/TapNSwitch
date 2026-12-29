@@ -1,4 +1,4 @@
-"""Pure tournament logic: swiss pairing, standings and single-elimination brackets."""
+"""Pure tournament logic: Round Robin pairing, standings and single-elimination brackets."""
 from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
 
@@ -52,63 +52,11 @@ def build_round_robin_pairings(
     return pairings
 
 
-def build_group_pairings(
-    style: str,
-    players: list[str],
-    late_players: list[str],
-    matches_per_player: int,
-) -> list[tuple[str, str]]:
-    """The group-stage schedule for ``style``. The style is the event's own
-    (``Event`` fills in its type's default), so an unknown one is a bug."""
-    if style not in ("swiss", "round_robin"):
-        raise ValueError(f"Unknown pairing style {style!r}")
-    if style == "swiss":
-        return build_swiss_pairings(players, late_players, matches_per_player)
-    return build_round_robin_pairings(players, late_players)
-
-
 def late_entry_quota(style: str, player_count: int, matches_per_player: int) -> int:
     """How many games a late joiner still needs."""
     if style == "round_robin":
         return max(player_count - 1, 1)
     return matches_per_player
-
-
-def build_swiss_pairings(
-    players: list[str],
-    late_players: list[str],
-    matches_per_player: int,
-) -> list[tuple[str, str]]:
-    """Build an ordered swiss schedule where each player gets matches_per_player
-    matches. Pairs involving late players are pushed to the end of the schedule
-    so their games start later. Rematches occur only when the pool is too small
-    to avoid them. Any player who can't be paired (the odd one out when
-    players * matches_per_player is odd) gets a ghost match so everyone still
-    reaches matches_per_player.
-    """
-    if len(players) < 2:
-        return []
-    needed = {p: matches_per_player for p in players}
-    pairings: list[tuple[str, str]] = []
-    # Cycle the round robin until everyone has enough matches; one extra cycle
-    # bounds the loop when the player count makes an exact fill impossible.
-    for _ in range(matches_per_player + 1):
-        for round_pairs in _round_robin_rounds(players):
-            for a, b in round_pairs:
-                if needed[a] > 0 and needed[b] > 0:
-                    pairings.append((a, b))
-                    needed[a] -= 1
-                    needed[b] -= 1
-        if all(v <= 0 for v in needed.values()):
-            break
-    late = set(late_players)
-    pairings.sort(key=lambda pair: pair[0] in late or pair[1] in late)
-    # Whoever is still short has no real opponent left — fill with ghost matches,
-    # scheduled last so the contested games come first.
-    for player in players:
-        for _ in range(max(needed[player], 0)):
-            pairings.append((player, GHOST_PLAYER_ID))
-    return pairings
 
 
 def build_late_entry_pairings(
