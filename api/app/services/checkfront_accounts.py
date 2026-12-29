@@ -27,7 +27,7 @@ class CheckfrontAccount:
     api_secret: str = ""
     webhook_key: str = ""
     player_field_keys: list[str] = field(default_factory=list)
-    unreadable: list[str] = field(default_factory=list)  # stored credentials that can't be decrypted
+    unreadable_credentials: list[str] = field(default_factory=list)  # stored but can't be decrypted
 
     @property
     def api_configured(self) -> bool:
@@ -48,7 +48,7 @@ def _from_doc(doc: dict) -> CheckfrontAccount | None:
         api_url=stored.get("api_url", ""),
         **credentials,
         player_field_keys=list(stored.get("player_field_keys") or []),
-        unreadable=unreadable_credentials(stored, credentials),
+        unreadable_credentials=unreadable_credentials(stored, credentials),
     )
 
 
@@ -78,8 +78,8 @@ def summary(doc: dict) -> dict:
         "has_secret": bool(account.api_secret),
         "has_webhook_key": bool(account.webhook_key),
         "player_field_keys": ", ".join(account.player_field_keys),
-        "unreadable": bool(account.unreadable),
-        "unreadable_credentials": account.unreadable,
+        "unreadable": bool(account.unreadable_credentials),
+        "unreadable_credentials": account.unreadable_credentials,
     }
 
 

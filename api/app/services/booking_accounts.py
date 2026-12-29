@@ -49,7 +49,7 @@ class BookingAccount:
     api_secret: str = ""
     webhook_key: str = ""
     player_field_keys: list[str] = field(default_factory=list)
-    unreadable: list[str] = field(default_factory=list)  # stored credentials that can't be decrypted
+    unreadable_credentials: list[str] = field(default_factory=list)  # stored but can't be decrypted
 
     @property
     def supported(self) -> bool:
@@ -90,7 +90,7 @@ def _from_checkfront(doc: dict, system_name: str = "") -> BookingAccount | None:
         api_secret=account.api_secret,
         webhook_key=account.webhook_key,
         player_field_keys=list(account.player_field_keys),
-        unreadable=list(account.unreadable),
+        unreadable_credentials=list(account.unreadable_credentials),
     )
 
 
@@ -109,7 +109,7 @@ def _from_stored(doc: dict, stored: dict) -> BookingAccount | None:
         api_key=api_key,
         api_secret=secret,
         player_field_keys=list(stored.get("player_field_keys") or []),
-        unreadable=unreadable_credentials(stored, {"api_key": api_key, "api_secret": secret}),
+        unreadable_credentials=unreadable_credentials(stored, {"api_key": api_key, "api_secret": secret}),
     )
     return account if account.system else None
 
@@ -139,8 +139,8 @@ def summary(doc: dict) -> dict:
         "has_secret": bool(account.api_secret),
         "has_webhook_key": bool(account.webhook_key) if account.system == "checkfront" else False,
         "player_field_keys": ", ".join(account.player_field_keys),
-        "unreadable": bool(account.unreadable),
-        "unreadable_credentials": account.unreadable,
+        "unreadable": bool(account.unreadable_credentials),
+        "unreadable_credentials": account.unreadable_credentials,
     }
 
 
@@ -182,7 +182,9 @@ async def save(mongo_client: MongoClient, user_id: str, fields: dict) -> dict:
     stored = dict(doc.get("booking") or {})
     # Another system keeps nothing: not the old credentials, and not the old URL,
     # which the new system's credentials weren't entered for
-    if stored.get("system") != slug:
+    # (every system but Checkfront and TripWorks is "other", so names count too)
+    same_name = (stored.get("system_name") or "").casefold() == label.casefold()
+    if stored.get("system") != slug or not same_name:
         stored = {}
     typed_url = fields.get("api_url")
     if typed_url and slug == "tripworks":

@@ -518,8 +518,17 @@ def test_blank_fields_clear_the_url_and_player_field_keys(client, secrets_key, s
     assert (no_url["api_url"], no_url["has_api_key"], no_url["has_secret"]) == ("", False, False)
 
 
+def test_retyping_the_same_systems_name_keeps_its_credentials(client, secrets_key):
+    save = _saver(client, new_account("retyped-name"), "/account/booking")
+    save(system_name="MyBooker", api_url=SYSTEMS[2][1], api_key="key", api_secret="secret")
+    assert save(system_name=" mybooker ")["configured"] is True
+
+
+SWITCHABLE = [*SYSTEMS, ("AcmeBook", "https://api.acmebook.example/bookings")]
+
+
 @pytest.mark.parametrize(("before", "after"), [
-    (before, after) for before in SYSTEMS for after in SYSTEMS if before != after
+    (before, after) for before in SWITCHABLE for after in SWITCHABLE if before != after
 ])
 def test_another_booking_system_keeps_nothing_of_the_one_before(client, secrets_key, before, after):
     save = _saver(client, new_account(f"switch-{before[0]}-{after[0]}"), "/account/booking")
