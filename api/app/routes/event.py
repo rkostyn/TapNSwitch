@@ -22,6 +22,7 @@ from app.models.match import Match
 from app.repositories.event_repository import EventRepository
 from app.routes.guards import event_guard
 from app.services import cascade, event_stages, roster
+from app.services.errors import ConflictError
 from app.services.event_board import event_board
 from app.services.event_filters import venue_timezone
 from app.services.lanes import ArenaOccupiedError, assign_event_arenas
@@ -53,6 +54,9 @@ async def create_event(
             status_code=409,
             detail={"message": str(exc), "arena_id": exc.arena_id, "event_name": exc.event.event_name},
         ) from exc
+    except ConflictError:
+        await cascade.delete_event(mongo_client, event.event_id)
+        raise
     except ValueError as exc:
         await cascade.delete_event(mongo_client, event.event_id)
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -202,8 +206,9 @@ async def generate_swiss_matches(
     event_id: str,
     current_user: str = Depends(get_current_user),
     mongo_client: MongoClient = Depends(get_mongo_client),
+    redis_client: RedisClient = Depends(get_redis_client),
 ):
-    return await event_stages.generate_swiss_matches(mongo_client, event_id)
+    return await event_stages.generate_swiss_matches(mongo_client, event_id, redis_client=redis_client)
 
 
 @router.post("/{event_id}/swiss/next-round", response_model=list[Match], dependencies=[Depends(event_guard)])
@@ -212,10 +217,11 @@ async def pair_next_swiss_round(
     force: bool = False,
     current_user: str = Depends(get_current_user),
     mongo_client: MongoClient = Depends(get_mongo_client),
+    redis_client: RedisClient = Depends(get_redis_client),
 ):
     """Pair the next swiss round from the results so far. 409 while the current
     round has unfinished matches (unless ``force``), or once all rounds are paired."""
-    return await event_stages.pair_next_swiss_round(mongo_client, event_id, force)
+    return await event_stages.pair_next_swiss_round(mongo_client, event_id, force, redis_client=redis_client)
 
 
 @router.post("/{event_id}/swiss/scores", response_model=list[SwissStanding], dependencies=[Depends(event_guard)])
@@ -241,9 +247,11 @@ async def generate_bracket(
     body: BracketGenerate,
     current_user: str = Depends(get_current_user),
     mongo_client: MongoClient = Depends(get_mongo_client),
+    redis_client: RedisClient = Depends(get_redis_client),
 ):
     return await event_stages.generate_bracket(
         mongo_client, event_id, body.rounds_per_match, body.players, body.finals_rounds_per_match,
+        redis_client=redis_client,
     )
 
 

@@ -202,7 +202,7 @@ async def test_generation_rolls_back_if_type_switched_mid_flight(monkeypatch):
 
     monkeypatch.setattr(MatchRepository, "insert_matches", insert_then_switch)
     with pytest.raises(ConflictError):
-        await event_stages.generate_swiss_matches(mongo, event.event_id)
+        await event_stages.generate_swiss_matches(mongo, event.event_id, redis_client=FakeRedisClient())
     assert await MatchRepository(mongo).get_matches_by_event(event.event_id) == []
     assert (await repo.get_event(event.event_id)).swiss_generated_at is None
 

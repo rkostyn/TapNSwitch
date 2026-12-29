@@ -667,7 +667,8 @@ export interface LaneState {
   arena_name: string
   arena_color: string
   arena_text_color: string
-  venue: string
+  /** Null when the User has set no Venue name */
+  venue: string | null
   group: string | null
   live: TvSnapshot | null
   next: LaneMatch | null

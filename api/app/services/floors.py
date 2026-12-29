@@ -87,10 +87,16 @@ async def delete_floor(mongo_client: MongoClient, owner: str) -> None:
     await (await _links(mongo_client)).delete_many({"owner": owner})
 
 
-async def venue_name(mongo_client: MongoClient, owner: str) -> str:
-    doc = await UserRepository(mongo_client).get_user_doc(owner)
-    if not doc:
-        return owner
+async def venue_name(mongo_client: MongoClient, owner: str) -> str | None:
+    """The Venue name ``owner`` set, or None: safe on a public screen."""
+    doc = await UserRepository(mongo_client).get_user_doc(owner) or {}
+    return doc.get("venue_name") or None
+
+
+async def venue_label(mongo_client: MongoClient, owner: str) -> str:
+    """What to call the Venue on a signed-in screen: its name, or the name it
+    signs in with. Never for a public screen."""
+    doc = await UserRepository(mongo_client).get_user_doc(owner) or {}
     return doc.get("venue_name") or doc.get("user_name") or owner
 
 

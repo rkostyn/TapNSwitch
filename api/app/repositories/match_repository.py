@@ -193,9 +193,18 @@ class MatchRepository:
             logger.info("Match %s rounds_per_match set to %d", match_id, rounds_per_match)
         return Match(**doc) if doc else None
 
-    async def set_lane(self, match_id: str, lane_id: str | None) -> None:
+    async def set_lane(self, match: Match, lane_id: str | None) -> bool:
+        """Deal a waiting Match onto a Lane. False, with nothing written, when it
+        was opened, finished or dealt elsewhere since ``match`` was read."""
         collection = await self._collection()
-        await collection.update_one({"match_id": match_id}, {"$set": {"arena_id": lane_id}})
+        result = await collection.update_one(
+            {
+                "match_id": match.match_id, "arena_id": match.arena_id,
+                "is_locked": {"$ne": True}, "is_finished": {"$ne": True},
+            },
+            {"$set": {"arena_id": lane_id}},
+        )
+        return result.matched_count == 1
 
     async def set_winner(self, match_id: str, winner_id: str | None) -> Match | None:
         collection = await self._collection()

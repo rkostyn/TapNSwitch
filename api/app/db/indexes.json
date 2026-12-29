@@ -24,5 +24,7 @@
   {"collection": "events", "keys": {"checkfront_booking_id": 1}, "unique": false},
   {"collection": "events", "keys": {"owner": 1, "checkfront_booking_id": 1}, "unique": true,
    "partialFilterExpression": {"checkfront_booking_id": {"$type": "string"}}},
-  {"collection": "events", "keys": {"checkfront_session_key": 1}, "unique": false}
+  {"collection": "events", "keys": {"checkfront_session_key": 1}, "unique": false},
+  {"collection": "events", "keys": {"owner": 1, "arena_ids": 1}, "unique": true,
+   "partialFilterExpression": {"is_finished": false, "arena_ids.0": {"$exists": true}}}
 ]
