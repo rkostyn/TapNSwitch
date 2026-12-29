@@ -7,11 +7,11 @@ Scoring axe-throwing matches at a venue, from casual play to tournament days, wi
 ### People
 
 **User**:
-An account that signs in. It owns its Events, and every Event it runs is visible only to it.
+An account that signs in. It owns its Events, and every Event it runs is visible only to it and to Admins.
 _Avoid_: Account
 
 **Admin**:
-A User with admin access, who manages other Users in the admin panel.
+A User with admin access, who manages other Users and rescues their Events in the admin panel. An Admin has everything a Venue has, paid plan or not.
 _Avoid_: Superuser, operator
 
 **Invite**:
@@ -37,10 +37,10 @@ _Avoid_: Device, iPad (as terms)
 ### Floor
 
 **Floor**:
-A Venue's Arenas and their Lanes.
+The Arenas and Lanes of a Venue or an Admin. No other User has one.
 
 **Arena**:
-A pair of Lanes. Each Arena is named by its color, e.g. the Red Arena.
+One or more Lanes side by side, usually a pair. Each Arena is named by its color, e.g. the Red Arena.
 _Avoid_: Color (as a term; colors are fine as Arena names)
 
 **Lane**:
@@ -60,6 +60,10 @@ _Avoid_: Group
 **Booking cancelled**:
 The flag on an Event whose Booking was cancelled in Checkfront after the Event was created. The Event stays open until Staff close it. While no Throw has been recorded in it, it is also taken off its Arenas.
 _Avoid_: Voided
+
+**Reopen**:
+To put a finished Match or a closed Event back into play with its scores kept. Staff can Reopen a Match until its winner has gone through to the next Bracket Round; after that, only an Admin can. Only an Admin can Reopen an Event.
+_Avoid_: Unlock (a Lock is a Client's claim on a Match)
 
 ### Scoring
 
@@ -122,11 +126,11 @@ _Avoid_: Round (alone)
 Pool Play Players ranked in their Ruleset's order. **IATF**: match wins, Rounds won, highest Round, total points, then Strength of Schedule. **Urban**: match wins, Rounds won, Opponents' Rounds Won, then fewest Rounds lost. Always computed live from Matches and Throws, and the Bracket is seeded from them as they stand when it is generated.
 
 **Strength of Schedule**:
-The Pool Play match wins of a Player's opponents added up. It is the last IATF standings tiebreak.
+The Pool Play match wins of a Player's opponents added up. An opponent counts once for each finished Match against them, even if they were Removed later. It is the last IATF standings tiebreak.
 _Avoid_: Strength of bracket
 
 **Opponents' Rounds Won**:
-The Rounds won by a Player's Pool Play opponents, added up. It is the third Urban standings tiebreak.
+The Rounds won by a Player's Pool Play opponents, added up. Opponents count as they do for Strength of Schedule. It is the third Urban standings tiebreak.
 _Avoid_: TB
 
 **Bracket**:
