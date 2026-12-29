@@ -21,6 +21,8 @@ See [Vite Configuration Reference](https://vite.dev/config/).
 
 ## Project Setup
 
+Use the Node version in `.nvmrc` at the repo root (`nvm install` picks it up).
+
 ```sh
 npm install
 ```

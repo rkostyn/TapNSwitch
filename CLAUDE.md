@@ -17,6 +17,10 @@ Product requirements live in `docs/requirements.md`. Read the section for the ar
 
 In a git worktree, run `scripts/worktree-setup.sh [base-branch]` before running checks. It links `api/venv` and `app/node_modules` from the main checkout and, given a base branch, confirms HEAD is built on it.
 
+## Checks
+
+Before committing, run `scripts/check.sh`: every check CI runs, with the MongoDB tests in a throwaway container (needs Docker). It exits 1 if anything failed or couldn't run.
+
 ## Local testing
 
 After a UI change (app or admin panel), run `scripts/dev-up.sh` and open the changed screens in a browser. It starts the whole stack with mock events and prints the addresses and the Admin sign-in. If it says Docker is not running, ask the user to start it and wait for them before testing. `scripts/dev-up.sh --down` cleans up.

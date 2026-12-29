@@ -2,6 +2,12 @@ import { fileURLToPath, URL } from 'node:url'
 import vue from '@vitejs/plugin-vue'
 import { defineConfig } from 'vitest/config'
 
+// Without require() of ES modules, jsdom can't load: the dom specs never start
+// and the rest still pass. "engines" in package.json starts where Node has it.
+if (!process.features.require_module) {
+  throw new Error(`Node ${process.version} is too old to run the tests. Use the version in .nvmrc: nvm install`)
+}
+
 // Two kinds of test:
 // - unit: plain TypeScript logic, in node.
 // - dom: components and composables, in jsdom, mounted with @vue/test-utils.
