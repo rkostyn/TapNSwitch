@@ -1,6 +1,7 @@
 import pytest
 
 from app.db.mongo import DB_NAME
+from app.services.tournament import GHOST_PLAYER_ID
 from app.tests.conftest import _fake_mongo
 from app.tests.helpers import headers, open_match, throw_round
 
@@ -8,10 +9,9 @@ EVENT_PAYLOAD = {"event_name": "Test Event", "players": ["Alice", "Bob"]}
 MATCH_PAYLOAD = {"player_1_id": "player_1", "player_2_id": "player_2", "sequence": 1}
 ROUND_PAYLOAD = {"player_1_id": "player_1", "player_2_id": "player_2", "sequence": 1}
 THROW_PAYLOAD = {
-    "player_id": "test_player",
+    "player_id": "player_1",
     "points": 5,
     "clutch_called": False,
-    "is_premier": False,
     "is_drop": False,
 }
 
@@ -38,13 +38,14 @@ def test_submit_throw(client, auth_token):
     assert response.json()["throw_id"]
 
 
-def test_a_throw_stored_with_a_venue_id_still_loads_without_it(client, auth_token):
+@pytest.mark.parametrize("field, value", [("venue_id", "old-venue"), ("is_premier", True)])
+def test_a_throw_stored_with_a_field_no_longer_used_still_loads_without_it(client, auth_token, field, value):
     _, match_id = make_match(client, auth_token)
     round_id = make_round(client, auth_token, match_id)
     auth = headers(auth_token)
     throw_id = client.post("/throw/submit", json=make_throw_payload(match_id, round_id), headers=auth).json()["throw_id"]
     stored = next(d for d in _fake_mongo._get_or_create(DB_NAME, "throws")._docs if d["throw_id"] == throw_id)
-    stored["venue_id"] = "old-venue"
+    stored[field] = value
 
     one = client.get(f"/throw/{throw_id}", headers=auth)
     found = client.get("/throw/search", params={"round_id": round_id}, headers=auth)
@@ -52,7 +53,7 @@ def test_a_throw_stored_with_a_venue_id_still_loads_without_it(client, auth_toke
     assert (one.status_code, found.status_code) == (200, 200)
     assert one.json()["points"] == THROW_PAYLOAD["points"]
     assert found.json() == [one.json()]
-    assert "venue_id" not in one.json()
+    assert field not in one.json()
 
 
 def test_submit_throw_unauthenticated(client, auth_token):
@@ -65,6 +66,47 @@ def test_submit_throw_unauthenticated(client, auth_token):
 def test_submit_throw_match_not_found(client, auth_token):
     response = client.post("/throw/submit", json=make_throw_payload("nonexistent-match", "nonexistent-round"), headers=headers(auth_token))
     assert response.status_code == 404
+
+
+# ---------------------------------------------------------------------------
+# A Throw belongs to its Match's Rounds and Players
+# ---------------------------------------------------------------------------
+
+def test_a_throw_into_another_matchs_round_is_refused(client, auth_token):
+    _, match_id = make_match(client, auth_token)
+    _, other_id = make_match(client, auth_token)
+    other_round = make_round(client, auth_token, other_id)
+
+    response = client.post("/throw/submit", json=make_throw_payload(match_id, other_round), headers=headers(auth_token))
+
+    assert response.status_code == 409
+    assert "Round" in response.json()["detail"]
+    assert match_throws(client, auth_token, match_id) == match_throws(client, auth_token, other_id) == []
+
+
+def test_a_throw_into_a_round_that_does_not_exist_is_refused(client, auth_token):
+    _, match_id = make_match(client, auth_token)
+    response = client.post("/throw/submit", json=make_throw_payload(match_id, "no-such-round"), headers=headers(auth_token))
+    assert response.status_code == 409
+
+
+def test_a_throw_by_someone_not_in_the_match_is_refused(client, auth_token):
+    _, match_id = make_match(client, auth_token)
+    round_id = make_round(client, auth_token, match_id)
+    for stranger in ("player_3", GHOST_PLAYER_ID):
+        body = {**make_throw_payload(match_id, round_id), "player_id": stranger}
+        response = client.post("/throw/submit", json=body, headers=headers(auth_token))
+        assert response.status_code == 422
+        assert "Players" in response.json()["detail"]
+    assert match_throws(client, auth_token, match_id) == []
+
+
+def test_the_ghost_throws_in_its_ghost_match(client, auth_token):
+    match = client.post("/match", json={**MATCH_PAYLOAD, "player_2_id": GHOST_PLAYER_ID}, headers=headers(auth_token)).json()
+    round_id = throw_round(client, auth_token, match, 1, [5], [0])
+    assert [(t["player_id"], t["round_id"]) for t in match_throws(client, auth_token, match["match_id"])] == [
+        ("player_1", round_id), (GHOST_PLAYER_ID, round_id),
+    ]
 
 
 def finished_one_round_match(client, auth_token, axes_1, axes_2, ruleset="iatf", **event_options):
@@ -152,14 +194,14 @@ def test_get_throw_by_id(client, auth_token):
 def test_search_throws_by_player(client, auth_token):
     _, match_id = make_match(client, auth_token)
     round_id = make_round(client, auth_token, match_id)
-    player_id = "search_test_player_functional"
-    payload = {**make_throw_payload(match_id, round_id), "player_id": player_id}
-    client.post("/throw/submit", json=payload, headers=headers(auth_token))
+    player_id = "player_2"
+    for who in ("player_1", player_id):
+        payload = {**make_throw_payload(match_id, round_id), "player_id": who}
+        client.post("/throw/submit", json=payload, headers=headers(auth_token))
     response = client.get("/throw/search", params={"match_id": match_id, "player_id": player_id}, headers=headers(auth_token))
     assert response.status_code == 200
     data = response.json()
-    assert len(data) >= 1
-    assert all(t["player_id"] == player_id for t in data)
+    assert [t["player_id"] for t in data] == [player_id]
 
 
 def test_search_throws_by_match(client, auth_token):

@@ -16,7 +16,6 @@ from app.tests.conftest import _fake_mongo
 from app.tests.fakes import FakeCollection, FakeMongoClient
 from app.tests.helpers import as_client, finished_match, headers, lock, new_match, new_round, new_throw, throw_round
 
-
 # --- Through the routes: the takeover lands between the check and the write ----
 
 @pytest.fixture

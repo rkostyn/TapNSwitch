@@ -1,7 +1,6 @@
 import uuid
 from datetime import UTC, datetime
 
-from pymongo import ReturnDocument
 from pymongo.errors import DuplicateKeyError
 
 from app.db.mongo import DB_NAME, MongoClient
@@ -35,9 +34,6 @@ class RoundRepository:
             "player_2_id": round_create.player_2_id,
             "sequence": round_create.sequence,
             "timestamp": datetime.now(UTC),
-            "is_locked": False,
-            "locked_by": None,
-            "locked_at": None,
         }
         try:
             await collection.insert_one(doc)
@@ -76,18 +72,6 @@ class RoundRepository:
         cursor = collection.find({"match_id": match_id}, {"_id": 0}).sort("sequence", 1)
         return [Round(**doc) async for doc in cursor]
 
-    async def lock_round(self, round_id: str, user_id: str) -> Round | None:
-        collection = await self._collection()
-        doc = await collection.find_one_and_update(
-            {"round_id": round_id, "is_locked": False},
-            {"$set": {"is_locked": True, "locked_by": user_id, "locked_at": datetime.now(UTC)}},
-            projection={"_id": 0},
-            return_document=ReturnDocument.AFTER,
-        )
-        if doc:
-            logger.info("Round locked: %s", round_id)
-        return Round(**doc) if doc else None
-
     async def delete_round(self, round_id: str) -> bool:
         collection = await self._collection()
         result = await collection.delete_one({"round_id": round_id})
@@ -104,15 +88,3 @@ class RoundRepository:
         result = await collection.delete_many({"match_id": {"$in": match_ids}})
         logger.info("Deleted %d rounds for %d match(es)", result.deleted_count, len(match_ids))
         return result.deleted_count
-
-    async def unlock_round(self, round_id: str, user_id: str) -> Round | None:
-        collection = await self._collection()
-        doc = await collection.find_one_and_update(
-            {"round_id": round_id, "is_locked": True, "locked_by": user_id},
-            {"$set": {"is_locked": False, "locked_by": None, "locked_at": None}},
-            projection={"_id": 0},
-            return_document=ReturnDocument.AFTER,
-        )
-        if doc:
-            logger.info("Round unlocked: %s", round_id)
-        return Round(**doc) if doc else None

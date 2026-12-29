@@ -88,7 +88,6 @@
                 <div class="id">{{ row.round_id }}</div>
                 <div class="ts">{{ row.timestamp | datetimeformat }}</div>
                 <div class="detail">{{ row.player_1_id }} vs {{ row.player_2_id }}</div>
-                {% if row.is_locked %}<span class="badge badge-locked">locked</span>{% endif %}
             </div>
             {% else %}
             <div class="entry ts">No rounds found.</div>
@@ -116,7 +115,6 @@
                 <div>
                     {% if row.is_drop %}<span class="badge badge-drop">drop</span>{% endif %}
                     {% if row.clutch_called %}<span class="badge badge-clutch">clutch</span>{% endif %}
-                    {% if row.is_premier %}<span class="badge badge-premier">premier</span>{% endif %}
                 </div>
             </div>
             {% else %}
@@ -236,10 +234,6 @@
             <div class="modal-field-check">
                 <input type="checkbox" name="clutch_called" id="chk-clutch">
                 <label for="chk-clutch">Clutch called</label>
-            </div>
-            <div class="modal-field-check">
-                <input type="checkbox" name="is_premier" id="chk-premier">
-                <label for="chk-premier">Premier</label>
             </div>
             <div class="modal-field-check">
                 <input type="checkbox" name="is_drop" id="chk-drop">

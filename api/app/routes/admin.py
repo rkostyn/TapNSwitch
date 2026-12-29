@@ -196,8 +196,8 @@ _COLLECTION_ID_FIELD = {
 _PATCH_ALLOWLIST: dict[str, set[str]] = {
     "events":  {"event_name", "start_timestamp", "is_locked", "locked_by", "locked_at", "is_finished", "finished_at"},
     "matches": {"event_id", "player_1_id", "player_2_id", "sequence", "is_locked", "locked_by", "locked_at", "is_finished", "finished_at"},
-    "rounds":  {"match_id", "player_1_id", "player_2_id", "sequence", "is_locked", "locked_by", "locked_at"},
-    "throws":  {"match_id", "round_id", "player_id", "event_id", "points", "clutch_called", "is_premier", "is_drop", "timestamp"},
+    "rounds":  {"match_id", "player_1_id", "player_2_id", "sequence"},
+    "throws":  {"match_id", "round_id", "player_id", "event_id", "points", "clutch_called", "is_drop", "timestamp"},
     # user_name is not editable: events and lanes belong to it
     # Events, floors and tokens refer to users by id, so the name can change
     "users":   {"user_name", "email", "venue_name"},

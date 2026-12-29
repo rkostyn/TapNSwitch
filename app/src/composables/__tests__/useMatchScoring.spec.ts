@@ -151,6 +151,39 @@ describe('useMatchScoring on venue Wi-Fi', () => {
     expect(scoring.sync.unsavedCount.value).toBe(0)
   })
 
+  it.each([
+    [409, 'That Round isn\'t one of this Match\'s Rounds'],
+    [422, 'Only the Match\'s Players throw in it'],
+  ])('drops a Throw refused with %i and shows why, without retrying it', async (status, message) => {
+    const scoring = await openEventMatch()
+    fakeScoringApi.refuseNext('submitThrow', status, message)
+
+    scoring.score(1, { points: 5, clutch: false })
+    await flushPromises()
+    await retry()
+
+    expect(fakeScoringApi.endpoints.submitThrow).toHaveBeenCalledTimes(1)
+    expect(scoring.sync.unsavedCount.value).toBe(0)
+    expect(scoring.sync.syncError.value).toBe(message)
+    expect(ana(scoring, 0)).toBeNull()
+  })
+
+  it('makes a Round again once the server turns out not to have it', async () => {
+    const scoring = await openEventMatch()
+    await throwRound(scoring, [5], [3])
+    // Deleted on the server, which then refuses a Throw into it
+    fakeScoringApi.reset()
+    fakeScoringApi.refuseNext('submitThrow', 409, 'That Round isn\'t one of this Match\'s Rounds')
+    scoring.score(1, { points: 1, clutch: false })
+    await flushPromises()
+
+    scoring.score(1, { points: 3, clutch: false })
+    await flushPromises()
+
+    expect(fakeScoringApi.rounds).toHaveLength(1)
+    expect(fakeScoringApi.throws.map(t => [t.points, t.round_id])).toEqual([[3, fakeScoringApi.rounds[0]!.round_id]])
+  })
+
   it('edits a saved Throw in place: same Throw, new score', async () => {
     const scoring = await openEventMatch()
     await throwRound(scoring, [5], [3])

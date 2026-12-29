@@ -33,17 +33,23 @@ async def check_throw(
     *,
     replacing: str | None = None,
 ) -> TieBreakerPlace | None:
-    """Refuse a Throw the rules don't allow in ``match``: points that aren't a
-    score under its Ruleset (422), a Throw past a Player's last axe of a Round
-    (422), a Clutch anywhere but on that last axe (422), a Tie Breaker Throw
-    while the Match has no Tie Breaker (409, ``why_no_tie_breaker``), and in
-    the Tie Breaker, see ``check_tie_breaker_throw``. ``replacing``: the id of
-    the Throw an edit replaces, which then keeps its place. Returns where a Tie
-    Breaker Throw goes."""
+    """Refuse a Throw the rules don't allow in ``match``: one by anyone but its
+    Players (422; the Ghost is one in its Ghost Match), a Round that isn't the
+    Match's own (409), points that aren't a score under its Ruleset (422), a
+    Throw past a Player's last axe of a Round (422), a Clutch anywhere but on
+    that last axe (422), a Tie Breaker Throw while the Match has no Tie Breaker
+    (409, ``why_no_tie_breaker``), and in the Tie Breaker, see
+    ``check_tie_breaker_throw``. ``replacing``: the id of the Throw an edit
+    replaces, which then keeps its place. Returns where a Tie Breaker Throw goes."""
+    if throw.player_id not in (match.player_1_id, match.player_2_id):
+        raise InvalidError("Only the Match's Players throw in it")
     require_valid_throw(match.ruleset, throw)
     if throw.tie_breaker_attempt is not None:
         await _require_tie_breaker(mongo_client, match)
         return check_tie_breaker_throw(match, throw, replacing=replacing)
+    round_ = await RoundRepository(mongo_client).get_round(throw.round_id)
+    if round_ is None or round_.match_id != match.match_id:
+        raise ConflictError("That Round isn't one of this Match's Rounds")
     await _check_round_position(mongo_client, throw, replacing)
     return None
 

@@ -118,7 +118,6 @@ header a:hover { color: #d4d4d4; }
 .badge-finished { background: #0d3320; color: #3dba73; }
 .badge-drop     { background: #3d0d0d; color: #e06c6c; }
 .badge-clutch   { background: #1e1e3d; color: #7c9cee; }
-.badge-premier  { background: #2a1a3d; color: #c39aff; }
 
 .entry-actions {
     float: right;
