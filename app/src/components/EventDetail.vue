@@ -360,6 +360,28 @@
           />
           <button class="modal-submit" :disabled="busy || playersLocked || !newPlayer.trim()" @click="submitAddPlayer()">Add</button>
         </div>
+
+        <!-- Adding the name of a Removed Player: bring them back, or someone new? -->
+        <div v-if="removedChoice" class="confirm-box removed-choice">
+          <p class="confirm-text">
+            <strong>{{ removedChoice.name }}</strong> was removed from this event. Bring them back with their scores<template v-if="removedChoice.can_add_new">, or add a new player</template>?
+          </p>
+          <ul class="player-list">
+            <li v-for="player in removedChoice.removed" :key="player.player_id" class="player-item">
+              <div class="player-row">
+                <span>
+                  <span class="player-name">{{ player.name }}</span>
+                  <span class="style-hint removed-scores">{{ removedScores(player) }}</span>
+                </span>
+                <button class="outline-pill-btn player-btn" :disabled="busy || playersLocked" @click="bringBack(player.player_id)">Bring Back</button>
+              </div>
+            </li>
+          </ul>
+          <div class="modal-actions">
+            <button class="modal-cancel" :disabled="busy" @click="removedChoice = null">Cancel</button>
+            <button v-if="removedChoice.can_add_new" class="modal-submit" :disabled="busy" @click="submitAddPlayer(true)">Add a New Player</button>
+          </div>
+        </div>
         </template>
       </section>
 
@@ -607,28 +629,6 @@
       <div class="modal-actions">
         <button class="modal-cancel" @click="closing = false">Cancel</button>
         <button class="modal-submit danger" @click="confirmCloseEvent">Close Event</button>
-      </div>
-    </div>
-
-    <!-- Adding the name of a Removed Player: bring them back, or someone new? -->
-    <div v-if="removedChoice" class="confirm-box removed-choice">
-      <p class="confirm-text">
-        <strong>{{ removedChoice.name }}</strong> was removed from this event. Bring them back with their scores<template v-if="removedChoice.can_add_new">, or add a new player</template>?
-      </p>
-      <ul class="player-list">
-        <li v-for="player in removedChoice.removed" :key="player.player_id" class="player-item">
-          <div class="player-row">
-            <span>
-              <span class="player-name">{{ player.name }}</span>
-              <span class="style-hint removed-scores">{{ removedScores(player) }}</span>
-            </span>
-            <button class="outline-pill-btn player-btn" :disabled="busy || playersLocked" @click="bringBack(player.player_id)">Bring Back</button>
-          </div>
-        </li>
-      </ul>
-      <div class="modal-actions">
-        <button class="modal-cancel" :disabled="busy" @click="removedChoice = null">Cancel</button>
-        <button v-if="removedChoice.can_add_new" class="modal-submit" :disabled="busy" @click="submitAddPlayer(true)">Add a New Player</button>
       </div>
     </div>
 
