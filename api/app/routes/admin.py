@@ -455,17 +455,14 @@ async def get_admin_detail(
             status_code=404,
         )
 
-    user_admin = None
+    context = {"collection": collection, "doc_id": doc_id, "id_field": id_field}
     if collection == "users":
-        user_admin = await _user_admin_context(mongo_client, doc)
+        context["user_admin"] = await _user_admin_context(mongo_client, doc)
         # Booking credentials are summarised by the user controls, never shown raw
         doc = {k: v for k, v in doc.items() if k not in ("checkfront", "booking")}
 
-    doc_js = {k: v.isoformat() if isinstance(v, datetime) else v for k, v in doc.items()}
-
-    context = {"doc": doc, "collection": collection, "doc_id": doc_id, "id_field": id_field, "doc_js": doc_js}
-    if user_admin:
-        context["user_admin"] = user_admin
+    context["doc"] = doc
+    context["doc_js"] = {k: v.isoformat() if isinstance(v, datetime) else v for k, v in doc.items()}
     return templates.TemplateResponse(request=request, name="admin/detail.html", context=context)
 
 
@@ -494,26 +491,26 @@ def _app_link(path: str) -> str:
     return f"{base}/#{path}" if base else f"/#{path}"
 
 
-async def _user_admin_context(mongo_client, full: dict) -> dict:
-    """The user controls' values, from the User's stored document ``full``."""
+async def _user_admin_context(mongo_client, user_doc: dict) -> dict:
+    """The user controls' values, from the User's stored document ``user_doc``."""
     repo = UserRepository(mongo_client)
-    user_id = full["user_id"]
+    user_id = user_doc["user_id"]
     floor = await get_floor(mongo_client, user_id)
     links = [
         {"lane_id": lane.lane_id, "lane_uuid": lane.lane_uuid, "label": f"{arena.name} · {lane.label}"}
         for arena in floor.arenas for lane in arena.lanes
     ]
     return {
-        "user_name": full["user_name"],
-        "venue_name": full.get("venue_name") or "",
-        "is_admin": bool(full.get("is_admin")),
-        "disabled": bool(full.get("disabled")),
+        "user_name": user_doc["user_name"],
+        "venue_name": user_doc.get("venue_name") or "",
+        "is_admin": bool(user_doc.get("is_admin")),
+        "disabled": bool(user_doc.get("disabled")),
         "tv_idle_minutes": await tv_idle_minutes(mongo_client, user_id),
-        "checkfront": checkfront_accounts.summary(full),
-        "booking": booking_accounts.summary(full),
+        "checkfront": checkfront_accounts.summary(user_doc),
+        "booking": booking_accounts.summary(user_doc),
         "webhook_path": f"/integrations/checkfront/webhook/{user_id}",
         "lanes": [{**link, "url": _app_link(f"/tv/{link['lane_uuid']}")} for link in links],
-        "is_last_admin": bool(full.get("is_admin")) and await repo.count_active_admins() <= 1,
+        "is_last_admin": bool(user_doc.get("is_admin")) and await repo.count_active_admins() <= 1,
         "secrets_key_set": bool(get_settings().secrets_key),
     }
 

@@ -86,10 +86,10 @@ definition. The API logs `Could not create index <name> on axes.<collection>;
 skipped` and starts anyway, with the old index still in place. To replace it,
 from `deploy/`:
 
-1. Find the message, with the index's name and collection. The error under it
-   says `IndexOptionsConflict` or `IndexKeySpecsConflict`:
+1. Find the message, with the index's name and collection, and the error under
+   it, which says `IndexOptionsConflict` or `IndexKeySpecsConflict`:
 
-       docker compose logs api | grep "Could not create index"
+       docker compose logs api | grep -E "Could not create index|IndexOptionsConflict|IndexKeySpecsConflict|DuplicateKey"
 
 2. Stop the API, so nothing is written while the index is missing:
 
@@ -104,10 +104,11 @@ from `deploy/`:
        db.floors.getIndexes()
        db.floors.dropIndex("owner_1")
 
-4. Start the API, which builds the new index, and check that the message is gone:
+4. Start the API, which builds the new index, and check that the message isn't
+   logged again. The log still holds the earlier starts, so go by the times:
 
        docker compose start api
-       docker compose logs --since 5m api | grep "Could not create index"
+       docker compose logs --timestamps api | grep "Could not create index"
 
 An index whose keys changed has a new name, so it is built without a message and
 the old one stays beside it. Drop the old one the same way.
