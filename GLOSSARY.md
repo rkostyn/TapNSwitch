@@ -31,7 +31,7 @@ A person throwing in an Event. A Player belongs to exactly one Event and is neve
 _Avoid_: Thrower
 
 **Client**:
-One signed-in copy of the app on one iPad, phone or computer. A User can have many Clients at once.
+One copy of the app on one iPad, phone or computer, signed in or not. A User can be signed in on many Clients at once.
 _Avoid_: Device, iPad (as terms)
 
 ### Floor
