@@ -67,7 +67,7 @@ def test_rename_to_a_taken_name_conflicts(client, auth_token):
     assert response.status_code == 409
 
 
-def test_leaving_early_keeps_scores_and_gives_opponents_solo_matches(client, auth_token):
+def test_leaving_early_keeps_scores_and_gives_opponents_ghost_matches(client, auth_token):
     event = _event(client, auth_token)
     event_id, ids = event["event_id"], _ids(event)
     alice = ids["Alice"]
@@ -121,7 +121,7 @@ def test_a_removed_opponent_still_counts_in_the_last_tiebreaks(client, auth_toke
     after = _scores(client, auth_token, event_id)
     assert set(after) == {bob, carol}
     for player in (bob, carol):
-        for tiebreak in ("strength", "opponents_rounds_won"):
+        for tiebreak in ("strength_of_schedule", "opponents_rounds_won"):
             assert after[player][tiebreak] == before[player][tiebreak] > 0
 
 

@@ -4,7 +4,7 @@ Every Player throws once per Swiss Round. Swiss Round 1 is random. Each later
 Swiss Round pairs Players with the same match record (2-0 with 2-0, 1-1 with
 1-1); when a group has an odd one out, they meet the closest record below.
 Rematches are avoided unless nothing else works. With an odd number of
-Players, one gets a Ghost Match: a solo match against the Ghost, scored like any other match. It goes
+Players, one gets a Ghost Match against the Ghost, scored like any other Match. It goes
 to the lowest record that has not had one yet, whatever their earlier Ghost
 Match's result.
 """
@@ -52,21 +52,21 @@ def opponents(matches) -> dict[str, list[str]]:
     return met
 
 
-def strength_of_bracket(players: Iterable[str], matches, wins: dict[str, float]) -> dict[str, float]:
+def strength_of_schedule(players: Iterable[str], matches, wins: dict[str, float]) -> dict[str, float]:
     """Each Player's opponents' match wins added up. ``wins`` holds the
     opponents' too, Removed ones included."""
     met = opponents(matches)
     return {p: sum(wins.get(o, 0.0) for o in met.get(p, [])) for p in players}
 
 
-def had_bye(matches) -> set[str]:
-    """Throwers who have already had a bye."""
-    byes = set()
+def had_ghost_match(matches) -> set[str]:
+    """Players who have already had a Ghost Match."""
+    had_ghost = set()
     for match in matches:
         a, b = _pair(match)
         if GHOST_PLAYER_ID in (a, b):
-            byes.add(b if a == GHOST_PLAYER_ID else a)
-    return byes
+            had_ghost.add(b if a == GHOST_PLAYER_ID else a)
+    return had_ghost
 
 
 def played_pairs(matches) -> set[frozenset]:
@@ -110,22 +110,22 @@ def pair_round(
     players: list[str],
     wins: dict[str, float],
     played: set[frozenset],
-    byes: set[str],
+    had_ghost: set[str],
     rng: random.Random | None = None,
 ) -> list[tuple[str, str]]:
-    """One round's pairings. Equal records meet first, then the closest."""
+    """One Swiss Round's pairings. Equal records meet first, then the closest."""
     rng = rng or random.Random()
     if len(players) < 2:
         return [(players[0], GHOST_PLAYER_ID)] if players else []
     shuffle = {p: rng.random() for p in players}
     order = sorted(players, key=lambda p: (-wins.get(p, 0.0), shuffle[p]))
 
-    bye = None
+    ghost_player = None
     if len(order) % 2:
-        bye = min(order, key=lambda p: (p in byes, wins.get(p, 0.0), shuffle[p]))
-        order.remove(bye)
+        ghost_player = min(order, key=lambda p: (p in had_ghost, wins.get(p, 0.0), shuffle[p]))
+        order.remove(ghost_player)
 
     pairs = _best_pairing(order, wins, played) or _best_pairing(order, wins, set()) or []
-    if bye:
-        pairs.append((bye, GHOST_PLAYER_ID))
+    if ghost_player:
+        pairs.append((ghost_player, GHOST_PLAYER_ID))
     return pairs

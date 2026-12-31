@@ -10,7 +10,7 @@ const { default: TournamentBoard } = await import('../TournamentBoard.vue')
 function row(name: string, values: Partial<BoardStanding>): BoardStanding {
   return {
     player: name.toLowerCase(), name, match_wins: 1, points: 10, rounds_won: 2, rounds_lost: 1,
-    highest_round: 5, matches_played: 1, strength: 0.5, opponents_rounds_won: 3, ...values,
+    highest_round: 5, matches_played: 1, strength_of_schedule: 0.5, opponents_rounds_won: 3, ...values,
   }
 }
 
@@ -50,7 +50,7 @@ describe('TournamentBoard standings', () => {
   it('keeps the IATF columns for an IATF Event, and for one stored without a Ruleset', async () => {
     for (const ruleset of ['iatf', undefined]) {
       const { wrapper, headers, rows } = await standingsTable(
-        board(ruleset, [row('Ann', { rounds_won: 4, highest_round: 7, points: 30, strength: 2 })]),
+        board(ruleset, [row('Ann', { rounds_won: 4, highest_round: 7, points: 30, strength_of_schedule: 2 })]),
       )
 
       expect(headers).toEqual(['#', 'Player', 'W', 'Rds', 'Best', 'Pts', 'SoS'])

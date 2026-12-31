@@ -166,7 +166,7 @@ def test_ghost_is_left_out_of_standings_but_its_result_counts_for_opponents(clie
     assert set(standings) == set(players.values())
     assert standings[players["drew"]]["match_wins"] == 0.5
     # The winner met the loser (1 Ghost Match win) and the drawer (half a win)
-    assert standings[players["winner"]]["strength"] == 1.5
+    assert standings[players["winner"]]["strength_of_schedule"] == 1.5
 
 
 def _ghost_match_left_by(client, token, edit):

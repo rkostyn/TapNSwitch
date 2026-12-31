@@ -115,9 +115,9 @@ async def remove_player(mongo_client: MongoClient, event_id: str, player_id: str
 
 
 async def _withdraw_from_matches(mongo_client: MongoClient, event: Event, player_id: str) -> None:
-    """Group matches not yet thrown are replaced by a solo (ghost) match for the
-    opponent, so everyone left still throws the same number of matches. Bracket
-    matches become walkovers."""
+    """Pool Play Matches not yet thrown are replaced by a Ghost Match for the
+    opponent, so everyone left still throws the same number of Matches. Bracket
+    Matches become walkovers."""
     match_repo = MatchRepository(mongo_client)
     matches = await match_repo.get_matches_by_event(event.event_id, match_type="swiss")
     throws = await ThrowRepository(mongo_client).get_throws_by_criteria(ThrowsGet(event_id=event.event_id))
@@ -132,12 +132,12 @@ async def _withdraw_from_matches(mongo_client: MongoClient, event: Event, player
         await cascade.delete_match(mongo_client, match.match_id)
         opponent = pair[1] if pair[0] == player_id else pair[0]
         if opponent in still_playing:
-            await match_repo.insert_matches([_solo_match(match, opponent, event.ruleset)])
+            await match_repo.insert_matches([_ghost_match(match, opponent, event.ruleset)])
     await resolve_walkovers(mongo_client, event)
     logger.info("Withdrew player %s from the matches of event %s", player_id, event.event_id)
 
 
-def _solo_match(replaced: Match, player_id: str, ruleset: Ruleset) -> dict:
+def _ghost_match(replaced: Match, player_id: str, ruleset: Ruleset) -> dict:
     lane = {"arena_id": replaced.arena_id} if replaced.arena_id else {}
     return new_match_document(
         event_id=replaced.event_id,

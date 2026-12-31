@@ -79,7 +79,7 @@ export function maxClutch(ruleset: Ruleset = DEFAULT_RULESET): number {
 
 /** A Match's scoring options: Tie breaker, Out of reach, Play all rounds (Casual Matches use the defaults). */
 export interface MatchOptions {
-  /** A match level on rounds goes to big axe; off, the higher total wins (level totals: a tie) */
+  /** A Match level on Rounds goes to a Tie Breaker; off, the higher total wins (level totals: a tie) */
   tiebreakers: boolean
   /** A round ends early once the trailing side can't catch up */
   outOfReach: boolean
@@ -401,7 +401,7 @@ export function ghostAnswers(ghostSide: PlayerSide, turn: GhostTurn): ScoreEntry
 // --- Scoring pads --------------------------------------------------------------
 
 export interface PadState {
-  /** The ghost's side in a solo match, or null. */
+  /** The Ghost's side in a Ghost Match, or null. */
   ghostSide: PlayerSide | null
   /** A placed score selected for replacement. */
   selected: { player: PlayerSide; index: number } | null

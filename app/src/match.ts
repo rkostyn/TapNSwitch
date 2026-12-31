@@ -24,7 +24,7 @@ export interface MatchContext {
   laneId: string | null
   /** The event's scoring options */
   options: MatchOptions
-  /** A bracket match: it needs a winner, so a full tie always goes to big axe */
+  /** A Bracket Match: it needs a winner, so a full tie always goes to a Tie Breaker */
   bracket: boolean
   isFinished: boolean
 }

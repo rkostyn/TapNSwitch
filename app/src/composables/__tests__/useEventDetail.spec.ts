@@ -19,7 +19,7 @@ vi.mock('../../api', () => ({
 const { useEventDetail } = await import('../useEventDetail')
 
 const standing = (player: string): SwissStanding => ({
-  player, match_wins: 0, points: 0, rounds_won: 0, highest_round: 0, matches_played: 1, strength: 0,
+  player, match_wins: 0, points: 0, rounds_won: 0, highest_round: 0, matches_played: 1, strength_of_schedule: 0,
 } as SwissStanding)
 
 function event(stored: SwissStanding[] | null): ApiEvent {

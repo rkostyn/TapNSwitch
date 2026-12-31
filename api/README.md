@@ -81,7 +81,7 @@ The scoring Client publishes the live match to its lane with `PUT /tv/lane/{lane
 Swiss is paired a round at a time, and every thrower plays once per round. `swiss_matches_per_player` is the number of Swiss rounds.
 
 - `POST /event/{id}/swiss/generate` pairs round 1 at random. Matches carry their `swiss_round`, and the event its current `swiss_round`.
-- `POST /event/{id}/swiss/next-round` pairs the next round from the results, once every match of the current round is finished (409 before then unless `?force=true`, which a coach confirms in the app; and 409 once all rounds are paired). Matches left open stay playable and count once finished. Throwers with the same match record meet (winners against winners, 2-0 against 2-0); an odd one out meets the closest record, and rematches are avoided unless nothing else works. With an odd number of throwers, the lowest record without a bye yet gets one: a solo match against the ghost, which counts as a win. Pairing is only ever done when a coach asks.
+- `POST /event/{id}/swiss/next-round` pairs the next Swiss Round from the results, once every Match of the current Swiss Round is finished (409 before then unless `?force=true`, which Staff confirm in the app; and 409 once all Swiss Rounds are paired). Matches left open stay playable and count once finished. Players with the same match record meet (winners against winners, 2-0 against 2-0); an odd one out meets the closest record, and rematches are avoided unless nothing else works. With an odd number of Players, the lowest record without a Ghost Match yet gets one against the Ghost, scored like any other Match. Pairing is only ever done when Staff ask.
 - A Player added to a Standard Event after play starts joins the Swiss Round in progress (paired with the other new Players, or a Ghost Match) and is paired normally from the next one.
 - A Tournament's Players are locked from the first Throw of Swiss Round 1 until `POST /event/{id}/swiss/scores`: adding, leaving early, removing and returning answer 409, and a Booking update adds no names. The first Throw sets `players_locked_at` before it is stored (deleting the only Throw clears it), and a roster write only applies while that and `standings_generated_at` are as it read them, so a Player can't be added alongside the first Throw. The Event returns the result as `players_locked`, and as `closed_to_new_players` (nobody new, for the rest of the Event). Pairing more Matches clears the generated scores, which locks the Players again.
 
@@ -89,7 +89,7 @@ Swiss is paired a round at a time, and every thrower plays once per round. `swis
 
 The bracket takes the top `bracket_size` of the standings (set on `POST /event`, or `players` on `POST /event/{id}/bracket/generate`; omitted: everyone), seeded opposite: 1 v N, 2 v N-1, middle v middle, with byes to the top seeds when the field isn't a power of two.
 
-Pool Play standings (Swiss and Round Robin) rank by match wins (a Ghost Match counts like any other, a level match half), then rounds won, then the best single round, then total axe points, then Strength of Schedule (the opponents' match wins added up, over finished Matches and counting Removed opponents). Each standing carries `match_wins` and `strength`.
+Pool Play standings (Swiss and Round Robin) rank by match wins (a Ghost Match counts like any other, a level match half), then rounds won, then the best single round, then total axe points, then Strength of Schedule (the opponents' match wins added up, over finished Matches and counting Removed opponents). Each standing carries `match_wins` and `strength_of_schedule`.
 
 ## Event types
 
@@ -170,7 +170,7 @@ Login expects `credentials` as a base64-encoded (UTF-8) `username:password` stri
 
 | Method | Path | Auth | Description |
 |---|---|---|---|
-| `POST` | `/event` | Yes | Create an event; optional `arena_ids` puts it on those colors at once (409, and nothing created, if one is taken); scoring options `tiebreakers` (on: a match level on rounds goes to big axe; off: the higher total wins, level totals tie, bracket matches still go to big axe), `out_of_reach` (off), `play_all_rounds` (on), `finals_rounds_per_match` (quarterfinals, semifinals and final) |
+| `POST` | `/event` | Yes | Create an Event; optional `arena_ids` puts it on those Arenas at once (409, and nothing created, if one is taken); scoring options `tiebreakers` (on: a Match level on Rounds goes to a Tie Breaker; off: the higher total wins, level totals tie, Bracket Matches still go to a Tie Breaker), `out_of_reach` (off), `play_all_rounds` (on), `finals_rounds_per_match` (quarterfinals, semifinals and final) |
 | `GET` | `/event/{event_id}` | Yes | Get event by ID (owning account only) |
 | `DELETE` | `/event/{event_id}` | Yes | Delete an Event, open or closed, with everything in it; its Bookings are not imported again |
 | `POST` | `/event/{event_id}/lock` | Yes | Lock event |

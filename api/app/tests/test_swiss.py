@@ -3,7 +3,7 @@ import random
 import uuid
 from types import SimpleNamespace
 
-from app.services.swiss import had_bye, match_wins, pair_round, played_pairs, strength_of_bracket
+from app.services.swiss import had_ghost_match, match_wins, pair_round, played_pairs, strength_of_schedule
 from app.services.tournament import GHOST_PLAYER_ID, compute_swiss_standings
 from app.tests.helpers import headers, win
 
@@ -36,7 +36,7 @@ def test_round_one_is_random_and_everyone_plays_once():
     assert len(seen) > 5  # not the same draw every time
 
 
-def test_odd_count_gives_one_bye():
+def test_odd_count_gives_one_ghost_match():
     players = ["a", "b", "c", "d", "e"]
     pairs = pair_round(players, dict.fromkeys(players, 0.0), set(), set(), random.Random(1))
     assert _everyone_once(pairs, players)
@@ -79,11 +79,11 @@ def test_rematches_are_avoided_until_they_cannot_be():
     assert pair_round(["a", "b"], {"a": 1, "b": 0}, {frozenset(("a", "b"))}, set()) in ([("a", "b")], [("b", "a")])
 
 
-def test_the_bye_goes_to_the_lowest_record_without_one():
+def test_the_ghost_match_goes_to_the_lowest_record_without_one():
     wins = {"a": 1, "b": 1, "c": 0, "d": 0, "e": 0}
     pairs = pair_round(list(wins), wins, set(), {"e"}, random.Random(0))
-    bye = next(p for p, q in pairs if q == GHOST)
-    assert bye in {"c", "d"}  # lowest record, and e already had one
+    ghost_player = next(p for p, q in pairs if q == GHOST)
+    assert ghost_player in {"c", "d"}  # lowest record, and e already had one
 
 
 # ---------------------------------------------------------------------------
@@ -99,14 +99,14 @@ def test_records_count_wins_and_level_matches_as_halves():
     ]
     wins = match_wins(["a", "b", "c", "d", "e"], matches)
     assert wins == {"a": 1, "b": 0.5, "c": 1, "d": 0.5, "e": 0}
-    assert had_bye(matches) == {"c"}
+    assert had_ghost_match(matches) == {"c"}
     assert frozenset(("a", "b")) in played_pairs(matches)
 
 
-def test_strength_of_bracket_adds_up_opponents_wins():
+def test_strength_of_schedule_adds_up_opponents_wins():
     matches = [_m("a", "b", "a"), _m("c", "d", "c"), _m("a", "c", "a"), _m("b", "d", "b")]
     wins = match_wins("abcd", matches)  # a 2, b 1, c 1, d 0
-    assert strength_of_bracket("abcd", matches, wins) == {"a": 2, "b": 2, "c": 2, "d": 2}
+    assert strength_of_schedule("abcd", matches, wins) == {"a": 2, "b": 2, "c": 2, "d": 2}
 
 
 def _throw(player, match_id, round_id, points):
@@ -124,7 +124,7 @@ def test_standings_rank_match_wins_before_axe_points():
 
 
 def test_standings_tiebreaks_in_order():
-    # All 1-0. Rounds won, then best round, then points, then strength of bracket.
+    # All 1-0. Rounds won, then best Round, then points, then Strength of Schedule.
     ms = [_m("a", "x", "a", match_id="m1"), _m("b", "y", "b", match_id="m2"),
           _m("c", "z", "c", match_id="m3"), _m("d", "w", "d", match_id="m4")]
     throws = [
@@ -138,20 +138,20 @@ def test_standings_tiebreaks_in_order():
     assert top == ["a", "b", "c", "d"]
 
 
-def test_strength_of_bracket_is_the_last_tiebreak():
+def test_strength_of_schedule_is_the_last_tiebreak():
     ms = [_m("a", "x", "a", match_id="m1"), _m("b", "y", "b", match_id="m2"), _m("x", "z", "x", match_id="m3")]
     standings = compute_swiss_standings(["a", "b", "x", "y", "z"], ms, [])
     order = [s["player"] for s in standings]
     # a and b: 1 win each, no throws; a's opponent x has a win, b's opponent y doesn't
     assert order.index("a") < order.index("b")
-    assert next(s for s in standings if s["player"] == "a")["strength"] == 1
+    assert next(s for s in standings if s["player"] == "a")["strength_of_schedule"] == 1
 
 
 def test_only_opponents_of_finished_matches_count_and_a_rematch_counts_twice():
     # a has met x (1 win) twice and is part way through a Match with z (1 win)
     ms = [_m("a", "x", "a"), _m("a", "x", "a"), _m("x", "w", "x"), _m("z", "w", "z"), _m("a", "z", finished=False)]
     wins = match_wins("axwz", ms)
-    assert strength_of_bracket("axwz", ms, wins)["a"] == 2
+    assert strength_of_schedule("axwz", ms, wins)["a"] == 2
 
 
 def test_a_removed_opponent_counts_with_what_they_had_earned():
@@ -163,7 +163,7 @@ def test_a_removed_opponent_counts_with_what_they_had_earned():
     ]
     rows = {s["player"]: s for s in compute_swiss_standings(["a", "y"], ms, throws)}
     assert set(rows) == {"a", "y"}
-    assert (rows["a"]["strength"], rows["a"]["opponents_rounds_won"]) == (1, 3)
+    assert (rows["a"]["strength_of_schedule"], rows["a"]["opponents_rounds_won"]) == (1, 3)
 
 
 # ---------------------------------------------------------------------------
@@ -182,9 +182,9 @@ def test_swiss_rounds_are_paired_by_record_on_request(client, auth_token):
     assert len(round_matches) == 4 and {m["swiss_round"] for m in round_matches} == {1}
     assert client.get(f"/event/{event_id}", headers=headers(auth_token)).json()["swiss_round"] == 1
 
-    # Not until the round is finished
+    # Not until the Swiss Round is finished
     refused = client.post(f"{url}/next-round", headers=headers(auth_token))
-    assert refused.status_code == 409 and "Round 1 isn't finished" in refused.json()["detail"]
+    assert refused.status_code == 409 and "Swiss Round 1 isn't finished" in refused.json()["detail"]
 
     for swiss_round in (1, 2, 3):
         for match in round_matches:
@@ -266,14 +266,27 @@ def test_board_standings_count_wins_from_finished_matches(client, auth_token):
     event, _ = _standings_event(client, auth_token, ["W1", "W2", "W3", "W4"])
     board = client.get(f"/event/{event['event_id']}/board").json()
     assert sorted(row["match_wins"] for row in board["standings"]) == [0, 0, 1, 1]
-    assert all(row["strength"] is not None for row in board["standings"])
+    assert all(row["strength_of_schedule"] is not None for row in board["standings"])
 
 
-async def test_standings_saved_before_match_records_show_as_unknown(mongo_client):
+async def test_standings_saved_before_match_records_show_as_unknown(client, auth_token, mongo_client):
+    from app.db.mongo import DB_NAME
     from app.models.event import SwissStanding
 
     old = SwissStanding(player="a", points=10, rounds_won=2, highest_round=6, matches_played=1)
-    assert old.match_wins is None and old.strength is None
+    assert old.match_wins is None and old.strength_of_schedule is None
+
+    # Standings stored under the older "strength" field name read back as strength_of_schedule
+    event, _ = _standings_event(client, auth_token, ["A", "B"])
+    events = await mongo_client.get_collection(DB_NAME, "events")
+    await events.update_one(
+        {"event_id": event["event_id"]},
+        {"$set": {"swiss_standings": [{"player": "p1", "match_wins": 1.0, "points": 10, "rounds_won": 2,
+                                       "highest_round": 5, "matches_played": 1, "strength": 1.5}]}},
+    )
+    loaded = client.get(f"/event/{event['event_id']}", headers=headers(auth_token)).json()
+    assert loaded["swiss_standings"][0]["strength_of_schedule"] == 1.5
+    assert "strength" not in loaded["swiss_standings"][0]
 
 
 
@@ -302,7 +315,7 @@ def test_without_tie_breakers_the_higher_total_wins_a_match_level_on_rounds():
 
     throws = [_throw("a", "m", "r1", 20), _throw("b", "m", "r1", 10),   # a takes round 1
               _throw("a", "m", "r2", 9), _throw("b", "m", "r2", 12)]    # b takes round 2
-    assert compute_match_winner("a", "b", throws) is None               # big axe decides
+    assert compute_match_winner("a", "b", throws) is None               # Tie Breaker decides
     assert compute_match_winner("a", "b", throws, tiebreakers=False) == "a"  # 29 v 22
     level = [_throw("a", "m", "r1", 10), _throw("b", "m", "r1", 9),
              _throw("a", "m", "r2", 9), _throw("b", "m", "r2", 10)]

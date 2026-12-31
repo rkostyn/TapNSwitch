@@ -19,7 +19,7 @@ from app.repositories.match_repository import MatchRepository
 from app.repositories.throw_repository import ThrowRepository
 from app.services.errors import ConflictError, LockedError, NotFoundError
 from app.services.lanes import deal_new_matches
-from app.services.swiss import had_bye, match_wins, pair_round, played_pairs
+from app.services.swiss import had_ghost_match, match_wins, pair_round, played_pairs
 from app.services.tournament import (
     GHOST_PLAYER_ID,
     build_bracket_matches,
@@ -203,8 +203,8 @@ async def _schedule_late_entrants(
         return existing
     start_sequence = max((m.sequence for m in existing), default=0) + 1
     if event.pairing_style == "swiss" and event.swiss_round:
-        # Late entrants join the round in progress, paired among themselves
-        # (a bye if odd), and are paired with everyone from the next round on
+        # Late entrants join the Swiss Round in progress, paired among themselves
+        # (a Ghost Match if odd), and are paired with everyone from the next Swiss Round on
         pairings = pair_round(new_players, {p: 0.0 for p in new_players}, played_pairs(existing), set())
         docs = swiss_match_docs(
             event.event_id, pairings, event.swiss_rounds_per_match, now, start_sequence,
@@ -234,18 +234,18 @@ async def _schedule_late_entrants(
 async def pair_next_swiss_round(
     mongo_client: MongoClient, event_id: str, force: bool = False, *, redis_client: RedisClient,
 ) -> list[Match]:
-    """Pair the next swiss round from the results so far. Pressed by a coach;
-    never automatic. Refused while the current round has unfinished matches
-    unless ``force`` (the coach confirmed): those matches stay playable, and
+    """Pair the next Swiss Round from the results so far. Pressed by Staff;
+    never automatic. Refused while the current Swiss Round has unfinished Matches
+    unless ``force`` (Staff confirmed): those Matches stay playable, and
     count toward records once finished."""
     repo = EventRepository(mongo_client)
     event = await get_open_event(repo, event_id)
     if event.pairing_style != "swiss" or not event.swiss_generated_at:
-        raise ConflictError("Only a swiss group stage is paired round by round")
+        raise ConflictError("Only Swiss Pool Play is paired one Swiss Round at a time")
     if event.bracket_generated_at:
         raise ConflictError("Bracket already generated; swiss matches are locked")
     if not event.swiss_round:
-        raise ConflictError("These swiss matches were made before swiss rounds; regenerate the matches to pair by round")
+        raise ConflictError("These Swiss Matches were made before Swiss Rounds; regenerate the Matches to pair by Swiss Round")
     current, total = event.swiss_round, event.swiss_matches_per_player
     if current >= total:
         raise ConflictError(f"All {total} swiss rounds are paired")
@@ -254,19 +254,19 @@ async def pair_next_swiss_round(
     left = [m for m in matches if m.swiss_round == current and not m.is_finished]
     if left and not force:
         raise ConflictError(
-            f"Round {current} isn't finished: {len(left)} match{'es' if len(left) != 1 else ''} left"
+            f"Swiss Round {current} isn't finished: {len(left)} Match{'es' if len(left) != 1 else ''} left"
         )
     active = event.player_ids()
     if len(active) < 2:
         raise ConflictError("At least 2 players are required")
-    # Claim the round first, so two coaches pressing at once pair it only once
+    # Claim the Swiss Round first, so two Clients pressing at once pair it only once
     claimed = await repo.update_event_fields_where(
         event_id, {"swiss_round": current}, {"swiss_round": current + 1},
     )
     if claimed is None:
-        raise ConflictError("The next round was just paired on another device")
+        raise ConflictError("The next Swiss Round was just paired on another Client")
     pairings = pair_round(
-        active, match_wins(active, matches), played_pairs(matches), had_bye(matches),
+        active, match_wins(active, matches), played_pairs(matches), had_ghost_match(matches),
     )
     start_sequence = max((m.sequence for m in matches), default=0) + 1
     docs = swiss_match_docs(

@@ -30,7 +30,7 @@ const COLUMNS: Record<Ruleset, StandingsColumn[]> = {
     { label: 'Points', boardLabel: 'Pts', value: s => s.points },
     {
       label: 'SoS', boardLabel: 'SoS', title: "Strength of Schedule: opponents' match wins added up",
-      value: s => orDash(s.strength),
+      value: s => orDash(s.strength_of_schedule),
     },
   ],
   urban: [

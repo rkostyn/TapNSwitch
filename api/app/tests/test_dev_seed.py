@@ -50,7 +50,7 @@ async def test_mock_events_are_made_and_replaced_on_each_start(monkeypatch):
 
     repo = MatchRepository(mongo)
     assert len(await repo.get_matches_by_event(small["event_id"])) == 3      # round robin, all at once
-    assert len(await repo.get_matches_by_event(league["event_id"])) == 13    # swiss round 1: 12 + a bye
+    assert len(await repo.get_matches_by_event(league["event_id"])) == 13    # Swiss Round 1: 12 + a Ghost Match
     assert len(MOCK_EVENTS) == 6
 
     # Two Urban events, so the Urban pad has data to score; the rest stay IATF

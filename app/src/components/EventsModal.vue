@@ -359,7 +359,7 @@
                 <input type="checkbox" v-model="tiebreakers" :disabled="createLoading" />
                 <span>
                   Tie breaker
-                  <small>On: a match level on rounds goes to big axe. Off: the higher total score wins it, and level totals are a tie (a bracket match still goes to big axe).</small>
+                  <small>On: a Match level on Rounds goes to a Tie Breaker. Off: the higher total score wins it, and level totals are a tie (a Bracket Match still goes to a Tie Breaker).</small>
                 </span>
               </label>
               <label class="toggle-row">
@@ -372,7 +372,7 @@
               <label class="modal-label" for="new-event-rounds">Rounds per match</label>
               <input id="new-event-rounds" class="modal-input small-input" type="number" min="1" max="10" v-model.number="roundsPerMatch" :disabled="createLoading" />
               <template v-if="eventType === 'tournament'">
-                <label class="modal-label" for="new-event-swiss-rounds">Swiss rounds</label>
+                <label class="modal-label" for="new-event-swiss-rounds">Swiss Rounds</label>
                 <input id="new-event-swiss-rounds" class="modal-input small-input" type="number" min="1" max="20" v-model.number="swissRounds" :disabled="createLoading" />
                 <label class="modal-label" for="new-event-finals-rounds">Quarterfinal &amp; final rounds</label>
                 <input

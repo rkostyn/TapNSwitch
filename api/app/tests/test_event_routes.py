@@ -452,7 +452,7 @@ def test_late_entrant_to_a_standard_swiss_event_joins_the_round_in_progress(clie
     client.post(f"/event/{event_id}/player", json={"player_name": "Eve"}, headers=headers(auth_token))
     all_matches = client.post(f"/event/{event_id}/swiss/generate", headers=headers(auth_token)).json()
     eve_matches = [m for m in all_matches if _pid(client, event_id, "Eve") in (m["player_1_id"], m["player_2_id"])]
-    # Alone in the round in progress: a bye, then paired with everyone next round
+    # Alone in the Swiss Round in progress: a Ghost Match, then paired with everyone next Swiss Round
     assert [(m["swiss_round"], m["player_2_id"]) for m in eve_matches] == [(1, "__ghost__")]
 
 
@@ -671,7 +671,7 @@ def test_add_player_after_scores_appends_matches(client, auth_token):
 
     # Original scored match is still present and unchanged
     assert any(m["match_id"] == scored_id for m in all_matches)
-    # Eve throws in the round in progress (a bye, as the only new thrower)
+    # Eve throws in the Swiss Round in progress (a Ghost Match, as the only new Player)
     eve_matches = [m for m in all_matches if _pid(client, event_id, "Eve") in (m["player_1_id"], m["player_2_id"])]
     assert [m["swiss_round"] for m in eve_matches] == [1]
 
@@ -810,7 +810,7 @@ def test_swiss_scores_and_standings(client, auth_token):
     assert standings[0]["points"] == 10
     assert standings[0]["rounds_won"] == 2
     assert standings[0]["match_wins"] == 2 and standings[1]["match_wins"] == 0
-    assert standings[1]["strength"] == 4  # Bob met Alice twice, and she has 2 wins
+    assert standings[1]["strength_of_schedule"] == 4  # Bob met Alice twice, and she has 2 wins
     assert standings[1]["player"] == _pid(client, event_id, "Bob")
 
     # Stored standings are retrievable

@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Literal, Optional
 
-from pydantic import BaseModel, Field, computed_field, model_validator
+from pydantic import AliasChoices, BaseModel, Field, computed_field, model_validator
 
 from app.models.match import DEFAULT_ROUNDS_PER_MATCH, STORED_ROUNDS_PER_MATCH
 from app.models.ruleset import DEFAULT_RULESET, Ruleset
@@ -26,9 +26,9 @@ class EventCreate(BaseModel):
     bracket_size: Optional[int] = Field(default=None, ge=2, le=128)
     # Arenas (colors) to put the group on straight away
     arena_ids: list[str] = Field(default=[], max_length=12)
-    # A match level on rounds goes to big axe (a tie breaker). Off: the higher
-    # total score wins it, and level totals too make it a tie (a bracket match,
-    # which needs a winner, still goes to big axe then).
+    # A Match level on Rounds goes to a Tie Breaker. Off: the higher total
+    # score wins it, and level totals too make it a tie (a Bracket Match,
+    # which needs a winner, still goes to a Tie Breaker then).
     tiebreakers: bool = True
     # End a round early once the trailing thrower can't catch up
     out_of_reach: bool = False
@@ -87,8 +87,11 @@ class SwissStanding(BaseModel):
     rounds_won: int = 0
     highest_round: int = 0
     matches_played: int = 0
-    # Opponents' match wins added up (the last IATF tiebreak); None as for match_wins
-    strength: Optional[float] = None
+    # Strength of Schedule: opponents' match wins added up (the last IATF tiebreak); None as for match_wins
+    strength_of_schedule: Optional[float] = Field(
+        default=None,
+        validation_alias=AliasChoices("strength_of_schedule", "strength"),
+    )
     # Rounds the opponent took (a level Round is neither won nor lost); the last Urban tiebreak
     rounds_lost: int = 0
     # Opponents' Rounds Won: the Rounds won by the Player's Pool Play opponents, added up

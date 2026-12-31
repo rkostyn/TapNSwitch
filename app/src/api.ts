@@ -86,7 +86,7 @@ export function apiErrorMessage(e: unknown, fallback: string): string {
 
 export interface SwissStanding {
   player: string
-  /** Match wins (a bye counts as one, a level match as half): the first ranking.
+  /** Match wins (a Ghost Match counts like any other Match, a level Match as half): the first ranking.
    *  Null on standings saved before match records existed. */
   match_wins: number | null
   points: number
@@ -94,7 +94,7 @@ export interface SwissStanding {
   highest_round: number
   matches_played: number
   /** Strength of Schedule: opponents' match wins added up (the last IATF tiebreak); null as above */
-  strength: number | null
+  strength_of_schedule: number | null
   /** Rounds the opponent took (a level Round is neither won nor lost): the last Urban tiebreak.
    *  Missing on standings saved before it existed. */
   rounds_lost?: number
@@ -149,7 +149,7 @@ export interface ApiEvent {
   bracket_rounds_per_match: number
   /** How many of the top of the standings make the bracket; null: everyone */
   bracket_size?: number | null
-  /** A match level on rounds goes to big axe; off, the higher total wins (missing on older events: on) */
+  /** A Match level on Rounds goes to a Tie Breaker; off, the higher total wins (missing on older Events: on) */
   tiebreakers?: boolean
   /** A round ends early once the trailing side can't catch up (default off) */
   out_of_reach?: boolean
@@ -325,7 +325,7 @@ export interface NewEventOptions {
   bracketSize?: number | null
   /** Colors to put the group on now; a taken one refuses the whole request (409) */
   arenaIds?: string[]
-  /** A match level on rounds goes to big axe (default on); off, the higher total wins */
+  /** A Match level on Rounds goes to a Tie Breaker (default on); off, the higher total wins */
   tiebreakers?: boolean
   /** End a round early once the trailing side can't catch up (default off) */
   outOfReach?: boolean
@@ -521,8 +521,8 @@ export async function generateSwissMatches(eventId: string): Promise<ApiMatch[]>
 }
 
 /**
- * Pair the next swiss round from the results so far. Refused (409) while the
- * current round has unfinished matches, unless `force` (the coach confirmed).
+ * Pair the next Swiss Round from the results so far. Refused (409) while the
+ * current Swiss Round has unfinished Matches, unless `force` (Staff confirmed).
  */
 export async function pairNextSwissRound(eventId: string, force = false): Promise<ApiMatch[]> {
   const { data } = await http.post(`/event/${eventId}/swiss/next-round`, null, { params: force ? { force: true } : {} })

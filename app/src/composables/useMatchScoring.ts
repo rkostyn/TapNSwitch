@@ -155,8 +155,8 @@ export function useMatchScoring(props: ScoringProps, sync: MatchSync) {
     return result === 'p1' ? props.player1Name : result === 'p2' ? props.player2Name : 'tie'
   })
 
-  // Big axe settles a tie, unless the event turned tie breakers off: then a
-  // tie (rounds and totals level) stands, except in the bracket, which needs a winner
+  // A Tie Breaker settles a tie, unless the Event turned Tie breaker off: then a
+  // tie (Rounds and totals level) stands, except in the Bracket, which needs a winner
   const usesTiebreak = computed(() => options.value.tiebreakers || !!props.matchContext?.bracket)
 
   // Level, with every round over (a throw may have been deleted from a past

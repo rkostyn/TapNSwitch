@@ -9,7 +9,7 @@ from app.services.tie_breaker import tie_breaker_winner
 
 logger = get_logger(__name__)
 
-# Stand-in opponent for an odd Player out. A Ghost Match is thrown solo: the
+# Stand-in opponent for an odd Player out. In a Ghost Match, the
 # Player throws as normal and the Ghost scores 0 on every throw, Tie Breaker
 # attempts included, so the Player usually wins it. A level Ghost Match goes
 # to a Tie Breaker like any other Match, and stays level with Tie Breaker off.
@@ -111,7 +111,7 @@ def build_late_entry_pairings(
 # How each Ruleset ranks its Standings, best first (see Standings in
 # GLOSSARY.md); the Player's name always comes last, so the order is stable
 _STANDINGS_ORDER: dict[Ruleset, Callable[[dict], tuple]] = {
-    "iatf": lambda s: (-s["match_wins"], -s["rounds_won"], -s["highest_round"], -s["points"], -s["strength"]),
+    "iatf": lambda s: (-s["match_wins"], -s["rounds_won"], -s["highest_round"], -s["points"], -s["strength_of_schedule"]),
     "urban": lambda s: (-s["match_wins"], -s["rounds_won"], -s["opponents_rounds_won"], s["rounds_lost"]),
 }
 
@@ -129,17 +129,17 @@ def compute_swiss_standings(
     Opponents' Rounds Won, then fewest Rounds lost (a level Round is neither
     won nor lost). Name last, for a stable order. An opponent who isn't one of
     ``players`` (Removed) still counts in the opponents' tiebreaks."""
-    from app.services.swiss import match_wins, opponents, strength_of_bracket
+    from app.services.swiss import match_wins, opponents, strength_of_schedule
 
     swiss_match_ids = {m.match_id for m in swiss_matches}
     met = opponents(swiss_matches)
     everyone = list(dict.fromkeys([*players, *met]))
     wins = match_wins(everyone, swiss_matches)
-    strength = strength_of_bracket(everyone, swiss_matches, wins)
+    strength = strength_of_schedule(everyone, swiss_matches, wins)
     stats = {
         p: {
             "player": p, "match_wins": wins[p], "points": 0, "rounds_won": 0, "rounds_lost": 0,
-            "highest_round": 0, "matches_played": 0, "strength": strength[p], "opponents_rounds_won": 0,
+            "highest_round": 0, "matches_played": 0, "strength_of_schedule": strength[p], "opponents_rounds_won": 0,
         }
         for p in everyone
     }

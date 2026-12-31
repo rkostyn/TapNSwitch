@@ -264,7 +264,7 @@ async def test_standard_and_tournament_events_coexist():
     floor_new = [m for m in floor_all if floor_eve in (m.player_1_id, m.player_2_id)]
     tourney_new = [m for m in tourney_all if tourney_eve in (m.player_1_id, m.player_2_id)]
     assert len(floor_new) == 4 and all(m.arena_id in {"red-1", "red-2"} for m in floor_new)
-    assert len(tourney_new) == 1  # joins the round in progress (a bye)
+    assert len(tourney_new) == 1  # joins the Swiss Round in progress (a Ghost Match)
     assert all(m.arena_id in {"blue-1", "blue-2", "green-1", "green-2"} for m in tourney_new)
     assert len(await MatchRepository(mongo).get_matches_by_event(floor.event_id)) == 10
 

@@ -286,11 +286,11 @@
           Add names below for extra throwers or walk-ins.
         </p>
         <p v-if="playersLocked" class="lane-note">
-          Players are locked from the first throw of Swiss round 1 until you press Generate Scores: nobody can be
+          Players are locked from the first Throw of Swiss Round 1 until you press Generate Scores: nobody can be
           added, leave early, be removed or return. If someone goes home, enter their scores for them.
         </p>
         <p v-else-if="event.closed_to_new_players && !event.is_finished" class="lane-note">
-          Swiss round 1 has been played, so new players can't join. Type a removed player's name to bring them back.
+          Swiss Round 1 has been played, so new Players can't join. Type a Removed Player's name to bring them back.
         </p>
         <ul class="player-list">
           <li v-for="player in players" :key="player.player_id" class="player-item">
@@ -328,7 +328,7 @@
                 <p class="style-hint">
                   <template v-if="departing === 'leave'">{{ player.name }} stays in the standings with the scores so far.</template>
                   <template v-else>{{ player.name }} is taken out of the event and the standings. Opponents keep their scores.</template>
-                  Matches not yet thrown are dropped; opponents throw them solo, and bracket opponents advance.
+                  Pool Play Matches not yet thrown become Ghost Matches for their opponents, and Bracket opponents advance.
                 </p>
                 <div class="player-actions">
                   <button class="outline-pill-btn player-btn" :disabled="busy" @click="departing = null">Cancel</button>
@@ -401,12 +401,12 @@
             >{{ option.label }}</button>
           </div>
           <p class="style-hint">
-            <template v-if="pairingStyle === 'swiss'">Everyone throws once a round. Round 1 is drawn at random; after that, throwers with the same record meet (winners against winners). Pair each round when the last one is finished.</template>
+            <template v-if="pairingStyle === 'swiss'">Everyone throws once per Swiss Round. Swiss Round 1 is drawn at random; after that, Players with the same record meet (winners against winners). Pair each Swiss Round when the last one is finished.</template>
             <template v-else-if="rules.tournament">Everyone plays everyone once.</template>
             <template v-else>Everyone plays everyone once. The usual everyday style.</template>
           </p>
           <div v-if="pairingStyle === 'swiss'" class="config-row">
-            <label class="modal-label">Swiss rounds</label>
+            <label class="modal-label">Swiss Rounds</label>
             <input class="modal-input config-input" type="number" min="1" max="20" v-model.number="configMatches" />
           </div>
           <div class="config-row">
@@ -436,7 +436,7 @@
           </p>
           <template v-for="section in matchSections" :key="section.key">
           <h4 v-if="section.key === 'more'" class="more-title">Other lanes</h4>
-          <h4 v-else-if="section.key === 'earlier'" class="more-title">Earlier rounds</h4>
+          <h4 v-else-if="section.key === 'earlier'" class="more-title">Earlier Swiss Rounds</h4>
           <ul class="match-list">
             <li
               v-for="match in section.matches"
@@ -452,7 +452,7 @@
               <span class="match-name">
                 {{ matchLabel(match, roster) }}
                 <span v-if="match.arena_id || match.swiss_round" class="match-lane">
-                  <template v-if="match.swiss_round">Round {{ match.swiss_round }}</template>
+                  <template v-if="match.swiss_round">Swiss Round {{ match.swiss_round }}</template>
                   <template v-if="match.swiss_round && match.arena_id"> · </template>
                   <template v-if="match.arena_id">{{ laneLabel(match.arena_id) }}</template>
                 </span>
@@ -478,19 +478,19 @@
             class="outline-pill-btn more-btn"
             :aria-expanded="showEarlier"
             @click="showEarlier = !showEarlier"
-          >{{ showEarlier ? 'Hide earlier rounds' : `Earlier rounds (${earlierMatches.length})` }}</button>
+          >{{ showEarlier ? 'Hide earlier Swiss Rounds' : `Earlier Swiss Rounds (${earlierMatches.length})` }}</button>
           </div>
-          <!-- Swiss: the next round is paired from results, when a coach asks -->
+          <!-- Swiss: the next Swiss Round is paired from results, when Staff ask -->
           <div v-if="swissRound > 0" class="swiss-round">
             <p class="swiss-round-label">
-              Swiss round {{ swissRound }} of {{ swissRounds }}
+              Swiss Round {{ swissRound }} of {{ swissRounds }}
               <span v-if="roundMatchesLeft"> · {{ roundMatchesLeft }} match{{ roundMatchesLeft === 1 ? '' : 'es' }} left</span>
-              <span v-else-if="swissRound >= swissRounds"> · all rounds paired</span>
+              <span v-else-if="swissRound >= swissRounds"> · all Swiss Rounds paired</span>
             </p>
           </div>
-          <!-- Swiss: one button. Pair the next round while rounds remain, then the final standings -->
+          <!-- Swiss: one button. Pair the next Swiss Round while Swiss Rounds remain, then the final standings -->
           <button v-if="canPairNextRound" class="modal-submit full-btn" :disabled="busy" @click="pairNextRound">
-            Pair Round {{ swissRound + 1 }}
+            Pair Swiss Round {{ swissRound + 1 }}
           </button>
           <button v-else class="modal-submit full-btn" :disabled="busy" @click="generateScores">
             Generate Scores
