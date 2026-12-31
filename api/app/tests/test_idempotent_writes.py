@@ -15,9 +15,12 @@ from app.db.indexes import ensure_indexes
 from app.db.mongo import DB_NAME
 from app.models.round import RoundCreate
 from app.models.throw import ThrowSubmit
+from app.repositories.documents import new_match_document
+from app.repositories.match_repository import MatchRepository
 from app.repositories.round_repository import RoundRepository
 from app.repositories.throw_repository import ThrowRepository
 from app.services.errors import ConflictError
+from app.services.tournament import GHOST_PLAYER_ID
 
 pytestmark = pytest.mark.mongo
 
@@ -124,3 +127,21 @@ async def test_startup_survives_twin_rounds_from_before_the_unique_index(real_mo
     keys = {tuple(index["key"]) for index in (await rounds.index_information()).values()}
     assert (("round_id", 1),) in keys
     assert (("match_id", 1), ("sequence", 1)) not in keys
+
+
+async def test_ensuring_the_same_match_id_concurrently_stores_one_match(real_mongo):
+    repo = MatchRepository(real_mongo)
+    doc = new_match_document(
+        event_id="e-1",
+        player_1_id="p1",
+        player_2_id=GHOST_PLAYER_ID,
+        sequence=1,
+        match_type="swiss",
+        rounds_per_match=3,
+    )
+    doc["match_id"] = "deterministic-ghost-1"
+
+    created = await asyncio.gather(*(repo.ensure_match(dict(doc)) for _ in range(5)))
+
+    assert created.count(True) == 1
+    assert len(await _stored(real_mongo, "matches", match_id="deterministic-ghost-1")) == 1

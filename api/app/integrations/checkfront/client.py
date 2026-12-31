@@ -1,3 +1,4 @@
+import json
 from typing import Any
 
 from app.integrations.checkfront.parser import iter_checkfront_index_entries
@@ -14,7 +15,18 @@ class CheckfrontApiError(Exception):
         self.status_code = status_code
 
 
+def _entry_key(entry: dict[str, Any]) -> str:
+    return str(
+        entry.get("booking_id")
+        or entry.get("id")
+        or entry.get("code")
+        or json.dumps(entry, sort_keys=True, default=str)
+    )
+
+
 class CheckfrontApiClient:
+    PAGE_LIMIT = 100
+    MAX_FALLBACK_PAGES = 100
     def __init__(
         self,
         *,
@@ -72,17 +84,55 @@ class CheckfrontApiClient:
     ) -> list[dict[str, Any]]:
         page = 1
         entries: list[dict[str, Any]] = []
+        seen_keys: set[str] = set()
+        known_pages: int | None = None
+        warned_missing_meta = False
         while True:
-            params: dict[str, Any] = {"start_date": start_date, "page": page, "limit": 100}
+            params: dict[str, Any] = {"start_date": start_date, "page": page, "limit": self.PAGE_LIMIT}
             if status_id:
                 params["status_id"] = status_id
             payload = await self._get("booking/index", params=params)
-            entries.extend(iter_checkfront_index_entries(payload))
+            page_entries = list(iter_checkfront_index_entries(payload))
             request_meta = payload.get("request")
-            if not isinstance(request_meta, dict):
+            raw_pages = request_meta.get("pages") if isinstance(request_meta, dict) else None
+            if raw_pages is not None:
+                known_pages = int(raw_pages or 1)
+            elif not warned_missing_meta:
+                logger.warning(
+                    "Checkfront booking/index page %d omitted pagination metadata (%d entries)",
+                    page,
+                    len(page_entries),
+                )
+                warned_missing_meta = True
+
+            added_any = False
+            for entry in page_entries:
+                key = _entry_key(entry)
+                if key in seen_keys:
+                    continue
+                seen_keys.add(key)
+                entries.append(entry)
+                added_any = True
+
+            if raw_pages is not None:
+                if page >= known_pages:
+                    break
+                page += 1
+                continue
+
+            if known_pages is not None:
+                if page >= known_pages:
+                    break
+                page += 1
+                continue
+            if not page_entries or not added_any:
                 break
-            pages = int(request_meta.get("pages") or 1)
-            if page >= pages:
+            if page >= self.MAX_FALLBACK_PAGES:
+                logger.warning(
+                    "Checkfront booking/index fallback pagination stopped at the %d-page cap (%d entries)",
+                    self.MAX_FALLBACK_PAGES,
+                    len(entries),
+                )
                 break
             page += 1
         return entries

@@ -23,12 +23,14 @@ async def _delete_match_children(mongo_client: MongoClient, match_ids: list[str]
 
 
 async def delete_match(mongo_client: MongoClient, match_id: str) -> bool:
-    """Delete a match, its rounds and its throws. False if the match is unknown."""
+    """Delete a match, its rounds and its throws. False if the match is unknown
+    or another caller finished deleting it first."""
     match_repo = MatchRepository(mongo_client)
     if not await match_repo.start_delete(match_id):
         return False
     await _delete_match_children(mongo_client, [match_id])
-    await match_repo.delete_match(match_id)
+    if not await match_repo.delete_match(match_id):
+        return False
     logger.info("Cascade-deleted match %s", match_id)
     return True
 

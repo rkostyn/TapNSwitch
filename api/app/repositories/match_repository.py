@@ -1,6 +1,7 @@
 from datetime import UTC, datetime
 
 from pymongo import ReturnDocument
+from pymongo.errors import DuplicateKeyError
 
 from app.db.mongo import DB_NAME, MongoClient
 from app.logger import get_logger
@@ -84,6 +85,24 @@ class MatchRepository:
         logger.info("Inserted %d matches", len(docs))
         return [Match(**doc) for doc in docs]
 
+    async def ensure_match(self, doc: dict) -> bool:
+        """Store ``doc`` if no Match with its ``match_id`` exists yet. Leaves an
+        existing Match untouched."""
+        collection = await self._collection()
+        payload = {k: v for k, v in doc.items() if k != "_id"}
+        try:
+            result = await collection.update_one(
+                {"match_id": payload["match_id"]},
+                {"$setOnInsert": payload},
+                upsert=True,
+            )
+        except DuplicateKeyError:
+            return False
+        created = result.matched_count == 0
+        if created:
+            logger.info("Inserted match %s", payload["match_id"])
+        return created
+
     async def lock_match(self, match_id: str, user_id: str) -> Match | None:
         collection = await self._collection()
         doc = await collection.find_one_and_update(
@@ -118,6 +137,11 @@ class MatchRepository:
         collection = await self._collection()
         result = await collection.update_one({"match_id": match_id}, {"$set": {"is_being_removed": True}})
         return result.matched_count == 1
+
+    async def cancel_delete(self, match_id: str) -> None:
+        """Reopen a Match whose removal was aborted after finding a Throw."""
+        collection = await self._collection()
+        await collection.update_one({"match_id": match_id}, {"$unset": {"is_being_removed": ""}})
 
     async def delete_match(self, match_id: str) -> bool:
         collection = await self._collection()

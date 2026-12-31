@@ -382,3 +382,14 @@ class EventRepository:
         if doc:
             logger.info("Event unlocked: %s", event_id)
         return Event(**doc) if doc else None
+
+    async def remove_player_from_standings(self, event_id: str, player_id: str) -> Event | None:
+        """Drop ``player_id`` from stored ``swiss_standings`` in place when present."""
+        collection = await self._collection()
+        doc = await collection.find_one_and_update(
+            {"event_id": event_id, "swiss_standings": {"$ne": None}},
+            {"$pull": {"swiss_standings": {"player": player_id}}},
+            projection={"_id": 0},
+            return_document=ReturnDocument.AFTER,
+        )
+        return Event(**doc) if doc else await self.get_event(event_id)

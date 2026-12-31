@@ -234,7 +234,7 @@ def _set_path(doc: dict, path: str, value) -> None:
         raise UnsupportedQueryOperator(f"Fake Mongo's $set can't create the path {path!r}")
 
 
-def _apply_update(doc: dict, update: dict) -> dict:
+def _apply_update(doc: dict, update: dict, *, inserting: bool = False) -> dict:
     """Apply update operators to ``doc`` in place with MongoDB semantics:
     all-or-nothing, one operator per field, unknown operators raise."""
     seen: set[str] = set()
@@ -243,17 +243,21 @@ def _apply_update(doc: dict, update: dict) -> dict:
             if key in seen:
                 raise FakeWriteError(f"Updating the path {key!r} would create a conflict")
             seen.add(key)
-    staged = _apply_update_ops(copy.deepcopy(doc), update)
+    staged = _apply_update_ops(copy.deepcopy(doc), update, inserting=inserting)
     doc.clear()
     doc.update(staged)
     return doc
 
 
-def _apply_update_ops(doc: dict, update: dict) -> dict:
+def _apply_update_ops(doc: dict, update: dict, *, inserting: bool = False) -> dict:
     for op, fields in update.items():
         if op == "$set":
             for k, v in fields.items():
                 _set_path(doc, k, v)
+        elif op == "$setOnInsert":
+            if inserting:
+                for k, v in fields.items():
+                    _set_path(doc, k, v)
         elif op == "$unset":
             for k in fields:
                 doc.pop(k, None)
@@ -428,7 +432,7 @@ class FakeCollection:
                 return _UpdateResult(1, int(doc != before))
         if upsert:
             seed = {k: v for k, v in filter_query.items() if not k.startswith("$") and not _is_operator_expr(v)}
-            self._insert(_apply_update(copy.deepcopy(seed), update))
+            self._insert(_apply_update(copy.deepcopy(seed), update, inserting=True))
         return _UpdateResult(0, 0)
 
     async def delete_one(self, filter_query):

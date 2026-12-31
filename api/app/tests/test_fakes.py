@@ -173,6 +173,21 @@ async def test_an_upsert_stores_an_id():
     assert stored["v"] == 1
 
 
+async def test_set_on_insert_applies_only_on_upsert_and_rejects_path_conflicts():
+    coll = FakeCollection()
+    inserted = await coll.update_one({"k": 1}, {"$setOnInsert": {"k": 1, "v": "first"}}, upsert=True)
+    assert (inserted.matched_count, inserted.modified_count) == (0, 0)
+    assert (await coll.find_one({"k": 1}))["v"] == "first"
+
+    # Existing document: $setOnInsert leaves stored fields untouched
+    existing = await coll.update_one({"k": 1}, {"$setOnInsert": {"k": 1, "v": "second"}}, upsert=True)
+    assert (existing.matched_count, existing.modified_count) == (1, 0)
+    assert (await coll.find_one({"k": 1}))["v"] == "first"
+
+    with pytest.raises(FakeWriteError):
+        await coll.update_one({"k": 1}, {"$set": {"v": "a"}, "$setOnInsert": {"v": "b"}}, upsert=True)
+
+
 async def test_an_insert_keeps_an_id_it_is_given():
     coll = FakeCollection()
     assert (await coll.insert_one({"_id": "mine"})).inserted_id == "mine"
