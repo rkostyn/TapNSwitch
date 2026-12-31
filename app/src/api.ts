@@ -977,9 +977,9 @@ export async function regenerateLaneLink(laneId: string): Promise<Floor> {
   return data
 }
 
-/** A lane TV's state by its link (public). */
-export async function getTvState(laneUuid: string): Promise<LaneState> {
-  const { data } = await http.get(`/tv/${laneUuid}`)
+/** A Lane TV's state by its link (public). */
+export async function getTvState(laneUuid: string, signal?: AbortSignal): Promise<LaneState> {
+  const { data } = await http.get(`/tv/${laneUuid}`, { signal })
   return data
 }
 
