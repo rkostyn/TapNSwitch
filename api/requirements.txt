@@ -35,7 +35,7 @@ redis==7.4.0
 rich==14.3.3
 rich-toolkit==0.19.7
 shellingham==1.5.4
-starlette==0.52.1
+starlette==1.11.2
 typer==0.24.2
 typing-inspection==0.4.2
 typing_extensions==4.15.0
